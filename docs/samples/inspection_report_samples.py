@@ -18,11 +18,14 @@ SCENARIOS = {"different":"验收签名所引检测报告与附件编号不同", 
 SCOPE_CASES = {"one":"四台逐台测温合同随附一台样机报告", "four":"四台逐台测温合同随附四台汇总报告"}
 READING_CASES = {"over":"四台逐台测温合同所引报告末台超限","equal":"四台逐台测温合同所引报告末台达上限",
                  "foreign":"四台逐台测温合同所引报告末行编号不同"}
+PAIRED_CASES = {"numbered":"终验所引检测报告与付款后复测附件并存","same_number":"终验所引编号对应两份相反读数的报告"}
 REGISTER_FIELDS = {"约定设备编号":"ordered_serials","验收设备编号":"delivered_serials","约定验收标准":"acceptance_criteria",
-                   "检验依据":"inspection_basis","性能检测要求":"inspection_requirement"}
+                   "检验依据":"inspection_basis","性能检测要求":"inspection_requirement","验收范围":"acceptance_scope",
+                   "实际验收数量":"quantity_accepted","约定交付数量":"quantity_agreed"}
 
 
-def generate(seed, *, scope=False, readings=False):
+def generate(seed, *, scope=False, readings=False, paired=False):
+    readings = readings or paired
     code = sha256(seed.encode()).hexdigest()[:8].upper()
     parent = ROOT / "签名所引检测报告"
     parent.mkdir(parents=True, exist_ok=True)
@@ -44,7 +47,7 @@ def generate(seed, *, scope=False, readings=False):
             path.write_bytes(signed_copy(quantity, "InspectionReview", reason=REQUIRED))
         shared.append(path)
     sets = {}
-    for mode in READING_CASES if readings else SCOPE_CASES if scope else SCENARIOS:
+    for mode in PAIRED_CASES if paired else READING_CASES if readings else SCOPE_CASES if scope else SCENARIOS:
         target = folder / mode
         target.mkdir()
         path = target / "随附资料.pdf"
@@ -59,7 +62,15 @@ def generate(seed, *, scope=False, readings=False):
             units = [("QC-01","2"),("QC-02","3"),("QC-03","4"),("QC-99" if mode=="foreign" else "QC-04","4" if mode=="equal" else "8")]
             fields.extend(("单机测温",f"{serial}，柜温{value}℃") for serial,value in units)
         pdf(path, "检测报告", fields, font=font)
-        sets[mode] = [*shared, path]
+        attachments = []
+        if paired:
+            later = target / "复测附件.pdf"
+            followup = [("报告编号",NUMBER if mode=="same_number" else "JC-2026-021"), *((k,v) for k,v in fields[1:] if k!="单机测温"),
+                        ("报告日期","2026年9月24日"),("检测说明","整改后复测")]
+            followup.extend(("单机测温",f"QC-0{i}，柜温3℃") for i in range(1,5))
+            pdf(later,"检测报告",followup,font=font)
+            attachments.append(later)
+        sets[mode] = [*shared, *attachments, path]
     return sets
 
 
@@ -70,10 +81,11 @@ if __name__ == "__main__":
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--scope", action="store_true", help="生成逐台测温合同与不同检测台数的报告")
     group.add_argument("--readings", action="store_true", help="对照所引报告的逐台读数、合同限值和验收设备编号")
+    group.add_argument("--paired", action="store_true", help="提交同一合同下两份异号或同号的检测报告")
     args = parser.parse_args()
     cases = []
-    scenarios = READING_CASES if args.readings else SCOPE_CASES if args.scope else SCENARIOS
-    for mode, paths in generate(args.seed, scope=args.scope, readings=args.readings).items():
+    scenarios = PAIRED_CASES if args.paired else READING_CASES if args.readings else SCOPE_CASES if args.scope else SCENARIOS
+    for mode, paths in generate(args.seed, scope=args.scope, readings=args.readings, paired=args.paired).items():
         print(mode, paths[-1], flush=True)
         if args.run:
             key = sha256(b"".join(sha256(p.read_bytes()).digest() for p in paths)).hexdigest()
@@ -82,7 +94,7 @@ if __name__ == "__main__":
             print(mode, cid, flush=True)
     for cid, mode, paths in cases:
         report = wait(cid)
-        if args.scope or args.readings:
+        if args.scope or args.readings or args.paired:
             from printed_dates import read_back
             from reinspection_register import prepare
 
@@ -91,11 +103,14 @@ if __name__ == "__main__":
                 page, = prepare(path, 1, save_images=False)
                 assert page["text"].splitlines()[0] == WATERMARK
                 originals[path.name] = (sha256(path.read_bytes()).hexdigest(), page)
-            report = read_back(cid, "合成演练 · "+scenarios[mode], originals, report, only={p.name for p in paths[:-1]},
-                               extra_fields=REGISTER_FIELDS if args.readings else None)
+            report = read_back(cid, "合成演练 · "+scenarios[mode], originals, report,
+                               only=set(originals)-{"随附资料.pdf","复测附件.pdf"}, extra_fields=REGISTER_FIELDS if args.readings or args.paired else None)
         rows = report["graph"]["signature_purposes"]["rows"]
         receipt, = [r["report_reference"] for r in rows if "report_reference" in r]
-        assert receipt["state"] == ("matched" if args.scope or args.readings else mode) and receipt["number"] == NUMBER
+        expected = {"numbered":"matched","same_number":"multiple"}[mode] if args.paired else "matched" if args.scope or args.readings else mode
+        assert receipt["state"]==expected and receipt["number"]==NUMBER
+        if args.paired and mode=="numbered":
+            assert receipt["coverage"]["readings"]["state"]=="outside"
         if args.scope:
             assert receipt["coverage"]["state"] == ("short" if mode=="one" else "count_only")
         if args.readings:

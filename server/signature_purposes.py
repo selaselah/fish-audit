@@ -156,6 +156,7 @@ def apply(graph, findings):
                 f["evidence"] = list(dict.fromkeys([*f["evidence"], *inspection_reports.sources(ref)]))
                 label = ref["kind"] + (" " + ref["number"] if ref["number"] else "")
                 f["detail"] += f" 签名所引{label}。{inspection_reports.MESSAGES[ref['state']]}"
+                f["detail"] += inspection_reports.selection_detail(graph,f,ref)
                 if coverage := ref.get("coverage"):
                     f["detail"] += " " + inspection_report_scope.detail(coverage)
                     reading = coverage.get("readings",{}).get("state")
@@ -201,7 +202,8 @@ def verify(report, read_original, *, signing=False):
     rows = sources(graph,read_original,multiple=version>=MULTIPLE_SINCE)
     if version >= REFERENCE_SINCE:
         inspection_reports.attach(graph, rows, read_original, compare_scope=version>=inspection_report_scope.SINCE,
-                                  compare_readings=version>=inspection_report_readings.SINCE)
+                                  compare_readings=version>=inspection_report_readings.SINCE,
+                                  distinguish=version>=inspection_reports.SELECTION_SINCE)
     expected = ledger(rows) if rows else None
     if (graph.get(KEY)!=expected or policy.get(KEY)!=(expected["format"] if expected else None)
             or (nodes,edges)!=source_graph(rows)):
@@ -234,6 +236,8 @@ def verify(report, read_original, *, signing=False):
             raise ValueError("审计程序引用的签名原因与签署文件不符")
         for row in used:
             if ref := row.get("report_reference"):
+                if ref.get("other_reports") and inspection_reports.selection_detail(graph,f,ref) not in f["detail"]:
+                    raise ValueError("所引报告与另附报告的编号或本期付款日期核对不符")
                 if coverage := ref.get("coverage"):
                     if ("inspection_report_scope.py" not in policy.get("code_sha256",{}) or
                             inspection_report_scope.detail(coverage) not in f["detail"] or
@@ -256,7 +260,7 @@ def verify(report, read_original, *, signing=False):
     if signing and REFERENCE_SINCE <= version < inspection_report_readings.SINCE and any(
             r.get("report_reference",{}).get("state")=="matched" for r in rows):
         checked = [dict(r) for r in rows]
-        inspection_reports.attach(graph,checked,read_original)
+        inspection_reports.attach(graph,checked,read_original,distinguish=False)
         short = [r for r in checked if r.get("report_reference",{}).get("coverage",{}).get("state")=="short"]
         if version<inspection_report_scope.SINCE and any(cited(f,short) for f in report["findings"]):
             raise ValueError("所引检测报告明确列出的台数低于合同条款下限，本版尚未列明这项差额，请重新审计后签收。")
@@ -264,3 +268,19 @@ def verify(report, read_original, *, signing=False):
                     in ("outside","identity","repeated","records")]
         if any(cited(f,affected) for f in report["findings"]):
             raise ValueError("所引报告的逐台测温记录与限值、设备或台数存在差异，本版尚未列明，请重新审计后签收。")
+    if signing and REFERENCE_SINCE<=version<inspection_reports.SELECTION_SINCE:
+        prior = {r["id"]:r["report_reference"]["state"] for r in rows if r.get("report_reference")}
+        if not {"multiple","matched"}.intersection(prior.values()):
+            return
+        checked = [dict(r) for r in rows]
+        inspection_reports.attach(graph,checked,read_original)
+        for row in checked:
+            ref = row.get("report_reference")
+            if not ref or not any(cited(f,[row]) for f in report["findings"]):
+                continue
+            if prior[row["id"]]=="matched" and ref["state"] in ("multiple","uncertain"):
+                raise ValueError("所引检测报告有其他待辨认的附件，本版的归属依据不足，请重新审计后签收。")
+            coverage = ref.get("coverage",{})
+            if prior[row["id"]]=="multiple" and ref.get("other_reports") and (coverage.get("state")=="short" or
+                    coverage.get("readings",{}).get("state") in ("outside","identity","repeated","records")):
+                raise ValueError("本版将多份检测报告列为待辨认，所引报告可按原件编号定位且存在检测差异，请重新审计后签收。")

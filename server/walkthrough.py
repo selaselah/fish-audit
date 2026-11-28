@@ -324,12 +324,12 @@ def cited_inspection_line(source, context):
         if not ref or not any(row["id"] in f.get(signature_purposes.KEY,[]) and signature_purposes.cited(f,[row]) and
                               ref["id"] in f["evidence"] for f in paper["findings"]):
             continue
-        for doc in ref["candidates"]:
+        for doc in (*ref["candidates"], *ref.get("other_reports",())):
             if (doc["doc"],doc["page"],doc["original_sha256"],doc["page_sha256"]) != (
                     context["doc"],context["page"],source["original_hash"],source["page_hash"]):
                 continue
-            rows = [doc[k] for k in ("title","number","contract","conclusion")]
-            if ref["state"]=="matched":
+            rows = [doc.get(k) for k in ("title","number","contract","conclusion","issued")]
+            if ref["state"]=="matched" and doc in ref["candidates"]:
                 coverage = ref.get("coverage",{})
                 rows.extend(coverage.get("report_rows",{}).values())
                 rows.extend(coverage.get("readings",{}).get("rows",()))

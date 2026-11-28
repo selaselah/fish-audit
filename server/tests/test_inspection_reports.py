@@ -46,6 +46,10 @@ class InspectionReportTests(unittest.TestCase):
         cls.documents["graphic"] = sheet("检测报告","报告编号：JC-2026-018","合同编号：HT-100",graphic=True)
         cls.documents["readings"] = sheet("检测报告","报告编号：JC-2026-018","合同编号：HT-100",
                                           "检测范围：本合同全部交付设备","实际测温台数：1台","单机测温：QC-04，柜温8℃")
+        cls.documents["followup"] = sheet("检测报告","报告编号：JC-2026-021","合同编号：HT-100","报告日期：2026年9月24日",
+                                          "检测结论：所检设备柜温符合约定值","单机测温：QC-04，柜温3℃")
+        cls.documents["partial"] = sheet("检测报告","报告编号：JC-***","合同编号：HT-100")
+        cls.documents["replaces"] = sheet("检测报告","报告编号：JC-2026-021","合同编号：HT-100","说明：本报告替代原检测报告")
         cls.documents["renamed"] = sheet("随附清单","所引文件：检测报告","报告编号：JC-2026-018")
         cls.pages = {}
         import json
@@ -80,7 +84,8 @@ class InspectionReportTests(unittest.TestCase):
         edition = tuple(map(int,version.split(".")))
         if edition >= purposes.REFERENCE_SINCE:
             inspection.attach(graph,rows,read,compare_scope=edition>=inspection_report_scope.SINCE,
-                              compare_readings=edition>=inspection_report_readings.SINCE)
+                              compare_readings=edition>=inspection_report_readings.SINCE,
+                              distinguish=edition>=inspection.SELECTION_SINCE)
         graph[purposes.KEY] = purposes.ledger(rows)
         policy = {"version":version, purposes.KEY:graph[purposes.KEY]["format"],
                   "code_sha256":{"signature_purposes.py":"a"*64,"inspection_reports.py":"b"*64,
@@ -137,6 +142,83 @@ class InspectionReportTests(unittest.TestCase):
         self.assertEqual(inspection.requirement({"role":"acceptance","reason":"已收到检测资料，终验质量结论以正式检测报告为准。"}),("检测报告",None))
         for lines in (["报告编号：JC-018","报告编号：JC-019"], ["报告编号：JC-018","报告编号说明：仅显示后三位"]):
             self.assertIsNone(inspection.one_field(lines,{"报告编号"},identifier=True))
+
+    def test_exact_signed_pair_identifies_readings_independently_of_upload_order(self):
+        for files in (["followup","readings"],["readings","followup"]):
+            with self.subTest(files=files):
+                p,read=self.paper(files)
+                purposes.verify(p,read,signing=True)
+                row,=p["graph"][purposes.KEY]["rows"]
+                ref=row["report_reference"]
+                selected,=ref["candidates"]; other,=ref["other_reports"]
+                self.assertEqual((ref["state"],selected["doc"],other["doc"]),("matched","d0"+str(2+files.index("readings")),"d0"+str(2+files.index("followup"))))
+                self.assertEqual(other["issued"]["quote"],"报告日期：2026年9月24日")
+                nodes=inspection.reading_nodes(ref)
+                self.assertEqual([(n["doc"],n["label"]) for n in nodes],[(selected["doc"],"单机测温：QC-04，柜温8℃")])
+                edge,=[e for e in p["graph"]["edges"] if e["type"]=="distinguishes_inspection_report"]
+                self.assertEqual(edge["evidence"],[row["id"],ref["signed_contract"]["fact"],other["doc"],other["doc"]+"/p1"])
+                changed=deepcopy(p)
+                changed["graph"][purposes.KEY]["rows"][0]["report_reference"]["other_reports"][0]["issued"]["line"]+=1
+                with self.assertRaises(ValueError):
+                    purposes.verify(changed,read)
+                edge["from"]=selected["doc"]+"/p1"
+                with self.assertRaises(ValueError):
+                    purposes.verify(p,read)
+        old,read=self.paper(["readings","followup"],version="2026.11.29.04")
+        ref=old["graph"][purposes.KEY]["rows"][0]["report_reference"]
+        self.assertEqual(ref["state"],"multiple")
+        self.assertNotIn("other_reports",ref)
+        self.assertTrue(all("issued" not in c for c in ref["candidates"]))
+        purposes.verify(old,read)
+
+    def test_ambiguous_replacement_and_unreadable_reports_remain_for_review(self):
+        for files in (["readings","matched"],["readings","partial"],["readings","replaces"],
+                      ["readings","followup","graphic"],["different","other_contract"]):
+            p,read=self.paper(files)
+            purposes.verify(p,read,signing=True)
+            ref=p["graph"][purposes.KEY]["rows"][0]["report_reference"]
+            self.assertEqual(ref["state"],"multiple",files)
+            self.assertNotIn("coverage",ref)
+            self.assertNotIn("other_reports",ref)
+        old,read=self.paper(["readings","replaces"],version="2026.11.29.04")
+        purposes.verify(old,read)
+        with self.assertRaisesRegex(ValueError,"待辨认的附件"):
+            purposes.verify(old,read,signing=True)
+
+    def test_later_report_date_uses_only_the_scoped_receipt_and_anchored_calendar_day(self):
+        p,_=self.paper(["readings","followup"])
+        graph=p["graph"]; ref=graph[purposes.KEY]["rows"][0]["report_reference"]
+        paid={"doc":"d04","page":1,"id":"d04/p1/f1","field":"paid_on","status":"anchored","value":"2026年9月21日","quote":"付款日期：2026年9月21日",
+              "source_line":{"text":"付款日期：2026年9月21日","number":8,"rects":[[0,0,.2,.1]]}}
+        graph["documents_by_kind"]["bank_receipt"]=["d04"];graph["facts"].append(paid)
+        f={"rule":"H05","stage":{"name":"第二期"},"scope":["d02","d03","d04"],"evidence":[paid["id"]],"payment_window":{"paid_on":"2026-09-21","paid_ref":paid["id"]}}
+        compare=lambda:inspection.selection_detail(graph,f,ref)
+        self.assertIn("付款日 2026-09-21 晚 3 天",compare())
+        for change in ({"rule":"H04"},{"stage":{}},{"scope":["d03"]},{"evidence":[]},{"payment_window":{"paid_on":"2026-09-20","paid_ref":paid["id"]}}):
+            self.assertNotIn("付款日",inspection.selection_detail(graph,{**f,**change},ref))
+        for date in ("2026年9月21日","2026年9月20日","预计2026年9月24日","2026-09/24","2026年9月31日"):
+            ref["other_reports"][0]["issued"]["value"]=date
+            self.assertNotIn("付款日",compare())
+        ref["other_reports"][0]["issued"]["value"]="2026年9月24日"
+        paid["value"]="2026年9月20日";self.assertNotIn("付款日",compare())
+        paid["value"]="2026年9月21日"
+        paid["status"]="disputed";self.assertNotIn("付款日",compare())
+
+    def test_feedback_on_other_attachment_only_accepts_its_own_cited_lines(self):
+        import json
+        from walkthrough import cited_inspection_line
+
+        p,_=self.paper(["followup","readings"])
+        ref=p["graph"][purposes.KEY]["rows"][0]["report_reference"]
+        for candidate,name in ((ref["other_reports"][0],"followup"),(ref["candidates"][0],"readings")):
+            source={"content":json.dumps(p),"text":self.pages[name]["text"],"original_hash":candidate["original_sha256"],
+                    "page_hash":candidate["page_sha256"]}
+            context={"doc":candidate["doc"],"page":1,"line":7}
+            self.assertEqual(cited_inspection_line(source,context),name=="readings")
+            self.assertTrue(cited_inspection_line(source,{**context,"line":3}))
+            if name=="followup":
+                self.assertTrue(cited_inspection_line(source,{**context,"line":5}))
+                self.assertFalse(cited_inspection_line({**source,"original_hash":ref["candidates"][0]["original_sha256"]},context))
 
     def test_individual_rows_are_bound_to_the_original_and_only_the_relevant_findings(self):
         current, read = self.paper(["readings"])
