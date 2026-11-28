@@ -21,7 +21,8 @@ MESSAGES = {
     "different":"同一合同下，报告原页编号与签名所引编号不同，请核实所指报告。",
     "matched":"已定位到报告号、合同号一致的原页，请核实检测范围和终验结论。",
 }
-EDGE_TYPES = {"requires_inspection_report", "inspection_attachment_page", "inspection_contract_number", "inspection_scope_basis"}
+EDGE_TYPES = {"requires_inspection_report", "inspection_attachment_page", "inspection_contract_number", "inspection_scope_basis",
+              "contains_inspection_reading", "inspection_reading_basis"}
 
 
 def full_number(value):
@@ -145,8 +146,9 @@ def classify(number, contract, candidates):
     return "matched" if report["number"]["value"] == number else "different"
 
 
-def attach(graph, rows, read_original, *, compare_scope=True):
+def attach(graph, rows, read_original, *, compare_scope=True, compare_readings=True):
     from inspection_report_scope import comparison
+    from inspection_report_readings import assess
 
     required = [(row, req) for row in rows if (req := requirement(row))]
     if not required:
@@ -183,10 +185,20 @@ def attach(graph, rows, read_original, *, compare_scope=True):
             "signed_contract":contract, "candidates":reports, "state":classify(number, contract, reports),
         }
         if compare_scope and ref["state"]=="matched":
-            coverage = comparison(graph,row,ref,(doc,signed_page),contract_source,pages[reports[0]["doc"]])
+            report_page = pages[reports[0]["doc"]]
+            coverage = comparison(graph,row,ref,(doc,signed_page),contract_source,report_page)
             if coverage:
+                if compare_readings and (readings:=assess(graph,ref,coverage,(doc,signed_page),contract_source,report_page)):
+                    coverage["readings"] = readings
                 ref["coverage"] = coverage
         row["report_reference"] = ref
+
+
+def reading_nodes(ref):
+    for entry in ref.get("coverage",{}).get("readings",{}).get("rows",()):
+        doc = ref["candidates"][0]["doc"]
+        yield {"id":f"inspection-report-line/{doc}/p1/l{entry['line']}","type":"inspection_report_reading",
+               "label":entry["quote"],"doc":doc,"page":1,"line":entry["line"]}
 
 
 def sources(ref):
@@ -199,6 +211,8 @@ def sources(ref):
     for doc in ref["candidates"]:
         yield doc["doc"]
         yield doc["doc"] + "/p1"
+    for node in reading_nodes(ref):
+        yield node["id"]
 
 
 def relations(row, ref):
@@ -212,3 +226,5 @@ def relations(row, ref):
     for doc in ref["candidates"]:
         page = doc["doc"] + "/p1"
         yield {"from":page, "to":ref["id"], "type":"inspection_attachment_page", "evidence":[doc["doc"],page]}
+    for node in reading_nodes(ref):
+        yield {"from":node["id"],"to":ref["id"],"type":"inspection_reading_basis","evidence":[node["id"]]}

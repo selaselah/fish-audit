@@ -6,6 +6,7 @@ from itertools import islice
 from unicodedata import normalize
 import inspection_reports
 import inspection_report_scope
+import inspection_report_readings
 
 
 KEY = "signature_purposes"
@@ -120,9 +121,16 @@ def sources(graph, read_original, *, multiple=True):
 def source_graph(rows):
     nodes = [{"id":r["id"],"type":"pdf_signature_purpose","label":r["reason"],"doc":r["doc"]} for r in rows]
     edges = [{"from":r["source"],"to":r["id"],"type":"declares_signature_purpose","evidence":[r["doc"],r["source"]]} for r in rows]
+    seen_readings = set()
     for row in rows:
         if ref := row.get("report_reference"):
             nodes.append({"id":ref["id"], "type":"signed_inspection_reference", "label":ref["kind"], "doc":row["doc"]})
+            for node in inspection_reports.reading_nodes(ref):
+                if node["id"] not in seen_readings:
+                    seen_readings.add(node["id"])
+                    nodes.append(node)
+                    page = node["doc"]+"/p1"
+                    edges.append({"from":page,"to":node["id"],"type":"contains_inspection_reading","evidence":[page]})
             edges.extend(inspection_reports.relations(row, ref))
     return nodes,edges
 
@@ -150,7 +158,10 @@ def apply(graph, findings):
                 f["detail"] += f" 签名所引{label}。{inspection_reports.MESSAGES[ref['state']]}"
                 if coverage := ref.get("coverage"):
                     f["detail"] += " " + inspection_report_scope.detail(coverage)
-                    if coverage["state"]=="short" and f["status"] in ("ok","missing"):
+                    reading = coverage.get("readings",{}).get("state")
+                    if reading=="outside" and f["rule"]=="H02":
+                        f["status"] = "issue"
+                    elif (coverage["state"]=="short" or reading in ("outside","identity","repeated","records")) and f["status"] in ("ok","missing"):
                         f["status"] = "risk"
                 if f["rule"] == "H02" and ref["state"] in ("different", "other_contract") and f["status"] in ("ok","missing"):
                     f["status"] = "risk"
@@ -168,7 +179,7 @@ def apply(graph, findings):
 
 def verify(report, read_original, *, signing=False):
     graph, policy = report["graph"],report["policy"]
-    nodes = [n for n in graph["nodes"] if n["type"] in ("pdf_signature_purpose","signed_inspection_reference")]
+    nodes = [n for n in graph["nodes"] if n["type"] in ("pdf_signature_purpose","signed_inspection_reference","inspection_report_reading")]
     edges = [e for e in graph["edges"] if e["type"]=="declares_signature_purpose" or e["type"] in inspection_reports.EDGE_TYPES]
     used_here = any(KEY in f for f in report["findings"])
     version = tuple(map(int,policy.get("version","0").split(".")))
@@ -189,7 +200,8 @@ def verify(report, read_original, *, signing=False):
         return
     rows = sources(graph,read_original,multiple=version>=MULTIPLE_SINCE)
     if version >= REFERENCE_SINCE:
-        inspection_reports.attach(graph, rows, read_original, compare_scope=version>=inspection_report_scope.SINCE)
+        inspection_reports.attach(graph, rows, read_original, compare_scope=version>=inspection_report_scope.SINCE,
+                                  compare_readings=version>=inspection_report_readings.SINCE)
     expected = ledger(rows) if rows else None
     if (graph.get(KEY)!=expected or policy.get(KEY)!=(expected["format"] if expected else None)
             or (nodes,edges)!=source_graph(rows)):
@@ -207,8 +219,14 @@ def verify(report, read_original, *, signing=False):
         raise ValueError("专家输入含有多余或缺失的 PDF 签名原因")
     links = {(e["from"],e["to"]) for e in graph["edges"] if e["type"]=="supports_result" and e["evidence"]==[e["from"]]}
     references = {r["report_reference"]["id"] for r in rows if "report_reference" in r}
+    reading_ids = {n["id"] for n in nodes if n["type"]=="inspection_report_reading"}
     for f in report["findings"]:
         used = cited(f,rows)
+        if reading_ids:
+            expected_readings = {n["id"] for row in used if (ref:=row.get("report_reference")) for n in inspection_reports.reading_nodes(ref)}
+            if (reading_ids.intersection(f["evidence"]) != expected_readings or
+                    {r for r in reading_ids if (r,"finding/"+f["id"]) in links} != expected_readings):
+                raise ValueError("检测报告逐台读数与检查项的适用范围不符")
         if references.intersection(f["evidence"]) != {r["report_reference"]["id"] for r in used if "report_reference" in r}:
             raise ValueError("签名所引检测报告与检查项范围不符")
         if f.get(KEY)!=([r["id"] for r in used] or None) or any(
@@ -221,6 +239,12 @@ def verify(report, read_original, *, signing=False):
                             inspection_report_scope.detail(coverage) not in f["detail"] or
                             coverage["state"]=="short" and f["status"] not in ("risk","issue")):
                         raise ValueError("检测台数、适用范围或专家所据的范围检查程序与出具结果不符")
+                    if readings := coverage.get("readings"):
+                        state = readings["state"]
+                        if ("inspection_report_readings.py" not in policy.get("code_sha256",{}) or
+                                state in ("outside","identity","repeated","records") and f["status"] not in ("issue","risk") or
+                                state=="outside" and f["rule"]=="H02" and f["status"]!="issue"):
+                            raise ValueError("报告逐台读数的规则或发现等级与本版证据不符")
                 if (f["status"]=="ok" or inspection_reports.MESSAGES[ref["state"]] not in f["detail"] or any(
                         source not in f["evidence"] or (source, "finding/"+f["id"]) not in links
                         for source in inspection_reports.sources(ref))):
@@ -229,10 +253,14 @@ def verify(report, read_original, *, signing=False):
                 p.get("observation")==f["detail"] and p.get("evidence")==f["evidence"] and p.get("stage")==f.get("stage")
                 and p.get(KEY)==used for p in declared)):
             raise ValueError("专家检查与本项所据的签名原因不符")
-    if signing and REFERENCE_SINCE <= version < inspection_report_scope.SINCE and any(
+    if signing and REFERENCE_SINCE <= version < inspection_report_readings.SINCE and any(
             r.get("report_reference",{}).get("state")=="matched" for r in rows):
         checked = [dict(r) for r in rows]
         inspection_reports.attach(graph,checked,read_original)
         short = [r for r in checked if r.get("report_reference",{}).get("coverage",{}).get("state")=="short"]
-        if any(cited(f,short) for f in report["findings"]):
+        if version<inspection_report_scope.SINCE and any(cited(f,short) for f in report["findings"]):
             raise ValueError("所引检测报告明确列出的台数低于合同条款下限，本版尚未列明这项差额，请重新审计后签收。")
+        affected = [r for r in checked if r.get("report_reference",{}).get("coverage",{}).get("readings",{}).get("state")
+                    in ("outside","identity","repeated","records")]
+        if any(cited(f,affected) for f in report["findings"]):
+            raise ValueError("所引报告的逐台测温记录与限值、设备或台数存在差异，本版尚未列明，请重新审计后签收。")

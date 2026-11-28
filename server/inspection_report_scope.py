@@ -49,7 +49,8 @@ def fact_for_line(graph, doc, page, field, labels):
     line = one_field(page[0], labels)
     if not line:
         return None
-    facts = [f for f in graph["facts"] if f["doc"]==doc["id"] and f["field"]==field]
+    facts = [f for f in graph["facts"] if f["doc"]==doc["id"] and
+             (f["field"]==field if field is not None else f["quote"]==line["quote"])]
     if len(facts)!=1:
         return None
     f, = facts
@@ -155,16 +156,24 @@ def comparison(graph, row, ref, receipt, contract, report_page):
     return record
 
 
-def detail(c):
+def count_detail(c):
     tested, required, received = c["reported"], c["required"], c["received"]
     if c["state"] in ("short","count_only"):
         rule = "按合同正文逐台测温条款" if c["mode"]=="all" else "按合同正文抽检下限"
         comparison = f"{rule}应检至少 {required} 台，本报告记载检测 {tested} 台。"
         if c["state"]=="short":
             return comparison + f"该报告所列台数比条款下限少 {c['difference']} 台，请核实其余设备的检测依据。"
+        if c.get("readings"):
+            return comparison + "所列台数达到条款下限。"
         return comparison + "所列台数达到条款下限，请核对设备编号、逐台读数及终验范围。"
     counted = f"验收单记载实收 {received} 台。" if received is not None else ""
     if c["state"]=="sample":
         return counted + "报告原文提到送检样机或样品，尚缺可比对的检测台数，请核实样品与本批交付的对应关系。"
     observed = f"报告记载检测 {tested} 台。" if tested is not None else ""
     return counted + observed + "报告适用的检测对象、条款或数量口径仍需人工核对。"
+
+
+def detail(c):
+    from inspection_report_readings import detail as reading_detail
+    text = count_detail(c)
+    return text + reading_detail(c["readings"]) if c.get("readings") else text

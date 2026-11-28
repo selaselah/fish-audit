@@ -330,7 +330,9 @@ def cited_inspection_line(source, context):
                 continue
             rows = [doc[k] for k in ("title","number","contract","conclusion")]
             if ref["state"]=="matched":
-                rows.extend(ref.get("coverage",{}).get("report_rows",{}).values())
+                coverage = ref.get("coverage",{})
+                rows.extend(coverage.get("report_rows",{}).values())
+                rows.extend(coverage.get("readings",{}).get("rows",()))
             if any(r and r["line"]==line and r["quote"]==text[line-1] and r["rects"] for r in rows):
                 return True
     return False

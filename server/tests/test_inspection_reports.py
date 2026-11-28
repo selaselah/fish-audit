@@ -12,6 +12,7 @@ from reportlab.pdfgen import canvas
 import config
 from documents import render
 import inspection_report_scope
+import inspection_report_readings
 import inspection_reports as inspection
 from pdf_execution import inspect_original
 import signature_purposes as purposes
@@ -76,10 +77,12 @@ class InspectionReportTests(unittest.TestCase):
         rows = purposes.sources(graph,read)
         edition = tuple(map(int,version.split(".")))
         if edition >= purposes.REFERENCE_SINCE:
-            inspection.attach(graph,rows,read,compare_scope=edition>=inspection_report_scope.SINCE)
+            inspection.attach(graph,rows,read,compare_scope=edition>=inspection_report_scope.SINCE,
+                              compare_readings=edition>=inspection_report_readings.SINCE)
         graph[purposes.KEY] = purposes.ledger(rows)
         policy = {"version":version, purposes.KEY:graph[purposes.KEY]["format"],
-                  "code_sha256":{"signature_purposes.py":"a"*64,"inspection_reports.py":"b"*64,"inspection_report_scope.py":"c"*64}}
+                  "code_sha256":{"signature_purposes.py":"a"*64,"inspection_reports.py":"b"*64,
+                                 "inspection_report_scope.py":"c"*64,"inspection_report_readings.py":"d"*64}}
         nodes, edges = purposes.source_graph(rows)
         graph["nodes"].extend(nodes)
         graph["edges"].extend(edges)
