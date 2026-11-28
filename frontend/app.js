@@ -708,7 +708,7 @@ function citation(ref,finding) {
     return Team.paperLink(label,prior.case_id,'button ref',new URLSearchParams({rev:String(prior.rev),fact:prior.fact}));
   }
   const source = index?.nodes.get(ref);
-  if (['pdf_signature_purpose','signed_inspection_reference','inspection_report_reading'].includes(source?.type))
+  if (['pdf_signature_purpose','signed_inspection_reference','inspection_report_reading','inspection_report_date','inspection_receipt_line'].includes(source?.type))
     return SignaturePurposes.citation(state.bundle.report,finding,ref,state.bundle.rev) || el('span','签名原因与所属原件待核','small');
   if (['acceptance_signer_date','acceptance_clock_line'].includes(source?.type)) {
     const row=SignerEvidence.citedRow(state.bundle.report,ref,finding);

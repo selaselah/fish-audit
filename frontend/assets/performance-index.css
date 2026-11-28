@@ -56,6 +56,13 @@
 .report-date-value { display:grid; gap:2px; font-variant-numeric:tabular-nums; }
 .report-date-value small { color:var(--secondary); }
 .report-date-value strong { font-size:.98rem; overflow-wrap:anywhere; }
+.report-payment-chronology .report-receipt-source { display:flex; align-items:center; justify-content:space-between; width:100%; min-height:44px; margin-top:8px; padding:6px 9px; text-align:start; }
+.report-receipt-value { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 12px; font-variant-numeric:tabular-nums; }
+.report-receipt-value small { color:var(--secondary); }
+.report-receipt-digests summary { min-height:44px; align-content:center; color:var(--accent-hover); cursor:pointer; }
+.report-receipt-digests dl { margin:0; }
+.report-receipt-digests dt { font-size:.8rem; color:var(--secondary); }
+.report-receipt-digests dd { margin:2px 0 8px; font-size:.8rem; user-select:all; overflow-wrap:anywhere; }
 .report-payment-chronology .report-date-terms { min-height:44px; padding:4px 0; background:transparent; border:0; text-align:start; }
 .purpose-report-line { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:7px; min-height:44px; padding:5px 2px; text-align:start; color:var(--accent-hover); border:0; background:transparent; }
 .purpose-report-line span { overflow-wrap:anywhere; }

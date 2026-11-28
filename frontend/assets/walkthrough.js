@@ -1,5 +1,5 @@
 import {captureContext, describeContext, originalLine, returnUrl} from './walkthrough-context.js';
-import {notebook} from './walkthrough-store.js';
+import {notebook,weekendGroups} from './walkthrough-store.js';
 import {pickPoint,pointLabel,pointPage,samePointPage,showDraftPoint} from './walkthrough-point.js';
 
 const style = document.createElement('link');
@@ -16,7 +16,8 @@ content.innerHTML = `<header class="walk-head"><h2 id="walk-title">产品走查<
     <label for="walk-text">修改意见</label><textarea id="walk-text" required maxlength="2000" rows="4" placeholder="你希望这里怎么改？"></textarea>
     <div class="walk-actions"><small class="walk-scope"></small><button type="submit" id="walk-save">保存意见</button></div></form>
   <section id="walk-history" aria-label="已记录的意见" hidden>
-    <div class="walk-select-tools" hidden><button type="button" id="walk-select" aria-pressed="false">选择意见</button><span role="status" id="walk-selected-count"></span></div>
+    <div class="walk-select-tools" hidden><button type="button" id="walk-select" aria-pressed="false">选择意见</button>
+      <select id="walk-weekend" aria-label="按北京时间的周末选择意见" hidden></select><span role="status" id="walk-selected-count"></span></div>
     <ol></ol><div class="walk-export" hidden><button type="button" id="walk-copy">复制给 Codex</button><button type="button" id="walk-download">下载 Markdown</button></div></section>
   <p id="walk-status" role="status"></p><button type="button" id="walk-retry" hidden>重试连接</button>`;
 dialog.append(content); document.body.append(dialog);
@@ -184,8 +185,8 @@ wide.addEventListener('change',()=>{
   updateDockButton();
 });
 updateDockButton();
-function dateLabel(value) {
-  return new Date(value).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Shanghai'});
+function dateLabel(value,withYear=false) {
+  return new Date(value).toLocaleString('zh-CN',{year:withYear?'numeric':undefined,month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Shanghai'});
 }
 function linkTo(note) { return returnUrl(note.context,book.workspace); }
 async function readHistory() {
@@ -211,7 +212,7 @@ function renderHistory() {
     place.href=linkTo(item);
     place.textContent=original?c.case_id.slice(0,8)+' · R'+c.rev+' · '+c.target+' · 第 '+c.page+' 页 · 第 '+c.line+' 行':full;
     place.title=full;place.setAttribute('aria-label','回到记录位置 · '+full);
-    time.dateTime=item.created; time.textContent=dateLabel(item.created);
+    time.dateTime=item.created; time.textContent=dateLabel(item.created); time.title=dateLabel(item.created,true)+'（北京时间）';
     place.addEventListener('click',event=>{
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const url=linkTo(item);
@@ -229,6 +230,7 @@ function renderHistory() {
       checkbox.setAttribute('aria-label','选择意见 · '+item.text.slice(0,96));
       checkbox.addEventListener('change',()=>{
         if (checkbox.checked) selectedNotes.add(item.id); else selectedNotes.delete(item.id);
+        q('#walk-weekend').value='';
         status(''); updateExport();
       });
       label.className='walk-select-note';label.append(checkbox);li.prepend(label);
@@ -240,6 +242,17 @@ function renderHistory() {
   }
   q('#walk-saved span').textContent=String(records.length);
   q('.walk-export').hidden=!records.length;
+  const weekend=q('#walk-weekend');
+  weekend.replaceChildren(new Option('按周末选',''));
+  if (selectedNotes) {
+    for (const group of weekendGroups(records)) {
+      if (group.ids.length===records.length) continue;
+      const selected=group.ids.length===selectedNotes.size && group.ids.every(id=>selectedNotes.has(id));
+      const option=new Option(group.compact+' · '+group.ids.length+' 条',group.key,false,selected);
+      option.title=group.label+'（北京时间）';weekend.add(option);
+    }
+  }
+  weekend.hidden=weekend.options.length===1;
   updateExport();
 }
 function updateExport() {
@@ -254,11 +267,18 @@ q('#walk-select').onclick=()=>{
   selectedNotes=selectedNotes?null:new Set();
   status(''); renderHistory();
 };
+q('#walk-weekend').onchange=event=>{
+  const group=weekendGroups(records).find(item=>item.key===event.target.value);
+  if (!group || !selectedNotes) return;
+  selectedNotes=new Set(group.ids);
+  renderHistory();
+  status('已选 '+group.label+' 的 '+group.ids.length+' 条意见。');
+};
 function markdown() {
   const quote = s => s.split(/\r?\n/).map(l=>'> '+l).join('\n');
   const exportNotes=selectedNotes?records.filter(n=>selectedNotes.has(n.id)):records;
   return '# Fish Audit 产品走查\n\n'+exportNotes.map((n,i)=>
-    '## '+(i+1)+' · '+dateLabel(n.created)+'（北京时间）\n\n'+quote(describeContext(n.context))+
+    '## '+(i+1)+' · '+dateLabel(n.created,true)+'（北京时间）\n\n'+quote(describeContext(n.context))+
     '\n\n[回到页面]('+new URL(linkTo(n),location.origin).href+')\n\n'+quote(n.text)
   ).join('\n\n')+'\n';
 }

@@ -5,6 +5,31 @@ async function json(url, options) {
   return data;
 }
 
+const shanghaiDate = new Intl.DateTimeFormat('en',{year:'numeric',month:'numeric',day:'numeric',timeZone:'Asia/Shanghai'});
+const rangeLabel = new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'short',day:'numeric',timeZone:'UTC'});
+const dayMillis = 86400000;
+
+export function weekendGroups(notes) {
+  const groups=new Map();
+  for (const note of notes) {
+    const time=Date.parse(note.created);
+    if (!Number.isFinite(time)) continue;
+    const date=Object.fromEntries(shanghaiDate.formatToParts(time).map(part=>[part.type,part.value]));
+    const localDay=Date.UTC(Number(date.year),Number(date.month)-1,Number(date.day));
+    const weekday=new Date(localDay).getUTCDay();
+    if (weekday!==6 && weekday!==0) continue;
+    const start=weekday===6?localDay:localDay-dayMillis;
+    if (!groups.has(start)) {
+      const sat=new Date(start), sun=new Date(start+dayMillis);
+      const end=sat.getUTCMonth()===sun.getUTCMonth()?sun.getUTCDate():(sun.getUTCMonth()+1)+'/'+sun.getUTCDate();
+      const compact=sat.getUTCFullYear()+'/'+(sat.getUTCMonth()+1)+'/'+sat.getUTCDate()+'–'+end;
+      groups.set(start,{key:String(start),label:rangeLabel.formatRange(sat,sun),compact,ids:[]});
+    }
+    groups.get(start).ids.push(note.id);
+  }
+  return [...groups.values()].sort((a,b)=>Number(b.key)-Number(a.key));
+}
+
 // The public SaaS page has no business workspace. Keep its notes in this browser.
 function browserNotebook(author) {
   const prefix = 'fish-walk-public:'+author+':';

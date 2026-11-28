@@ -136,14 +136,41 @@ async function checkReportReference(ctx,report,path) {
       const when=chronological, candidate=ref.candidates[0];
       const paid=report.graph.facts.find(f=>f.id===when.paid_ref), terms=report.graph.facts.find(f=>f.id===when.clause_ref);
       assert.deepEqual(await evaluate('[...'+q(card)+'.querySelectorAll(".report-date-value strong")].map(n=>n.textContent)'),[when.paid_on,when.report_on]);
-      const relation=when.days>0?'报告晚于付款 '+when.days+' 天':when.days<0?'报告早于付款 '+(-when.days)+' 天':'同日 · 先后待核';
+      const incoming=when.receipt;
+      const receiptCaption=incoming?.state==='different_file'?'报告摘要不同':incoming?.state==='before_issue'?'收件早于出具':
+        incoming?.days>0?'登记收件晚于付款 '+incoming.days+' 天':incoming?.days<0?'登记收件早于付款 '+(-incoming.days)+' 天':'收件与付款同日';
+      const relation=incoming?receiptCaption:when.days>0?'报告晚于付款 '+when.days+' 天':when.days<0?'报告早于付款 '+(-when.days)+' 天':'同日 · 先后待核';
       assert.equal(await evaluate(q(card+' .report-chronology-head strong')+'.textContent'),relation);
+      assert.equal(await evaluate('!!'+q(card+' .report-receipt-source')),Boolean(incoming));
+      const controls=[[true,when.report_ref,candidate.issued.quote],[false,paid.id,paid.quote],[false,terms.id,terms.quote]];
+      if (incoming) {
+        const record=ref.receipt_record, field=incoming.state==='different_file'?record.fields.digest:record.fields.received;
+        controls.unshift([true,incoming.source_ref,field.quote]);
+        assert.equal(await evaluate(q(card+' .report-receipt-source')+'.title'),field.quote);
+        const refused=await evaluate('(()=>{const r=structuredClone(state.bundle.report);'+
+          'r.graph.edges=r.graph.edges.filter(e=>e.type!=="inspection_receipt_party");'+
+          'const f=r.findings.find(f=>f.id==='+JSON.stringify(f.id)+'),ref=r.graph.signature_purposes.rows.find(r=>r.report_reference).report_reference;'+
+          'return SignaturePurposes.dateComparison(r,f,ref)})()');
+        assert.equal(refused,null);
+        const hashes=card+' .report-receipt-digests';
+        assert.equal(await evaluate('!!'+q(hashes)),incoming.state==='different_file');
+        if (incoming.state==='different_file') {
+          await click(q(hashes+' summary'));
+          assert.deepEqual(await evaluate('[...'+q(hashes)+'.querySelectorAll("dd code")].map(n=>n.textContent)'),
+            [record.fields.digest.value,candidate.original_sha256]);
+          await click(q(hashes+' button'));
+          await wait(q(hashes+' .agreement-check')+'?.dataset.state==="match"','fetched report matches its archived SHA-256');
+          await size(ctx,320);assert.ok(await evaluate(q(card)+'.scrollWidth<='+q(card)+'.clientWidth+1'));
+          await size(ctx,390);await inspect(ctx,390,hashes,'inspection-receipt-hashes');
+          await click(q(hashes+' summary'));
+        }
+      }
       for (const width of [1440,1024,768,390,320]) {
         await size(ctx,width);
         assert.ok(await evaluate(q(card)+'.scrollWidth<='+q(card)+'.clientWidth+1'));
         await inspect(ctx,width,card,'report-payment-dates-'+when.days);
       }
-      for (const [raw,id,quote] of [[true,when.report_ref,candidate.issued.quote],[false,paid.id,paid.quote],[false,terms.id,terms.quote]]) {
+      for (const [raw,id,quote] of controls) {
         const source=q(card+' ['+(raw?'data-inspection-line':'data-inspection-basis')+'="'+id+'"]');
         assert.match(await evaluate(source+'.getAttribute("aria-description")'),/第 1 页第 [0-9]+ 行/u);
         await wait(q('#performance-index[open] #walk-launch')+'?.getBoundingClientRect().width>0','recorder returned to installment dates');

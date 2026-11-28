@@ -4,6 +4,8 @@ const SignaturePurposes = (() => {
   const states={unlocated:'待查报告原件',unidentified:'所引编号待核',multiple:'有多份报告',uncertain:'编号归属待核',
     other_contract:'合同编号不同',different:'报告编号不同',matched:'已定位报告 · 终验待核'};
   const fields={title:'报告标题',number:'报告编号',contract:'合同编号',conclusion:'报告所载结论',issued:'报告日期'};
+  const receiptFields={title:'签收单标题',number:'签收报告号',contract:'签收合同号',recipient:'收件单位',signer:'收件人',
+    status:'签收状态',received:'登记收件日',digest:'签收单所列报告摘要'};
   const scopeFields={metric:'检测项目',scope:'报告检测范围',count:'报告所载台数',criterion:'报告判定依据'};
   const scopeStates={sample:'样机台数待核',review:'检测口径待核',short:'报告台数不足',count_only:'台数相符 · 逐台记录待核'};
   const readingStates={outside:'逐台读数超限',within:'所列读数符合限值',identity:'检测设备编号待核',
@@ -148,7 +150,7 @@ const SignaturePurposes = (() => {
     return c.difference===null;
   }
   function printed(candidate,key,r=candidate[key]) {
-    const label=key==='reading'?'单机测温':fields[key] || scopeFields[key];
+    const label=candidate.fields?receiptFields[key]:key==='reading'?'单机测温':fields[key] || scopeFields[key];
     return {ref:'inspection-report-line/'+candidate.doc+'/p1/l'+r.line,doc:candidate.doc,page:1,rawLine:r.line,quote:r.quote,
       rects:r.rects,label,option:label+' · 第 '+r.line+' 行',quality:'inspection_report_source'};
   }
@@ -158,6 +160,13 @@ const SignaturePurposes = (() => {
     for (const row of graph.signature_purposes.rows) {
       const ref=row.report_reference;
       const candidate=ref?.candidates.find(c=>c.doc===doc) || ref?.other_reports?.find(c=>c.doc===doc);
+      const record=ref?.receipt_record;
+      if (record?.doc===doc && report.findings.some(f=>f.inspection_report_dates?.some(c=>c.reference===ref.id && c.receipt?.doc===doc) &&
+          bind(report,f,row.id))) {
+        for (const [key,item] of Object.entries(record.fields)) {
+          const source=printed(record,key,item);lines.set(source.ref,source);
+        }
+      }
       if (!candidate) continue;
       const cited=report.findings.filter(f=>f.signature_purposes?.includes(row.id));
       const owner=cited.find(f=>f.rule==='H02') || cited[0];
@@ -305,6 +314,42 @@ const SignaturePurposes = (() => {
         !report.graph.edges.some(e=>e.type==='supports_result' && e.from===fact.id && e.to==='finding/'+finding.id && same(e.evidence,[fact.id]))) return null;
     return {fact:fact.id,line:fact.source_line.number,quote:fact.quote,value:expected.paid_on};
   }
+  function receiptComparison(report,finding,ref,check,index,cited,original) {
+    const r=ref.receipt_record, claim=check.receipt, file=index.documents.get(r?.doc), pid=r?.doc+'/p1', page=index.nodes.get(pid);
+    const f=r?.fields;
+    const edge=(from,to,type,proof)=>report.graph.edges.some(e=>e.type===type && e.from===from && e.to===to && same(e.evidence,proof));
+    if (!r || !claim || !f || !sum(report.policy.code_sha256?.['inspection_report_receipts.py']) || file?.ext!=='.pdf' || file.pages!==1 ||
+        r.page!==1 || r.kind!==ref.kind || claim.doc!==r.doc || !sum(r.original_sha256) || file.sha256!==r.original_sha256 ||
+        index.nodes.get(r.doc)?.sha256!==file.sha256 || page?.type!=='page' || page.layer!=='text' || !page.clause_text_only ||
+        !sum(page.sha256) || page.sha256!==r.page_sha256 || !edge(r.doc,pid,'contains',[pid]) || !cited(pid) || !cited(r.doc) ||
+        !Object.keys(receiptFields).every(k=>k==='digest' || located(f[k])) || f.number.value!==ref.number ||
+        f.contract.value!==ref.signed_contract?.value || !['已签收','已收件'].includes(f.status.value) ||
+        !Array.isArray(r.parties) || r.parties.length!==2 || new Set(r.parties).size!==2) return null;
+    const signed=ref.signed_contract.fact.split('/')[0], contract=check.clause_ref.split('/')[0];
+    const parties=[...r.parties,r.agreement].map(id=>index.facts.get(id));
+    const body=quote=>quote.slice(quote.search(/[：:]/u)+1).trim();
+    if (!parties.every((p,i)=>original(p) && p.doc===(i===1?signed:contract) && finding.scope.includes(p.doc) &&
+        p.field===(i===2?'contract_id':'buyer') && ['anchored','confirmed'].includes(p.status) && p.source_line?.text===p.quote &&
+        p.source_line?.rects?.length && body(p.quote)===(i===2?f.contract.value:f.recipient.value) &&
+        cited(p.id) && edge(p.id,ref.id,'inspection_receipt_party',[p.id]))) return null;
+    for (const [key,item] of Object.entries(f)) {
+      if (!Object.hasOwn(receiptFields,key) || !located(item) || (key==='title'?item.quote.trim()!==ref.kind+'签收单':body(item.quote)!==item.value)) return null;
+      const id='inspection-report-line/'+pid+'/l'+item.line, node=index.nodes.get(id);
+      if (node?.type!=='inspection_receipt_line' || node.doc!==r.doc || node.page!==1 || node.line!==item.line || node.label!==item.quote ||
+          !edge(pid,id,'contains_inspection_receipt_line',[pid]) || !edge(id,ref.id,'inspection_receipt_basis',[id]) || !cited(id)) return null;
+    }
+    const received=WarrantyDates.printedDay(f.received.value), digest=typeof f.digest?.value==='string'?f.digest.value.toLowerCase():null;
+    if (!received || f.digest && !sum(digest)) return null;
+    const state=digest && digest!==ref.candidates[0].original_sha256?'different_file':
+      received<check.report_on?'before_issue':digest?'same_file':'by_number';
+    const key=state==='different_file'?'digest':'received', source=printed(r,key,f[key]);
+    if (claim.state!==state || r.state!==state || claim.source_ref!==source.ref) return null;
+    const comparable=['same_file','by_number'].includes(state);
+    if (comparable?(claim.received_on!==received || claim.days!==(Date.parse(received)-Date.parse(check.paid_on))/86400000):
+                   (claim.received_on!==undefined || claim.days!==undefined)) return null;
+    if ((!comparable || claim.days>0) && !['risk','issue'].includes(finding.status)) return null;
+    return {file,source,claim,received};
+  }
   function dateComparison(report,finding,ref) {
     const checks=finding?.inspection_report_dates?.filter(c=>c.reference===ref?.id);
     if (checks?.length!==1 || !ref.issued_ref) return null;
@@ -320,16 +365,26 @@ const SignaturePurposes = (() => {
         !original(index.facts.get(paid.fact)) || !original(clause) || clause.field!=='payment_stage' || clause.id!==finding.stage.clause_ref || !cited(clause.id) ||
         !finding.scope.includes(clause.doc) || !report.graph.documents_by_kind.contract?.includes(clause.doc) ||
         !['anchored','confirmed'].includes(clause.status) || !clause.source_line?.rects?.length || clause.source_line.text!==clause.quote) return null;
-    return {check,candidate,paid,clause:{fact:clause.id,quote:clause.quote,line:clause.source_line.number}};
+    const receipt=(check.receipt || ref.receipt_record) && receiptComparison(report,finding,ref,check,index,cited,original);
+    if ((check.receipt || ref.receipt_record) && !receipt) return null;
+    return {check,candidate,paid,clause:{fact:clause.id,quote:clause.quote,line:clause.source_line.number},receipt};
+  }
+  function receiptOrder(claim) {
+    if (claim.state==='different_file') return '报告摘要不同';
+    if (claim.state==='before_issue') return '收件早于出具';
+    const d=claim.days;
+    return d>0?'登记收件晚于付款 '+d+' 天':d<0?'登记收件早于付款 '+(-d)+' 天':'收件与付款同日';
   }
   function chronologyPanel(report,finding,row,rev) {
     const ref=row.report_reference, proof=ref && dateComparison(report,finding,ref);
     if (!proof) return null;
-    const {check,candidate,paid,clause}=proof, index=graphIndex(report.graph), file=index.documents.get(candidate.doc);
+    const {check,candidate,paid,clause,receipt}=proof, index=graphIndex(report.graph), file=index.documents.get(candidate.doc);
     const panel=el('section','','report-payment-chronology');
     Object.assign(panel.dataset,{caseId:report.case_id,rev:String(rev),purposeAnchor:anchor(finding,row)});
     const relation=check.days>0?'报告晚于付款 '+check.days+' 天':check.days<0?'报告早于付款 '+(-check.days)+' 天':'同日 · 先后待核';
-    panel.append(box('report-chronology-head',el('h4','验收款与报告日期'),el('strong',relation,check.days>0?'report-date-late':'')));
+    const exception=check.days>0 || receipt && (receipt.claim.days>0 || receipt.claim.days===undefined);
+    panel.append(box('report-chronology-head',el('h4',receipt?'验收款与报告签收':'验收款与报告日期'),
+      el('strong',receipt?receiptOrder(receipt.claim):relation,exception?'report-date-late':'')));
     const caption=(label,date)=>box('report-date-value',el('small',label),el('strong',date));
     const bank=basisButton(report,paid,caption('回单付款日',check.paid_on),'scope-open-original');
     const issue=reportButton(report,file,printed(candidate,'issued'),caption('所引报告日',check.report_on),'scope-open-original');
@@ -338,6 +393,22 @@ const SignaturePurposes = (() => {
     describe(bank,index.documents.get(bankFact.doc),bankFact.page,paid.line);
     describe(issue,file,candidate.page,candidate.issued.line);
     panel.append(box('report-date-pair',bank,issue));
+    if (receipt) {
+      const {claim,file:record,source,received}=receipt;
+      const label=claim.state==='different_file'?'签收单所列文件':'采购方签收单 · 登记收件日';
+      const content=box('report-receipt-value',el('small',label),el('strong',claim.state==='different_file'?'打开摘要原行':received));
+      const b=reportButton(report,record,source,content,'scope-open-original report-receipt-source');
+      b.append(glyph('arrows-angle-expand'));
+      describe(b,record,1,source.rawLine);panel.append(b);
+      if (claim.state==='different_file') {
+        const hashes=el('dl'), verify=originalFileCheck(workpaperSource(file.id,'original'),candidate.original_sha256);
+        for (const [name,value] of [['签收单所列 SHA-256',ref.receipt_record.fields.digest.value],['所引报告文件 SHA-256',candidate.original_sha256]]) {
+          const dd=el('dd'); dd.append(el('code',value)); hashes.append(el('dt',name),dd);
+        }
+        verify.querySelector('button').textContent='复算报告文件';
+        const detail=fold('比对完整摘要',hashes,verify);detail.className='report-receipt-digests';panel.append(detail);
+      }
+    }
     const terms=basisButton(report,clause,el('span',finding.stage.name+' · '+finding.stage.clause),'scope-open-original report-date-terms');
     describe(terms,index.documents.get(termFact.doc),termFact.page,clause.line);
     terms.append(glyph('arrows-angle-expand'));panel.append(terms);

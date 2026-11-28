@@ -206,6 +206,33 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     await wait('!walkPeer.document.querySelector("#walk-dialog").open','other tab clears the previous account');
     await evaluate('walkPeer.close()');await open();await history(1);
     assert.equal(await evaluate(q('#walk-history li p')+'.textContent'),opinion);
+    await press('#walk-close');
+    // Exercise a Beijing weekend that crosses the year while the browser runs in another time zone.
+    const dated=[['2022-12-30T15:59:59.999Z','演练 · 周五草稿'],['2022-12-30T16:00:00.000Z','演练 · 周六开场'],
+      ['2023-01-01T15:59:59.999Z','演练 · 周日收尾'],['2023-01-01T16:00:00.000Z','演练 · 周一复查'],
+      ['2022-12-24T01:00:00.000Z','演练 · 较早周末']];
+    await evaluate('for (const [created,text] of '+JSON.stringify(dated)+'){const id=crypto.randomUUID().replaceAll("-","");'+
+      'localStorage.setItem("fish-walk-public:guest:"+id,JSON.stringify({created,text,id,context:{screen:"home"}}))}true');
+    await call('Emulation.setTimezoneOverride',{timezoneId:'America/Los_Angeles'});
+    await navigate('/');await open();await history(6);await mouse('#walk-select');
+    const weekend=q('#walk-weekend'), batch=String(Date.UTC(2022,11,31));
+    await evaluate(weekend+'.value='+JSON.stringify(batch)+';'+weekend+'.dispatchEvent(new Event("change"));true');
+    await wait(q('#walk-selected-count')+'.textContent==="已选 2 / 6"','both Beijing weekend dates selected');
+    await evaluate('Object.defineProperty(navigator.clipboard,"writeText",{configurable:true,value:async text=>{window.walkTestCopy=text}});true');
+    await mouse('#walk-copy');await wait('typeof window.walkTestCopy==="string"','weekend notes copied');
+    const batchText=await evaluate('window.walkTestCopy');
+    for (const [i,[,msg]] of dated.entries()) assert.equal(batchText.includes(msg),i===1 || i===2);
+    assert.ok(!batchText.includes(opinion) && batchText.includes('2022/12/31') && batchText.includes('2023/1/1'));
+    assert.equal(await evaluate(weekend+'.value'),batch);
+    for (const width of [1440,390,320]) {
+      await size(ctx,width);await inspect(ctx,width,'#walk-dialog','walkthrough-weekend');
+      assert.ok(await evaluate(q('#walk-dialog')+'.scrollWidth<='+q('#walk-dialog')+'.clientWidth+1'));
+    }
+    await evaluate(weekend+'.value='+JSON.stringify(String(Date.UTC(2022,11,24)))+';'+weekend+'.dispatchEvent(new Event("change"));true');
+    await wait(q('#walk-selected-count')+'.textContent==="已选 1 / 6"','switching weekends replaces the previous selection');
+    await mouse('#walk-select');await mouse('#walk-copy');
+    const all=await evaluate('window.walkTestCopy');assert.ok(dated.every(([,s])=>all.includes(s)) && all.includes(opinion));
+    await call('Emulation.setTimezoneOverride',{timezoneId:''});
   }
   console.log('PASS · '+(caseId?'local workpaper and original revision':'public browser and private enterprise')+' · point, draft, save, reload, export and return');
 }
