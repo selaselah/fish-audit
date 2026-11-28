@@ -201,9 +201,12 @@ export function captureContext(owner, element, pagePoint) {
       }
     } else {
       const mark=panel.closest('.signature-purpose')?.querySelector('summary');
-      const ref=SignaturePurposes.locate(report,mark?.id)?.row.report_reference;
-      if (id) basis=Object.values(ref?.coverage?.basis || {}).find(line=>line.fact===id);
-      if (raw && ref?.candidates.some(c=>c.doc===control.dataset.doc))
+      const proof=SignaturePurposes.locate(report,mark?.id), ref=proof?.row.report_reference;
+      if (id && ref) {
+        const paid=SignaturePurposes.paymentDate(report,proof.finding,ref);
+        basis=paid?.fact===id?paid:Object.values(ref.coverage?.basis || {}).find(line=>line.fact===id);
+      }
+      if (raw && ref && [...ref.candidates,...(ref.other_reports || [])].some(c=>c.doc===control.dataset.doc))
         source=SignaturePurposes.reportLines(report,control.dataset.doc,1).find(s=>s.ref===raw);
     }
     const fact=basis && index.facts.get(basis.fact), file=fact && index.documents.get(fact.doc);

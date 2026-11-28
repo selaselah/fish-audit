@@ -6,6 +6,8 @@
 
 周末走完一轮，打开「已记录」。要处理整份清单就点「复制给 Codex」。只想交付其中几条时，点「选择意见」，勾选后复制到 Codex 对话，或下载 Markdown。每条意见都带着可回到原位置的链接。企业工作区内可以查看自己保存的意见。[手机勾选实拍](walkthrough-selection-mobile.webp)
 
+想试走一笔第二期付款，可以打开底稿，展开终验单的「修订 3」和「另附检测报告」。点「提意见 → 点选控件」，选中 9 月 24 日的报告日期，直接写希望怎么改。保存的意见会回到《复测附件.pdf》第 1 页第 9 行。若选「本期付款日」，会回到银行回单。[走查第二期实付](http://127.0.0.1:8000/workpaper/78a3ead4308946f98bb51bc8d1c0ae2c?rev=9&view=payment-checks&stage=H05-8) · [手机上给复测日期提意见](followup-report-feedback-mobile.webp)
+
 可以用这份合成底稿试走。首页列着设备 QC-04 的实测值 8 ℃ 和合同上限 4 ℃。直接点数值会打开原件。要评论这个数值，点「提意见 → 点选控件」，再点「QC-04 · 8 ℃」。输入框上方会显示《随附资料.pdf》第 1 页第 12 行的原话，保存后可从清单回到这一行。合同条款也可独立点选。[打开合成底稿 R9](http://127.0.0.1:8000/workpaper/a476a2d875e5418ba498f8cb6b9128ee?rev=9) · [桌面并排走查](priority-feedback-desktop.webp) · [手机底稿首页](workpaper-priority-mobile.webp)
 
 试走所引报告与合同限值冲突的第二期验收款。展开「修订 3」，同一屏可看到「合同 ≤ 4 ℃」和 QC-04 的 8 ℃，点任一项即可查原件。要说明希望怎样改，点「提意见 → 点选控件」并选中 8 ℃ 所在行。记录会带上这份底稿 R9 和《随附资料.pdf》第 12 行。也可选「查看验收设备清单」，把意见留在已签验收单的编号栏。[直接打开这笔付款](http://127.0.0.1:8000/workpaper/a476a2d875e5418ba498f8cb6b9128ee?rev=9&view=payment-checks&stage=H05-8) · [桌面读数与限值](report-reading-desktop.webp) · [手机现场录入](report-reading-feedback-mobile.webp)

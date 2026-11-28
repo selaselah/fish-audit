@@ -120,7 +120,7 @@ async function checkReportReference(ctx,report,path) {
   const scope=ref.coverage, scopeLabels={sample:'样机台数待核',short:'报告台数不足',count_only:'台数相符 · 逐台记录待核',review:'检测口径待核'};
   const readings=scope?.readings, readingLabels={outside:'逐台读数超限',within:'所列读数符合限值',identity:'检测设备编号待核'};
   const label=scope?'已定位报告 · '+(readings?readingLabels[readings.state]:scopeLabels[scope.state])
-    : {unlocated:'待查报告原件',different:'报告编号不同',matched:'已定位报告 · 终验待核'}[ref.state];
+    : {unlocated:'待查报告原件',different:'报告编号不同',multiple:'有多份报告',matched:'已定位报告 · 终验待核'}[ref.state];
   assert.ok(label);
   for (const f of report.findings.filter(f=>['H01','H02','H04','H05'].includes(f.rule))) {
     const view=f.rule==='H01'?'contract-checks':f.rule==='H02'?'acceptance-checks':'payment-checks&stage='+f.id;
@@ -146,16 +146,27 @@ async function checkReportReference(ctx,report,path) {
       assert.ok(await evaluate(detail+'.scrollWidth<='+detail+'.clientWidth+1'));
       await inspect(ctx,width,readings?'.report-readings':scope?'.report-scope':'.purpose-report','inspection-'+(readings?.state || scope?.state || ref.state));
     }
-    for (const candidate of ref.candidates) {
-      const pdf=await fetch(await evaluate(q('.purpose-report-file a')+'.href'));
+    const others=ref.other_reports || [];
+    assert.equal(await evaluate('!!'+q('.other-inspection-reports')),others.length>0);
+    if (others.length) {
+      await size(ctx,390);
+      await click(q('.other-inspection-reports > summary'));
+      assert.equal(await evaluate('!!'+q('.other-inspection-reports .report-reading-row')),false);
+      if (f.detail.includes('付款日 2026-09-21 晚 3 天'))
+        assert.equal(await evaluate(q('.other-inspection-reports .report-date-lag')+'.textContent'),'晚于付款 3 天');
+      await inspect(ctx,390,'.other-inspection-reports','other-inspection-reports');
+    }
+    for (const candidate of [...ref.candidates,...others]) {
+      const block='.purpose-report-file[data-report-doc="'+candidate.doc+'"]';
+      const pdf=await fetch(await evaluate(q(block+' a')+'.href'));
       assert.ok(pdf.ok);
       assert.equal(Buffer.from(await crypto.subtle.digest('SHA-256',await pdf.arrayBuffer())).toString('hex'),candidate.original_sha256);
       await size(ctx,1440);
-      const last=readings?.rows.at(-1);
+      const cited=ref.candidates.includes(candidate), count=cited && scope?.report_rows.count, last=cited && readings?.rows.at(-1);
       const disclose=async control=>{
         if (await evaluate(control+'.closest(".report-reading-rest")?.open===false')) await click(q('.report-reading-rest > summary'));
       };
-      for (const item of [candidate.number,scope?.report_rows.count,last].filter(Boolean)) {
+      for (const item of [candidate.number,candidate.issued,count,last].filter(Boolean)) {
         const source='inspection-report-line/'+candidate.doc+'/p1/l'+item.line;
         const control=q('#performance-index[open] [data-inspection-line="'+source+'"]');
         await disclose(control);await evaluate(control+'.focus()');await key('Enter');
@@ -163,7 +174,7 @@ async function checkReportReference(ctx,report,path) {
           '?.textContent==='+JSON.stringify(item.quote),'keyboard opens the printed report row');
         await key('Escape');await wait('!'+q('#page-dialog')+'.open','keyboard returns to installment');
       }
-      for (const item of [candidate.number,candidate.conclusion,scope?.report_rows.count,last].filter(Boolean)) {
+      for (const item of [candidate.number,candidate.conclusion,candidate.issued,count,last].filter(Boolean)) {
         await size(ctx,390);
         const source='inspection-report-line/'+candidate.doc+'/p1/l'+item.line, control=q('#performance-index[open] [data-inspection-line="'+source+'"]');
         await disclose(control);
@@ -181,6 +192,14 @@ async function checkReportReference(ctx,report,path) {
         await wait(q('#walk-dialog[open]')+' && !'+q('#walk-save')+'.disabled && '+q('#walk-excerpt blockquote')+'?.textContent==='+JSON.stringify(item.quote),'feedback from actual original');
         await click(q('#walk-close'));await click(q('#page-dialog [data-close]'));
       }
+    }
+    if (others.length && f.payment_window?.paid_ref) {
+      const fact=report.graph.facts.find(v=>v.id===f.payment_window.paid_ref);
+      const button=q('.other-inspection-reports [data-inspection-basis="'+fact.id+'"]');
+      assert.equal(await evaluate(button+'.textContent'),'本期付款日 '+f.payment_window.paid_on);
+      await evaluate(button+'.focus()');await key('Enter');
+      await wait(q('#page-dialog[open] .located[data-fact="'+fact.id+'"] blockquote')+'?.textContent==='+JSON.stringify(fact.quote),'current installment original date');
+      await key('Escape');await wait('!'+q('#page-dialog')+'.open','return from payment day');
     }
     for (const field of ['clause','ordered','accepted','acceptance_scope','contract_limit','receipt_limit','received_serials','ordered_serials']) {
       const basis=scope?.basis[field];
@@ -200,6 +219,7 @@ async function checkReportReference(ctx,report,path) {
     }
     const scopeEdits=scope?["delete r.policy.code_sha256['inspection_report_scope.py']",
       "r.graph.edges=r.graph.edges.filter(e=>e.type!=='inspection_scope_basis')"]:[];
+    if (others.length) scopeEdits.push("r.graph.edges=r.graph.edges.filter(e=>e.type!=='distinguishes_inspection_report')");
     if (readings) scopeEdits.push("delete r.policy.code_sha256['inspection_report_readings.py']",
       "r.graph.nodes=r.graph.nodes.filter(n=>n.type!=='inspection_report_reading')",
       "r.graph.edges=r.graph.edges.filter(e=>e.type!=='inspection_reading_basis')");
@@ -227,7 +247,7 @@ async function checkReportReference(ctx,report,path) {
 export async function checkSignaturePurposes(ctx,cid,requested) {
   const {root,call,evaluate,wait}=ctx,{click,key}=browserInput(ctx);
   const base=root+'/api/cases/'+cid, task=await (await fetch(base)).json();
-  assert.ok(task.title.startsWith('合成演练') && /到货数量|两次签名|签名所引检测报告|四台逐台测温合同/u.test(task.title));
+  assert.ok(task.title.startsWith('合成演练') && /到货数量|两次签名|签名所引检测报告|四台逐台测温合同|终验所引/u.test(task.title));
   const rev=Number(requested || task.rev), {report}=await (await fetch(base+'/reports/'+rev)).json();
   const row=report.graph.signature_purposes?.rows[0];
   const q=s=>'document.querySelector('+JSON.stringify(s)+')';

@@ -1,5 +1,11 @@
 # 本机审计接口
 
+## 多份附件中的签名所引报告
+
+自规则 `2026.11.29.05` 起，同类报告并存时，程序用签名中明示的完整报告号和所签原件上的合同号逐份核对。唯一对应时，`report_reference.candidates` 只含所引原件，`other_reports` 保存其余可辨认附件的原页和编号。图谱通过 `distinguishes_inspection_report` 记录区分所据的签名、合同号字段、附件及原页。同号同合同、编号不全、有替代说明或还有待辨认的相关原件时保留人工核查。
+
+另附报告的 `issued` 可以保存可定位的报告日期、页行原文和坐标。若合同号一致，且 H05 本期回单的实际付款日已确认，规则可注明另附报告日晚于付款的天数。走查时，报告日期的 `raw_ref` 指向该附件自身的行，付款日的 `params.fact` 指向本期回单。所引报告的 `coverage` 和逐台读数只属于对应的原件。[合成对照案例](acceptance.md#同一合同的两份检测报告)
+
 ## 签名所引报告中的单机测温
 
 从规则 `2026.11.29.03` 起，`report_reference.coverage.readings` 可以保存 `inspection-report-readings-v1`。规则从编号和合同号均已对应的独立单页文字 PDF 重读「单机测温」等原栏。每个 `rows` 元素有物理行号、原文、坐标、设备编号、读数以及 `on_receipt`、`within`。数值比较使用十进制定点数，支持合同的含等号上限和下限。适用条件或设备归属待核时，`within` 为 `null`。
@@ -34,7 +40,7 @@
 
 规则 `2026.11.29.01` 对能够从所签修订中完整读出「终验质量结论以正式检测报告为准」等明确表述的验收或复验 PDF 出具 `signed-pdf-purpose-v3`。适用签名的 `report_reference` 保留所引种类、所引编号、所签验收单的合同号及字段位置、候选报告和核对状态。旧版仍使用各自出具时的记录。
 
-候选来自提交的独立单页文字 PDF，程序从原件重读可定位的标题、报告号、合同号和结论，记录页码、行号、原文、矩形及文件和页图摘要。可唯一定位且两个完整编号分别相同为 `matched`，同合同下报告号不同为 `different`，合同号不同为 `other_contract`。多份候选、所引编号不完整、归属待核和未定位到可核原页分别记为 `multiple`、`unidentified`、`uncertain` 和 `unlocated`。扫描件、Word、多页或带图形的报告由审计人员核对。各状态均保留终验人工校验。
+候选来自提交的独立单页文字 PDF，程序从原件重读可定位的标题、报告号、合同号和结论，记录页码、行号、原文、矩形及文件和页图摘要。可唯一定位且两个完整编号分别相同为 `matched`，同合同下报告号不同为 `different`，合同号不同为 `other_contract`。多份候选仍待辨认、所引编号不完整、归属待核和未定位到可核原页分别记为 `multiple`、`unidentified`、`uncertain` 和 `unlocated`。扫描件、Word、多页或带图形的报告由审计人员核对。各状态均保留终验人工校验。
 
 从签名节点沿 `requires_inspection_report` 可查这次引用。附件页通过 `inspection_attachment_page`、合同号字段通过 `inspection_contract_number` 指向同一条引用。每项使用该引用的发现保留 `supports_result` 关系及专家所见原文。走查意见的 `raw_ref` 形如 `inspection-report-line/d05/p1/l3`，须对应所选底稿版本实际引用、可定位的原文。[本机案例](acceptance.md#验收签名所引的检测报告)
 

@@ -3,7 +3,7 @@ const SignaturePurposes = (() => {
   const labels={contract:'合同',acceptance:'验收报告',reinspection:'复验报告'};
   const states={unlocated:'待查报告原件',unidentified:'所引编号待核',multiple:'有多份报告',uncertain:'编号归属待核',
     other_contract:'合同编号不同',different:'报告编号不同',matched:'已定位报告 · 终验待核'};
-  const fields={title:'报告标题',number:'报告编号',contract:'合同编号',conclusion:'报告所载结论'};
+  const fields={title:'报告标题',number:'报告编号',contract:'合同编号',conclusion:'报告所载结论',issued:'报告日期'};
   const scopeFields={metric:'检测项目',scope:'报告检测范围',count:'报告所载台数',criterion:'报告判定依据'};
   const scopeStates={sample:'样机台数待核',review:'检测口径待核',short:'报告台数不足',count_only:'台数相符 · 逐台记录待核'};
   const readingStates={outside:'逐台读数超限',within:'所列读数符合限值',identity:'检测设备编号待核',
@@ -68,13 +68,21 @@ const SignaturePurposes = (() => {
           fact.source_line.text!==contract.quote || fact.value!==contract.value || !cited(contract.fact) ||
           !edge(contract.fact,ref.id,'inspection_contract_number',[contract.fact])) return false;
     }
-    if (ref.coverage && !validScope(report,ref,index,cited,edge)) return false;
-    return ref.candidates.every(c=>{
+    const others=ref.other_reports || [], chosen=ref.candidates[0];
+    if (!Array.isArray(others)) return false;
+    if (others.length && (ref.state!=='matched' || ref.candidates.length!==1 || !ref.number || !contract ||
+        chosen.number?.value!==ref.number || chosen.contract?.value!==contract.value ||
+        others.some(c=>!c.number?.value || !c.contract?.value || c.number.value===ref.number && c.contract.value===contract.value))) return false;
+    const reports=[...ref.candidates,...others];
+    if (new Set(reports.map(c=>c.doc)).size!==reports.length || ref.coverage && !validScope(report,ref,index,cited,edge)) return false;
+    return reports.every(c=>{
       const doc=index.documents.get(c.doc), pid=c.doc+'/p1', page=index.nodes.get(pid);
+      const linked=others.includes(c)?edge(pid,ref.id,'distinguishes_inspection_report',[row.id,contract.fact,c.doc,pid]):
+        edge(pid,ref.id,'inspection_attachment_page',[c.doc,pid]);
       return c.page===1 && c.kind===ref.kind && doc?.ext==='.pdf' && doc.pages===1 && sum(doc.sha256) && doc.sha256===c.original_sha256 &&
         index.nodes.get(doc.id)?.sha256===doc.sha256 && page?.type==='page' && page.layer==='text' && page.clause_text_only &&
         sum(page.sha256) && page.sha256===c.page_sha256 && edge(doc.id,pid,'contains',[pid]) &&
-        edge(pid,ref.id,'inspection_attachment_page',[doc.id,pid]) && cited(doc.id) && cited(pid) &&
+        linked && cited(doc.id) && cited(pid) &&
         c.title && Object.keys(fields).every(key=>!c[key] || located(c[key]));
     });
   }
@@ -138,7 +146,8 @@ const SignaturePurposes = (() => {
     if (page!==1 || report?.policy?.signature_purposes!==referenceFormat) return [];
     const graph=report.graph, lines=new Map();
     for (const row of graph.signature_purposes.rows) {
-      const candidate=row.report_reference?.candidates.find(c=>c.doc===doc);
+      const ref=row.report_reference;
+      const candidate=ref?.candidates.find(c=>c.doc===doc) || ref?.other_reports?.find(c=>c.doc===doc);
       if (!candidate) continue;
       const cited=report.findings.filter(f=>f.signature_purposes?.includes(row.id));
       const owner=cited.find(f=>f.rule==='H02') || cited[0];
@@ -146,6 +155,7 @@ const SignaturePurposes = (() => {
       for (const key of Object.keys(fields)) {
         if (candidate[key]) {const source=printed(candidate,key);lines.set(source.ref,source);}
       }
+      if (!ref.candidates.includes(candidate)) continue;
       for (const [key,item] of Object.entries(row.report_reference.coverage?.report_rows || {})) {
         const source=printed(candidate,key,item);lines.set(source.ref,source);
       }
@@ -272,7 +282,24 @@ const SignaturePurposes = (() => {
     } else if (origins.childElementCount) block.append(origins);
     return block;
   }
-  function attachmentPanel(report,ref,rev) {
+  function paymentDate(report,finding,ref) {
+    if (!ref?.other_reports?.length || finding?.rule!=='H05' || !finding.stage) return null;
+    const w=finding.payment_window, index=graphIndex(report.graph), fact=index.facts.get(w?.paid_ref);
+    const banks=(report.graph.documents_by_kind.bank_receipt || []).filter(id=>finding.scope.includes(id));
+    if (!w?.paid_on || fact?.field!=='paid_on' || banks.length!==1 || fact.doc!==banks[0] ||
+        report.graph.facts.filter(f=>f.doc===fact.doc && f.field==='paid_on').length!==1 || !finding.evidence.includes(fact.id) ||
+        !fact.source_line?.number || fact.source_line.text!==fact.quote || WarrantyDates.parse(fact)?.iso!==w.paid_on ||
+        !report.graph.edges.some(e=>e.type==='supports_result' && e.from===fact.id && e.to==='finding/'+finding.id && same(e.evidence,[fact.id]))) return null;
+    return {fact:fact.id,line:fact.source_line.number,quote:fact.quote,value:w.paid_on};
+  }
+  function paymentLag(candidate,ref,paid,finding) {
+    if (!paid || candidate.contract?.value!==ref.signed_contract?.value) return '';
+    const issued=WarrantyDates.printedDay(candidate.issued?.value);
+    if (!issued) return '';
+    const days=(Date.parse(issued)-Date.parse(paid.value))/86400000;
+    return days>0 && Number.isInteger(days) && finding.detail.includes('付款日 '+paid.value+' 晚 '+days+' 天')?'晚于付款 '+days+' 天':'';
+  }
+  function attachmentPanel(report,ref,rev,finding) {
     const section=el('section','','purpose-report');
     Object.assign(section.dataset,{caseId:report.case_id,rev:String(rev)});
     section.append(el('h5',ref.kind+'核对'));
@@ -281,22 +308,36 @@ const SignaturePurposes = (() => {
       return section;
     }
     const docs=graphIndex(report.graph).documents;
-    for (const candidate of ref.candidates) {
+    const others=ref.other_reports || [];
+    const more=others.length?fold('另附'+ref.kind+'（'+others.length+'）'):null;
+    const paid=more && paymentDate(report,finding,ref);
+    if (more) {
+      more.className='other-inspection-reports';
+      if (paid) more.append(basisButton(report,paid,el('span','本期付款日 '+paid.value),'scope-open-original'));
+    }
+    for (const candidate of [...ref.candidates,...others]) {
       const file=docs.get(candidate.doc), block=el('div','','purpose-report-file');
-      block.append(el('small',file.name+' · 第 1 页'));
-      if (ref.coverage) block.append(scopePanel(report,ref,file));
-      const keys=candidate.number || candidate.contract || candidate.conclusion ? ['number','contract','scope','criterion','conclusion'] : ['title'];
+      const other=others.includes(candidate), coverage=other?null:ref.coverage;
+      block.dataset.reportDoc=file.id;
+      block.append(el('small',(more && !other?'签名所引 · ':'')+file.name+' · 第 1 页'));
+      if (coverage) block.append(scopePanel(report,ref,file));
+      const keys=candidate.number || candidate.contract || candidate.conclusion || candidate.issued ? ['number','contract','issued','scope','criterion','conclusion'] : ['title'];
       for (const key of keys) {
-        const item=candidate[key] || ref.coverage?.report_rows[key];
+        const item=candidate[key] || coverage?.report_rows[key];
         if (!item) continue;
         const source=printed(candidate,key,item), button=reportButton(report,file,source);
-        button.append(el('span',source.quote),el('small','第 '+source.rawLine+' 行'),glyph('arrows-angle-expand'));
+        const caption=el('span',source.quote);
+        const lag=other && key==='issued' && paymentLag(candidate,ref,paid,finding);
+        if (lag) caption.append(el('small',lag,'report-date-lag'));
+        button.append(caption,el('small','第 '+source.rawLine+' 行'),glyph('arrows-angle-expand'));
         block.append(button);
       }
       const download=link('下载报告原件',workpaperSource(file.id,'original'),'scope-open-original');
       download.download=file.name;
-      block.append(download); section.append(block);
+      block.append(download);
+      (other?more:section).append(block);
     }
+    if (more) section.append(more);
     return section;
   }
   function params(finding) {
@@ -338,7 +379,7 @@ const SignaturePurposes = (() => {
       }
       const download=row.coverage?box('purpose-download',source,el('small',row.ends_at.toLocaleString('zh-CN')+' 字节')):source;
       detail.append(summary);
-      if (row.report_reference) detail.append(attachmentPanel(report,row.report_reference,rev));
+      if (row.report_reference) detail.append(attachmentPanel(report,row.report_reference,rev,finding));
       detail.append(box('purpose-attributes',list,download));
       if (row.coverage) {
         if (!series.has(doc.id)) {
@@ -377,5 +418,5 @@ const SignaturePurposes = (() => {
     const label=attachment ? proof.row.report_reference.kind+' · '+states[proof.row.report_reference.state] : proof.doc.name+' · '+where;
     return link(label,'/app?walkat='+mark+target,'button ref');
   }
-  return {panel,bind,locate,params,citation,reportLines,priorityComparison,priorityEvidence};
+  return {panel,bind,locate,params,citation,reportLines,priorityComparison,priorityEvidence,paymentDate};
 })();
