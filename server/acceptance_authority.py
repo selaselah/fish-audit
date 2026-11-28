@@ -123,7 +123,23 @@ def covers(field, value, quote):
     return label in names and bool(value) and value in (line,normalized(body).rstrip("。"))
 
 
-def page_evidence(graph, read_text, version=FORMAT, *, separate_payments=True, separate_changes=True):
+def reviewed_receiver(facts, raw, doc, number, original_sha, page_sha):
+    if len(facts)!=1:
+        return False
+    f, = facts
+    label, name = parts(raw)
+    if (f["field"]!="other" or f["status"]!="confirmed" or f["quote"]!=raw or
+            label not in RECEIVER_LABELS or not person(name) or f["value"] not in (name,raw)):
+        return False
+    review = f.get("attestation") or {}
+    proof = review.get("source_check") or {}
+    return bool(review.get("decision")=="confirm" and proof.get("format")=="field-source-v1" and
+                (proof.get("doc"),proof.get("page"))==(doc,number) and
+                original_sha and original_sha==f.get("source_sha256")==proof.get("original_sha256") and
+                page_sha and page_sha==f.get("page_sha256")==proof.get("page_sha256"))
+
+
+def page_evidence(graph, read_text, version=FORMAT, *, separate_payments=True, separate_changes=True, separate_receivers=True):
     from approval_names import payment_only
 
     def changed_approver(unit,raw):
@@ -145,6 +161,8 @@ def page_evidence(graph, read_text, version=FORMAT, *, separate_payments=True, s
     prior = graph.get("prior_installment_sources", {})
     credit_rows = {(s["doc"], s["page"], s["line"], s["quote"]) for s in prior.get("lines", ())
                    if prior.get("format")=="prior-installment-bank-evidence-v2" and s.get("credit_only")}
+    receiver_rows = set()
+    originals = {d["id"]:d.get("sha256") for d in graph["documents"]}
     rules, signatures, dates, clocks = [], [], [], []
     for ref,page in pages.items():
         doc, suffix = ref.rsplit("/p",1)
@@ -200,6 +218,9 @@ def page_evidence(graph, read_text, version=FORMAT, *, separate_payments=True, s
             for i,raw in enumerate(source.splitlines(),1):
                 matched=by_line[(i,raw)]
                 seen.update(f["id"] for f in matched)
+                if (separate_receivers and unit in contracts and page.get("clause_text_only") is True and
+                        reviewed_receiver(matched,raw,doc,number,originals.get(doc),page.get("sha256"))):
+                    receiver_rows.add((doc,number,i,raw))
                 record(raw,i,matched,True)
         for f in observations:
             if f["id"] not in seen:
@@ -219,9 +240,10 @@ def page_evidence(graph, read_text, version=FORMAT, *, separate_payments=True, s
     units = set(kinds.get("contract",[])) | receipts | {r["unit"] for r in rules}
     fields = {f["field"] for f in graph["facts"]}
     coverage = covered_rows(graph,read_text,units,fields,covers,"验收签认依据")
+    other_duties = credit_rows | receiver_rows
     for p in coverage:
-        if credit_rows:
-            p["uncovered"] = [r for r in p["uncovered"] if (p["doc"],p["page"],r["line"],r["quote"]) not in credit_rows]
+        if other_duties:
+            p["uncovered"] = [r for r in p["uncovered"] if (p["doc"],p["page"],r["line"],r["quote"]) not in other_duties]
         if separate_payments and p["unit"] in contracts:
             p["uncovered"]=[r for r in p["uncovered"] if not payment_only(r["quote"])]
         if separate_changes and p["unit"] in kinds.get("contract_addendum",()):
@@ -386,7 +408,8 @@ def verify_sources(report,read_text,*,signing=False,read_layout=None):
             if roster_changed(graph,legacy["clauses"]) or positive and (legacy["clauses"] or legacy["signatures"]):
                 raise ValueError("旧版终验有具名签认约定或待辨签字栏，请按现行程序重审后签收。")
         return
-    source=page_evidence(graph,read_text,marker,separate_payments=at_least("2026.11.28.1"),separate_changes=at_least("2026.11.28.4"))
+    source=page_evidence(graph,read_text,marker,separate_payments=at_least("2026.11.28.1"),
+                         separate_changes=at_least("2026.11.28.4"),separate_receivers=at_least("2026.11.29.09"))
     if (marker not in (LEGACY_FORMAT,*signer_timing.FORMATS) or policy.get("performance_checks") not in PERFORMANCE_FORMATS or graph.get("acceptance_authority_sources")!=source or
             coverage_gaps(source)!=[g for g in graph["gaps"] if g["quality"]=="acceptance_authority_clause"]):
         raise ValueError("验收签认条款、签字原行或版式覆盖与提交材料不符")

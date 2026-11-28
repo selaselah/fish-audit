@@ -32,6 +32,30 @@ def checks(graph):
 
 
 class AcceptanceAuthorityTests(unittest.TestCase):
+    def test_historic_receiver_confirmation_covers_only_the_receiving_clause(self):
+        from acceptance_authority import page_evidence
+
+        receipt = ("other","采购方检测报告签收人","演练林宁")
+        terms = [*contract("终验由周宁签字确认"),receipt]
+        target = "d01/p1/f"+str(len(terms))
+        proof = {"format":"field-source-v1","original_sha256":"sample","page_sha256":"page","doc":"d01","page":1}
+        for decision,stamp,name,covered in (
+                ("confirm",proof,"演练林宁",True),("dispute",proof,"演练林宁",False),
+                ("confirm",{**proof,"page_sha256":"another-page"},"演练林宁",False),
+                ("confirm",{**proof,"doc":"d02"},"演练林宁",False),
+                ("confirm",proof,"演练林宁，缺席时由陈某代收",False)):
+            with self.subTest(decision=decision,stamp=stamp,name=name):
+                groups = [[*terms[:-1],(*receipt[:2],name)],sign(RECEIPT,"周宁")]
+                graph = material(groups,attestations={target:{"decision":decision,"source_check":stamp}})
+                text = lambda doc,page: "\n".join(f["quote"] for f in graph["facts"] if f["doc"]==doc)
+                line = receipt[1]+"："+name
+                for current in (False,True):
+                    source = page_evidence(graph,text,separate_receivers=current)
+                    uncovered = [r["quote"] for p in source["pages"] for r in p["uncovered"] if p["doc"]=="d01"]
+                    self.assertEqual(line not in uncovered,covered and current)
+                    self.assertEqual([r["quote"] for r in source["clauses"]],["验收签认约定：终验由周宁签字确认"])
+                self.assertEqual(next(f["field"] for f in graph["facts"] if f["id"]==target),"other")
+
     def test_explicit_joint_roster_keeps_each_name_and_compares_the_last_required_date(self):
         from acceptance_authority import instruction
         from model import audit_graph
