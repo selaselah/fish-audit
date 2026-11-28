@@ -89,6 +89,7 @@ LABELS = {
     **warranty_terms.LABELS,
     **signing_parties.IMPRINT_FIELDS,
     **inspection_coverage.LABELS,
+    "ordered_serials": inspection_coverage.REGISTER_LABELS["ordered_serials"],
     **prior_installment.LABELS,
     **warranty_service.LABELS,
     **payment_windows.LABELS,

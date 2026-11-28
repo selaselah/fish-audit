@@ -37,6 +37,8 @@ AUXILIARY = {
 }
 SERIAL_LABELS = {"约定设备序列号":"ordered_serials", "合同设备序列号":"ordered_serials",
                  "验收设备序列号":"population", "实收设备序列号":"population"}
+REGISTER_LABELS = {kind:tuple(k for k,v in {**AUXILIARY,**SERIAL_LABELS}.items() if v==kind)
+                   for kind in ("ordered_serials","population")}
 REGISTER_KINDS = {"ordered_serials","population","ordered","received","serial_note","substitution"}
 SERIAL_NOTE = re.compile(r"换货|换机|替换设备|替代设备|代用设备|调换|"
                          r"(?:编号|序列号|机身号).{0,20}(?:另|以|按|调整|变更|仅|节选|尾号|续|见|准)|"

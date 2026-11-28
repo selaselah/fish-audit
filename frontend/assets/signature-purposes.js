@@ -4,8 +4,10 @@ const SignaturePurposes = (() => {
   const states={unlocated:'待查报告原件',unidentified:'所引编号待核',multiple:'有多份报告',uncertain:'编号归属待核',
     other_contract:'合同编号不同',different:'报告编号不同',matched:'已定位报告 · 终验待核'};
   const fields={title:'报告标题',number:'报告编号',contract:'合同编号',conclusion:'报告所载结论'};
-  const scopeFields={metric:'检测项目',scope:'报告检测范围',count:'报告所载台数'};
+  const scopeFields={metric:'检测项目',scope:'报告检测范围',count:'报告所载台数',criterion:'报告判定依据'};
   const scopeStates={sample:'样机台数待核',review:'检测口径待核',short:'报告台数不足',count_only:'台数相符 · 逐台记录待核'};
+  const readingStates={outside:'逐台读数超限',within:'所列读数符合限值',identity:'检测设备编号待核',
+    repeated:'设备编号重复',records:'逐台记录未对齐',review:'逐台读数待核'};
   const sum=value=>typeof value==='string' && /^[a-f0-9]{64}$/u.test(value);
   const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
   const anchor=(finding,row)=>'signature-purpose-'+finding.id+'-'+row.doc+(row.coverage?'-r'+row.revision:'');
@@ -80,6 +82,29 @@ const SignaturePurposes = (() => {
     return Number.isSafeInteger(r?.line) && r.line>0 && typeof r.quote==='string' && r.rects?.length &&
       r.rects.every(b=>Array.isArray(b) && b.length===4 && b.every(x=>Number.isFinite(x) && x>=0 && x<=1) && b[2]>b[0] && b[3]>b[1]);
   }
+  function validReadings(report,ref,index,cited,edge) {
+    const c=ref.coverage, r=c.readings, doc=ref.candidates[0].doc, page=doc+'/p1';
+    if (!sum(report.policy.code_sha256?.['inspection_report_readings.py']) || r.format!=='inspection-report-readings-v1' ||
+        !Object.hasOwn(readingStates,r.state) || !Array.isArray(r.rows) || !r.rows.length ||
+        new Set(r.rows.map(item=>item.line)).size!==r.rows.length) return false;
+    const roster=c.basis.received_serials?.value.split(/[、，,]/u).map(s=>s.trim());
+    for (const item of r.rows) {
+      const id='inspection-report-line/'+page+'/l'+item.line, node=index.nodes.get(id);
+      if (!located(item) || node?.type!=='inspection_report_reading' || node.doc!==doc || node.page!==1 ||
+          node.line!==item.line || node.label!==item.quote || !cited(id) || !edge(page,id,'contains_inspection_reading',[page]) ||
+          !edge(id,ref.id,'inspection_reading_basis',[id])) return false;
+      if (r.state!=='review' && (!roster || item.on_receipt!==roster.includes(item.serial) ||
+          !/^-?[0-9]{1,3}(?:\.[0-9]{1,4})?$/u.test(item.value))) return false;
+    }
+    const compared=['outside','within'].includes(r.state);
+    if (!compared) return r.rows.every(item=>item.within===null) && !r.conclusion_conflict;
+    const bound=r.limit;
+    if (!bound || !['≤','≥'].includes(bound.operator) || bound.unit!=='℃' || !c.basis.contract_limit || !c.basis.receipt_limit ||
+        r.rows.length!==c.reported || new Set(r.rows.map(item=>item.serial)).size!==r.rows.length) return false;
+    return r.rows.every(item=>item.on_receipt===true && item.within===(bound.operator==='≤'?
+      Number(item.value)<=Number(bound.value):Number(item.value)>=Number(bound.value))) &&
+      (r.state==='outside')===r.rows.some(item=>item.within===false);
+  }
   function validScope(report,ref,index,cited,edge) {
     const c=ref.coverage;
     if (!sum(report.policy.code_sha256?.['inspection_report_scope.py']) || ref.state!=='matched' || ref.candidates.length!==1 ||
@@ -96,6 +121,7 @@ const SignaturePurposes = (() => {
     const count=v=>{const m=/^(0|[1-9][0-9]{0,5})\s*台$/u.exec(v || '');return m ? Number(m[1]) : null;};
     if (count(c.report_rows.count?.value)!==c.reported || count(c.basis.accepted?.value)!==c.received ||
         count(c.basis.ordered?.value)!==c.ordered) return false;
+    if (c.readings && !validReadings(report,ref,index,cited,edge)) return false;
     if (c.state==='short' || c.state==='count_only') {
       return c.basis.clause && c.basis.acceptance_scope && c.ordered>0 && c.ordered===c.received &&
         Number.isSafeInteger(c.required) && c.required>0 && c.required<=c.ordered && Number.isSafeInteger(c.reported) &&
@@ -104,7 +130,7 @@ const SignaturePurposes = (() => {
     return c.difference===null;
   }
   function printed(candidate,key,r=candidate[key]) {
-    const label=fields[key] || scopeFields[key];
+    const label=key==='reading'?'单机测温':fields[key] || scopeFields[key];
     return {ref:'inspection-report-line/'+candidate.doc+'/p1/l'+r.line,doc:candidate.doc,page:1,rawLine:r.line,quote:r.quote,
       rects:r.rects,label,option:label+' · 第 '+r.line+' 行',quality:'inspection_report_source'};
   }
@@ -123,6 +149,9 @@ const SignaturePurposes = (() => {
       for (const [key,item] of Object.entries(row.report_reference.coverage?.report_rows || {})) {
         const source=printed(candidate,key,item);lines.set(source.ref,source);
       }
+      for (const item of row.report_reference.coverage?.readings?.rows || []) {
+        const source=printed(candidate,'reading',item);lines.set(source.ref,source);
+      }
     }
     return [...lines.values()];
   }
@@ -134,6 +163,28 @@ const SignaturePurposes = (() => {
     b.setAttribute('aria-haspopup','dialog'); b.setAttribute('aria-controls','page-dialog'); b.title=source.quote;
     if (label) b.append(label);
     return b;
+  }
+  function readingsPanel(report,file,candidate,r,limitButton) {
+    const section=el('section','','report-readings');section.setAttribute('aria-label','报告逐台测温');
+    const heading=box('report-readings-head',el('h6',readingStates[r.state]));
+    if (limitButton) heading.append(limitButton);
+    section.append(heading);
+    if (r.conclusion_conflict) section.append(el('p','读数与报告所列合格结论冲突。'));
+    const rest=el('details','','report-reading-rest'), other=[];
+    for (const item of r.rows) {
+      const flagged=item.within===false || item.on_receipt===false;
+      const outcome=item.on_receipt===false?'编号待核':item.within===false?'超限':item.within===true?'符合限值':'待核';
+      const b=reportButton(report,file,printed(candidate,'reading',item),null,'report-reading-row');
+      b.dataset.outcome=outcome;
+      const reading=item.value==null?'读数待核':item.value+' ℃';
+      b.append(el('strong',item.serial || '编号待核'),el('span',reading),el('small',outcome),el('small','第 '+item.line+' 行'));
+      if (flagged) section.append(b); else other.push(b);
+    }
+    if (other.length) {
+      rest.append(el('summary',(other.length===r.rows.length?'查看 ':'其余 ')+other.length+' 条测温记录'),...other);
+      section.append(rest);
+    }
+    return section;
   }
   function scopePanel(report,ref,file) {
     const c=ref.coverage, candidate=ref.candidates[0], facts=graphIndex(report.graph).facts;
@@ -156,13 +207,28 @@ const SignaturePurposes = (() => {
     if (measured) compare.append(reportButton(report,file,printed(candidate,'count',measured),tested,'report-scope-tile'));
     else compare.append(tested);
     block.append(heading,compare);
+    if (c.readings) {
+      const limit=c.readings.limit;
+      const label=limit?'合同 '+limit.operator+' '+limit.value+' ℃':'核对合同限值';
+      block.append(readingsPanel(report,file,candidate,c.readings,basisControl('contract_limit',el('span',label),'scope-open-original')));
+      const roster=basisControl('received_serials',el('span','查看验收设备清单'),'scope-open-original report-roster-link');
+      if (roster) block.append(roster);
+    }
     const origins=el('div','','report-scope-basis');
     for (const [key,label] of [['clause',c.basis.clause?.value],['ordered',c.ordered==null?'合同交付数量':'合同交付 '+c.ordered+' 台'],
       ['acceptance_scope',c.basis.acceptance_scope?.value]]) {
       const control=basisControl(key,el('span',label || ''),'scope-open-original');
       if (control) origins.append(control);
     }
-    if (origins.childElementCount) block.append(origins);
+    if (c.readings) {
+      for (const [key,label] of [['ordered_serials','合同设备清单'],['receipt_limit','验收所用限值']]) {
+        const b=basisControl(key,el('span',label),'scope-open-original');
+        if (b) origins.append(b);
+      }
+    }
+    if (origins.childElementCount && c.readings) {
+      const more=el('details','','report-scope-sources');more.append(el('summary','合同与验收依据'),origins);block.append(more);
+    } else if (origins.childElementCount) block.append(origins);
     return block;
   }
   function attachmentPanel(report,ref,rev) {
@@ -178,7 +244,7 @@ const SignaturePurposes = (() => {
       const file=docs.get(candidate.doc), block=el('div','','purpose-report-file');
       block.append(el('small',file.name+' · 第 1 页'));
       if (ref.coverage) block.append(scopePanel(report,ref,file));
-      const keys=candidate.number || candidate.contract || candidate.conclusion ? ['number','contract','scope','conclusion'] : ['title'];
+      const keys=candidate.number || candidate.contract || candidate.conclusion ? ['number','contract','scope','criterion','conclusion'] : ['title'];
       for (const key of keys) {
         const item=candidate[key] || ref.coverage?.report_rows[key];
         if (!item) continue;
@@ -212,7 +278,8 @@ const SignaturePurposes = (() => {
       summary.append(box('purpose-title',title,glyph('chevron-down')),el('q',row.reason));
       if (row.report_reference) {
         const ref=row.report_reference;
-        summary.append(el('small',ref.coverage?'已定位报告 · '+scopeStates[ref.coverage.state]:states[ref.state],'purpose-report-state'));
+        const status=ref.coverage?.readings ? readingStates[ref.coverage.readings.state] : scopeStates[ref.coverage?.state];
+        summary.append(el('small',status?'已定位报告 · '+status:states[ref.state],'purpose-report-state'));
       }
       if (!row.coverage) summary.append(el('small',doc.name+' · PDF 签名属性'));
       const source=row.coverage?link('下载'+edition,base()+'/reports/'+rev+'/documents/'+doc.id+'/signed-revisions/'+row.revision,'scope-open-original'):
@@ -250,6 +317,13 @@ const SignaturePurposes = (() => {
     return proof && {...proof,finding};
   }
   function citation(report,finding,ref,rev) {
+    if (ref.startsWith('inspection-report-line/')) {
+      const n=graphIndex(report.graph).nodes.get(ref);
+      const selected=n && reportLines(report,n.doc,n.page).find(s=>s.ref===ref);
+      if (!selected || finding && !finding.evidence.includes(ref)) return null;
+      return Team.paperLink(selected.quote,report.case_id,'button ref',new URLSearchParams({rev:String(rev),walktab:'report',
+        walkdoc:n.doc,walkpage:String(n.page),walkline:String(n.line),walkraw:ref}));
+    }
     const attachment=ref.startsWith('inspection-report/');
     const id=attachment ? ref.replace('inspection-report/','signature-purpose/') : ref;
     const owner=finding || report.findings.find(f=>['H01','H02'].includes(f.rule) && f.signature_purposes?.includes(id));

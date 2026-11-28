@@ -66,7 +66,8 @@ async function checkReportReference(ctx,report,path) {
   const q=s=>'document.querySelector('+JSON.stringify(s)+')';
   const row=report.graph.signature_purposes.rows.find(r=>r.report_reference), ref=row.report_reference;
   const scope=ref.coverage, scopeLabels={sample:'样机台数待核',short:'报告台数不足',count_only:'台数相符 · 逐台记录待核',review:'检测口径待核'};
-  const label=scope?'已定位报告 · '+scopeLabels[scope.state]
+  const readings=scope?.readings, readingLabels={outside:'逐台读数超限',within:'所列读数符合限值',identity:'检测设备编号待核'};
+  const label=scope?'已定位报告 · '+(readings?readingLabels[readings.state]:scopeLabels[scope.state])
     : {unlocated:'待查报告原件',different:'报告编号不同',matched:'已定位报告 · 终验待核'}[ref.state];
   assert.ok(label);
   for (const f of report.findings.filter(f=>['H01','H02','H04','H05'].includes(f.rule))) {
@@ -83,26 +84,37 @@ async function checkReportReference(ctx,report,path) {
     const values=await evaluate('[...document.querySelectorAll(".report-scope-value strong")].map(n=>n.textContent)');
     const count=n=>n==null?'待核':n+' 台';
     assert.deepEqual(values,scope?[count(scope.received),count(scope.reported)]:[]);
+    if (readings) {
+      const marked=await evaluate('[...document.querySelectorAll(".report-reading-row")].map(n=>[n.title,n.dataset.outcome])');
+      for (const item of readings.rows) assert.ok(marked.some(([quote,status])=>quote===item.quote && status===
+        (item.within===false?'超限':item.on_receipt===false?'编号待核':item.within===true?'符合限值':'待核')));
+    }
     for (const width of [1440,1024,768,390,360,320]) {
       await size(ctx,width);
       assert.ok(await evaluate(detail+'.scrollWidth<='+detail+'.clientWidth+1'));
-      await inspect(ctx,width,scope?'.report-scope':'.purpose-report','inspection-'+(scope?.state || ref.state));
+      await inspect(ctx,width,readings?'.report-readings':scope?'.report-scope':'.purpose-report','inspection-'+(readings?.state || scope?.state || ref.state));
     }
     for (const candidate of ref.candidates) {
       const pdf=await fetch(await evaluate(q('.purpose-report-file a')+'.href'));
       assert.ok(pdf.ok);
       assert.equal(Buffer.from(await crypto.subtle.digest('SHA-256',await pdf.arrayBuffer())).toString('hex'),candidate.original_sha256);
       await size(ctx,1440);
-      for (const item of [candidate.number,scope?.report_rows.count].filter(Boolean)) {
+      const last=readings?.rows.at(-1);
+      const disclose=async control=>{
+        if (await evaluate(control+'.closest(".report-reading-rest")?.open===false')) await click(q('.report-reading-rest > summary'));
+      };
+      for (const item of [candidate.number,scope?.report_rows.count,last].filter(Boolean)) {
         const source='inspection-report-line/'+candidate.doc+'/p1/l'+item.line;
-        await evaluate(q('[data-inspection-line="'+source+'"]')+'.focus()');await key('Enter');
+        const control=q('[data-inspection-line="'+source+'"]');
+        await disclose(control);await evaluate(control+'.focus()');await key('Enter');
         await wait(q('#page-dialog[open] .located[data-source-ref="'+source+'"] blockquote')+
           '?.textContent==='+JSON.stringify(item.quote),'keyboard opens the printed report row');
         await key('Escape');await wait('!'+q('#page-dialog')+'.open','keyboard returns to installment');
       }
-      for (const item of [candidate.number,candidate.conclusion,scope?.report_rows.count].filter(Boolean)) {
+      for (const item of [candidate.number,candidate.conclusion,scope?.report_rows.count,last].filter(Boolean)) {
         await size(ctx,390);
         const source='inspection-report-line/'+candidate.doc+'/p1/l'+item.line, control=q('[data-inspection-line="'+source+'"]');
+        await disclose(control);
         assert.equal(await evaluate(control+'.title'),item.quote);
         await wait(q('#performance-index[open] #walk-launch')+'?.getClientRects().length','recorder returned to payment check');
         await click(q('#walk-launch'));await wait(q('#walk-dialog[open]')+' && !'+q('#walk-save')+'.disabled','recorder ready');
@@ -118,25 +130,43 @@ async function checkReportReference(ctx,report,path) {
         await click(q('#walk-close'));await click(q('#page-dialog [data-close]'));
       }
     }
-    for (const field of ['clause','ordered','accepted','acceptance_scope']) {
+    for (const field of ['clause','ordered','accepted','acceptance_scope','contract_limit','receipt_limit','received_serials','ordered_serials']) {
       const basis=scope?.basis[field];
       if (!basis) continue;
       const control=q('[data-inspection-basis="'+basis.fact+'"]');
+      if (await evaluate(control+'.closest(".report-scope-sources")?.open===false')) await click(q('.report-scope-sources > summary'));
       await wait(q('#performance-index[open] #walk-launch')+'?.getClientRects().length','back at installment');
       await click(q('#walk-launch'));await wait(q('#walk-dialog[open]')+' && !'+q('#walk-save')+'.disabled','recorder ready');
       await click(q('#walk-pick'));await click(control);
       await wait(q('#walk-excerpt blockquote')+'?.textContent==='+JSON.stringify(basis.quote),'selected contract or receipt field');
-      await click(q('#walk-close'));await evaluate(control+'.focus()');await key('Enter');
-      await wait(q('#page-dialog[open] .located[data-fact="'+basis.fact+'"] blockquote')+'?.textContent==='+JSON.stringify(basis.quote),'original field');
+      await click(q('#walk-close'));await wait('!'+q('#walk-dialog')+'.open','feedback closed');
+      assert.ok(await evaluate('(async()=>{const b='+control+';b.focus();await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));return document.activeElement===b})()'),
+        'focus remains on the selected evidence after closing feedback');
+      await key('Enter');
+      await wait(q('#page-dialog[open] .located[data-fact="'+basis.fact+'"] blockquote')+'?.textContent==='+JSON.stringify(basis.quote),'original '+field+' '+basis.fact);
       await key('Escape');await wait('!'+q('#page-dialog')+'.open','return from the cited field');
     }
     const scopeEdits=scope?["delete r.policy.code_sha256['inspection_report_scope.py']",
       "r.graph.edges=r.graph.edges.filter(e=>e.type!=='inspection_scope_basis')"]:[];
+    if (readings) scopeEdits.push("delete r.policy.code_sha256['inspection_report_readings.py']",
+      "r.graph.nodes=r.graph.nodes.filter(n=>n.type!=='inspection_report_reading')",
+      "r.graph.edges=r.graph.edges.filter(e=>e.type!=='inspection_reading_basis')");
     for (const edit of ["r.graph.edges=r.graph.edges.filter(e=>e.type!=='requires_inspection_report')",
       "delete r.policy.code_sha256['inspection_reports.py']", "r.calls.expert.input.procedures=[]", ...scopeEdits]) {
       const invalid=await evaluate('(()=>{const r=structuredClone(state.bundle.report);'+edit+
         ';return SignaturePurposes.bind(r,r.findings.find(f=>f.id==='+JSON.stringify(f.id)+'),'+JSON.stringify(row.id)+')})()');
       assert.equal(invalid,null);
+    }
+    if (readings) {
+      await size(ctx,1024);await click(q('#performance-index .scope-actions > button:last-child'));
+      const finding='.finding[data-finding="'+f.id+'"]', rid='inspection-report-line/'+ref.candidates[0].doc+'/p1/l'+readings.rows.at(-1).line;
+      const all='[...'+q(finding)+'.querySelectorAll(".finding-body details > summary")].find(n=>n.textContent.startsWith("查看本项全部引文"))';
+      await wait(all+'?.getClientRects().length','finding citations');
+      if (!await evaluate(all+'.parentElement.open')) await click(all);
+      const link=q(finding+' a[href*="walkraw='+encodeURIComponent(rid)+'"]');
+      await wait(link+'?.getClientRects().length','individual reading citation');await click(link);
+      await wait(q('#page-dialog[open] .located[data-source-ref="'+rid+'"] blockquote')+
+        '?.textContent==='+JSON.stringify(readings.rows.at(-1).quote),'finding citation opens the archived observation');
     }
   }
   console.log('PASS',ref.state,row.id,'scope, original attachment, line selection and feedback');

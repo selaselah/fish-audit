@@ -21,7 +21,6 @@ from protocol import canonical, response_request
 
 
 FIELDS = {
-    "ordered_serials":"合同约定交付的设备编号",
     **PERFORMANCE_FIELDS, "contract_addendum":"合同补充协议标题", "warranty":"质保期满确认单标题", "contract_approval":"合同审批单标题",
     "remediation":"整改记录单标题","reinspection":"整改复验报告标题","power_of_attorney":"授权委托书标题","payment_release":"付款放行单标题",
     "warranty_ticket":"质保维修或报修工单标题",

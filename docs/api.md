@@ -1,5 +1,20 @@
 # 本机审计接口
 
+## 签名所引报告中的单机测温
+
+从规则 `2026.11.29.03` 起，`report_reference.coverage.readings` 可以保存 `inspection-report-readings-v1`。规则从编号和合同号均已对应的独立单页文字 PDF 重读「单机测温」等原栏。每个 `rows` 元素有物理行号、原文、坐标、设备编号、读数以及 `on_receipt`、`within`。数值比较使用十进制定点数，支持合同的含等号上限和下限。适用条件或设备归属待核时，`within` 为 `null`。
+
+| `state` | 含义 |
+| --- | --- |
+| `outside` | 对应本批的原行读数超出合同与验收单共同确认的限值。若报告还明确称所检设备符合约定值，`conclusion_conflict` 为真。 |
+| `within` | 所列不同设备的读数均在该限值内。整笔终验和期款仍需结合签认等条件判断。 |
+| `identity`、`repeated`、`records` | 分别为设备编号未对应、同号多条记录、记录行数与自报台数不一致。 |
+| `review` | 已定位原行，检测依据、单位、有效测次、清单或报告内容仍待人工核实。 |
+
+从附件页沿 `contains_inspection_reading` 可取得形如 `inspection-report-line/d05/p1/l12` 的节点。沿 `inspection_reading_basis` 可追到引用它的签名报告，沿 `supports_result` 可找到具体发现。合同限值、所签验收单采用的限值和设备清单保存在同一引用的 `coverage.basis`。专家输入与底稿均保留这些来源，复算会从提交原件重建。
+
+规则 `2026.11.29.04` 支持从新上传的合同抽取并定位交付清单字段 `ordered_serials`。其中的设备编号可与验收单 `delivered_serials` 核对。字段 `inspection_required_serials` 专用于合同明确指定必须检测的设备。旧底稿可沿原有字段、原标签和准确页行核对其交付清单。
+
 ## 所引报告的检测范围
 
 自规则 `2026.11.29.02` 起，报告编号和合同号都与签名所引材料对应时，`report_reference.coverage` 可保存 `inspection-report-scope-v1`。其中 `report_rows` 是附件中实际定位的项目、范围及数量行，包含原话、物理行号和坐标。`basis` 引用同版合同与所签验收单的事实。关系 `inspection_scope_basis` 从这些事实指向签名所引报告。

@@ -55,6 +55,22 @@
 .report-scope-basis { display:flex; align-items:center; flex-wrap:wrap; gap:0 12px; }
 .report-scope-basis button { background:transparent; border:0; padding:0; font-size:.8rem; text-align:start; }
 .report-scope button:is(:hover,:focus-visible) { background:var(--accent-soft); }
+.report-readings { margin:10px 0 3px; border-block-start:1px solid var(--line); padding-block-start:9px; }
+.report-readings h6 { margin:0; }
+.report-readings-head { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:2px 8px; }
+.report-readings-head .scope-open-original,.report-scope .report-roster-link { padding:3px 5px; min-height:44px;
+  border:0; color:var(--accent-hover); background:transparent; text-align:start; font-size:.82rem; }
+.report-readings > p { margin:3px 0 5px; font-size:.8rem; color:var(--issue); }
+.report-readings .report-reading-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto auto; align-items:center;
+  width:100%; min-height:44px; gap:8px; padding:4px 6px; border:0; border-bottom:1px solid var(--line);
+  background:var(--surface); text-align:start; color:var(--ink); font-variant-numeric:tabular-nums; }
+.report-reading-row strong { overflow-wrap:anywhere; font-size:.83rem; }
+.report-reading-row span { font-weight:650; white-space:nowrap; }
+.report-reading-row small { color:var(--secondary); white-space:nowrap; }
+.report-reading-row[data-outcome="超限"] :is(span,small:first-of-type),
+.report-reading-row[data-outcome="编号待核"] small:first-of-type { color:var(--issue); }
+.report-reading-rest > summary,.report-scope-sources > summary { width:fit-content; min-height:44px; align-content:center; color:var(--accent-hover);
+  font-size:.82rem; cursor:pointer; }
 @media (max-width:420px) {
   .purpose-attributes dt:has(+ .purpose-fingerprint),.purpose-fingerprint { grid-column:1 / -1; }
 }

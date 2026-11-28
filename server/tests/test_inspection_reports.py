@@ -44,6 +44,8 @@ class InspectionReportTests(unittest.TestCase):
                                        ("other_contract","JC-2026-018","HT-101")):
             cls.documents[name] = sheet("检测报告","报告编号："+number,"合同编号："+contract,"检测结论：仅送检样品合格")
         cls.documents["graphic"] = sheet("检测报告","报告编号：JC-2026-018","合同编号：HT-100",graphic=True)
+        cls.documents["readings"] = sheet("检测报告","报告编号：JC-2026-018","合同编号：HT-100",
+                                          "检测范围：本合同全部交付设备","实际测温台数：1台","单机测温：QC-04，柜温8℃")
         cls.documents["renamed"] = sheet("随附清单","所引文件：检测报告","报告编号：JC-2026-018")
         cls.pages = {}
         import json
@@ -135,6 +137,30 @@ class InspectionReportTests(unittest.TestCase):
         self.assertEqual(inspection.requirement({"role":"acceptance","reason":"已收到检测资料，终验质量结论以正式检测报告为准。"}),("检测报告",None))
         for lines in (["报告编号：JC-018","报告编号：JC-019"], ["报告编号：JC-018","报告编号说明：仅显示后三位"]):
             self.assertIsNone(inspection.one_field(lines,{"报告编号"},identifier=True))
+
+    def test_individual_rows_are_bound_to_the_original_and_only_the_relevant_findings(self):
+        current, read = self.paper(["readings"])
+        purposes.verify(current,read,signing=True)
+        graph = current["graph"]
+        source, = [n for n in graph["nodes"] if n["type"]=="inspection_report_reading"]
+        self.assertEqual((source["id"],source["label"]),("inspection-report-line/d02/p1/l7","单机测温：QC-04，柜温8℃"))
+        self.assertEqual([f["rule"] for f in current["findings"] if source["id"] in f["evidence"]],["H02","H05"])
+        for edit in ("edge","unrelated","method","expert"):
+            paper = deepcopy(current)
+            if edit=="edge":
+                paper["graph"]["edges"]=[e for e in paper["graph"]["edges"] if e["type"]!="contains_inspection_reading"]
+            elif edit=="unrelated":
+                paper["findings"][0]["evidence"].append(source["id"])
+            elif edit=="method":
+                del paper["policy"]["code_sha256"]["inspection_report_readings.py"]
+            else:
+                recorded=paper["calls"]["expert"]["input"]["procedures"][0][purposes.KEY][0]
+                recorded["report_reference"]["coverage"]["readings"]["rows"][0]["value"]="4"
+            with self.subTest(edit=edit), self.assertRaises(ValueError):
+                purposes.verify(paper,read)
+        old,read = self.paper(["readings"],version="2026.11.29.02")
+        self.assertNotIn("readings",old["graph"][purposes.KEY]["rows"][0]["report_reference"]["coverage"])
+        purposes.verify(old,read,signing=True)
 
     def test_legacy_and_modified_evidence(self):
         prior,read = self.paper(["different"],version="2026.11.28.28")

@@ -16,6 +16,15 @@ LINK = {"contract_id":"合同编号：HT-100", "buyer":"采购方：甲企业", 
 
 
 class ReportScopeTests(unittest.TestCase):
+    def test_extracted_contract_roster_has_a_native_graph_field(self):
+        from graph import labelled
+        from model import FIELDS
+        value = "QC-01、QC-02"
+        self.assertIn("ordered_serials",FIELDS)
+        self.assertTrue(labelled("ordered_serials",value,"约定设备编号："+value))
+        self.assertFalse(labelled("inspection_required_serials",value,"约定设备编号："+value))
+        self.assertFalse(labelled("ordered_serials",value,"必检设备编号："+value))
+
     def material(self, kind, doc, fields, *, signed=False, graphic=False, extra=()):
         raw = sheet(kind, *fields.values(), *extra, graphic=graphic)
         if signed:

@@ -4,15 +4,13 @@ from decimal import Decimal
 import re
 
 from contract_changes import SOURCE_LABELS
-from inspection_coverage import AUXILIARY, LABELS, LIMIT, READING, SERIAL_LABELS, population, serial, split
+from inspection_coverage import LABELS, LIMIT, READING, REGISTER_LABELS, population, serial, split
 from inspection_report_scope import fact_for_line
 from inspection_reports import one_field
 
 
 SINCE = (2026, 11, 29, 3)
 FORMAT = "inspection-report-readings-v1"
-REGISTERS = {kind:tuple(k for k,v in {**AUXILIARY,**SERIAL_LABELS}.items() if v==kind)
-             for kind in ("ordered_serials","population")}
 REPORT_LIMIT = ("检测依据","检验依据","判定标准","检测标准","判定依据")
 ACCEPTED = {"所检设备柜温符合约定值","所检设备柜温均符合约定值","全部所检设备柜温合格","各台设备柜温均符合要求"}
 QUALIFIED = re.compile(r"复测|复检|初测|初检|历史读数|上次读数|参考读数|示例读数|节选|校正|修正值|"
@@ -64,10 +62,10 @@ def assess(graph, ref, coverage, receipt, contract, page):
 
     spec = limit(bind("contract_limit",contract,"acceptance_criteria",SOURCE_LABELS["acceptance_criteria"]))
     basis = limit(bind("receipt_limit",receipt,"inspection_basis",(*SOURCE_LABELS["inspection_basis"],"验收依据")))
-    roster = population(bind("received_serials",receipt,"delivered_serials",REGISTERS["population"]) or "")
+    roster = population(bind("received_serials",receipt,"delivered_serials",REGISTER_LABELS["population"]) or "")
     # Older workpapers stored the ordered roster under a generic field. Its exact label identifies it.
-    ordered = bind("ordered_serials",contract,None,REGISTERS["ordered_serials"])
-    contract_has_list = any(split(line)[0] in REGISTERS["ordered_serials"] for line in contract[1][0])
+    ordered = bind("ordered_serials",contract,None,REGISTER_LABELS["ordered_serials"])
+    contract_has_list = any(split(line)[0] in REGISTER_LABELS["ordered_serials"] for line in contract[1][0])
     if (not same_limit(basis,spec) or not roster or len(roster)!=coverage["received"]
             or contract_has_list and set(population(ordered or "") or ())!=set(roster)):
         return result

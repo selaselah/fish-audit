@@ -332,7 +332,9 @@ text.addEventListener('keydown',event=>{
 dialog.addEventListener('close',()=>{
   if (docked || pick || dialog.open) return;
   markSelection(null); showDraftPoint(pointPage(owner),null); draft();
-  if ((!owner || owner.open) && launcher.closest('dialog[open]')===(owner || null))
+  const active=document.activeElement;
+  if ((!active || active===document.body || active===owner || dialog.contains(active)) &&
+      (!owner || owner.open) && launcher.closest('dialog[open]')===(owner || null))
     launcher.focus({preventScroll:true});
 });
 content.addEventListener('keydown',e=>{
