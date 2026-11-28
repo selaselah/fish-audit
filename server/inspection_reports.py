@@ -188,8 +188,10 @@ def calendar_day(value):
     return day(literal.replace(" ","")) if RECEIPT.fullmatch(literal) else None
 
 
-def attach(graph, rows, read_original, *, compare_scope=True, compare_readings=True, distinguish=True, compare_dates=True, compare_receipts=True):
+def attach(graph, rows, read_original, *, compare_scope=True, compare_readings=True, distinguish=True, compare_dates=True, compare_receipts=True,
+           compare_signers=True):
     import inspection_report_receipts as delivery
+    import inspection_receipt_signers as signers
     from inspection_report_scope import comparison
     from inspection_report_readings import assess
 
@@ -272,6 +274,8 @@ def attach(graph, rows, read_original, *, compare_scope=True, compare_readings=T
                 if row["role"]=="acceptance" and acknowledgements.get(kind):
                     record = delivery.identify(graph,ref,acknowledgements[kind],(doc,signed_page),contract_source)
                     if record:
+                        if compare_signers and (names:=signers.compare(graph,row,ref,record,contract_source,(doc,signed_page))):
+                            record["signers"] = names
                         ref["receipt_record"] = record
         if compare_scope and ref["state"]=="matched":
             report_page = pages[ref["candidates"][0]["doc"]]

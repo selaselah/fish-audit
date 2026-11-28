@@ -34,6 +34,22 @@ def scenarios(scope,readings,paired,issuance):
     return READING_CASES if readings else SCOPE_CASES if scope else SCENARIOS
 
 
+def procurement_records(code, *, scope=False, readings=False):
+    records = documents(code, "complete")
+    if scope or readings:
+        records["采购合同"].insert(12, ("性能检测要求","全部交付设备逐台测温"))
+    if readings:
+        serials = "QC-01、QC-02、QC-03、QC-04"
+        records["采购合同"].insert(11, ("约定设备编号",serials))
+        records["验收报告"].insert(8, ("验收设备编号",serials))
+    return records
+
+
+def sign_acceptance(path):
+    quantity = signed_copy(path.read_bytes(), "DeliveryCount", reason=REASON)
+    path.write_bytes(signed_copy(quantity, "InspectionReview", reason=REQUIRED))
+
+
 def generate(seed, *, scope=False, readings=False, paired=False, issuance=False):
     selected = scenarios(scope,readings,paired,issuance)
     readings = readings or paired or issuance
@@ -42,20 +58,13 @@ def generate(seed, *, scope=False, readings=False, paired=False, issuance=False)
     parent.mkdir(parents=True, exist_ok=True)
     folder = Path(mkdtemp(prefix=code+"-", dir=parent))
     font = embedded_font("InspectionReferenceCJK")
-    records = documents(code, "complete")
-    if scope or readings:
-        records["采购合同"].insert(12, ("性能检测要求","全部交付设备逐台测温"))
-    if readings:
-        serials = "QC-01、QC-02、QC-03、QC-04"
-        records["采购合同"].insert(11, ("约定设备编号",serials))
-        records["验收报告"].insert(8, ("验收设备编号",serials))
+    records = procurement_records(code,scope=scope,readings=readings)
     shared = []
     for title, fields in records.items():
         path = folder / (title+".pdf")
         pdf(path, title, fields, font=font)
         if title == "验收报告":
-            quantity = signed_copy(path.read_bytes(), "DeliveryCount", reason=REASON)
-            path.write_bytes(signed_copy(quantity, "InspectionReview", reason=REQUIRED))
+            sign_acceptance(path)
         shared.append(path)
     sets = {}
     for mode in selected:

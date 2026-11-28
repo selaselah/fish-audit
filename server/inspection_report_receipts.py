@@ -97,16 +97,20 @@ def nodes(ref):
 
 
 def relations(ref):
+    import inspection_receipt_signers as signers
     if record:=ref.get("receipt_record"):
         for fact in (*record["parties"],record["agreement"]):
             yield {"from":fact,"to":ref["id"],"type":"inspection_receipt_party","evidence":[fact]}
         for source in nodes(ref):
             yield {"from":source["id"],"to":ref["id"],"type":"inspection_receipt_basis","evidence":[source["id"]]}
+        yield from signers.relations(ref)
 
 
 def evidence(ref):
+    import inspection_receipt_signers as signers
     record = ref["receipt_record"]
-    return [record["doc"],record["doc"]+"/p1",record["agreement"],*record["parties"],*(n["id"] for n in nodes(ref))]
+    return [record["doc"],record["doc"]+"/p1",record["agreement"],*record["parties"],*(n["id"] for n in nodes(ref)),
+            *signers.evidence(record.get("signers",{}))]
 
 
 def compare(record, paid):
@@ -115,15 +119,19 @@ def compare(record, paid):
     if state in ("same_file","by_number"):
         received = calendar_day(record["fields"]["received"]["value"])
         check.update(received_on=received.isoformat(),days=(received-paid).days)
+    if record.get("signers"):
+        check["signers"] = record["signers"]
     return check
 
 
 def adverse(check):
     receipt = check.get("receipt",{})
-    return check["days"]>0 or receipt.get("days",0)>0 or receipt.get("state") in ("before_issue","different_file")
+    return (check["days"]>0 or receipt.get("days",0)>0 or receipt.get("state") in ("before_issue","different_file") or
+            any(p["state"]=="different" for p in receipt.get("signers",{}).values()))
 
 
 def detail(check):
+    import inspection_receipt_signers as signers
     state = check["state"]
     if state=="different_file":
         return " 同号签收单所列报告文件摘要与本版报告原件不同，请核实付款前所收版本及终验签认。"
@@ -132,4 +140,5 @@ def detail(check):
     days = check["days"]
     order = f"晚于本期付款 {days} 天" if days>0 else f"早于本期付款 {-days} 天" if days<0 else "与本期付款同日，日内先后待核"
     version = "所列文件摘要与本版报告一致" if state=="same_file" else "合同号和报告号一致，所收文件版本待核"
-    return f" 采购方签收单记载收件日为 {check['received_on']}，{order}。{version}，请核实签收人身份和终验签认。"
+    text = f" 采购方签收单记载收件日为 {check['received_on']}，{order}。{version}，请核实签收人身份和终验签认。"
+    return text+"".join(signers.detail(role,check["signers"][role]) for role in signers.EDGES if role in check.get("signers",{}))

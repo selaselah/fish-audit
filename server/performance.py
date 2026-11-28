@@ -8,7 +8,7 @@ from decimal import Decimal
 from reinspection import LABELS as REINSPECTION_FIELDS, LINK_KEYS, assess as assess_reinspection, linked as same_contract, verify_number_links
 from delegation import TERM_FORMATS as MANDATE_TERM_FORMATS, LABELS as DELEGATION_FIELDS, PARTY_SIGNATURES, checks as check_delegations, complete_id
 from contract_changes import LABELS as ADDENDUM_FIELDS, LIMIT, SOURCE_LABELS, candidates as change_candidates, labelled_sources, resolve as resolve_change
-from acceptance_authority import LABELS as AUTHORITY_FIELDS, SIGN_LABELS, check as check_acceptance_authority
+from acceptance_authority import LABELS as AUTHORITY_FIELDS, SIGN_LABELS, RECEIVER_LABELS, check as check_acceptance_authority
 import delivery_batches
 import stage_payments
 import advance_guarantee
@@ -82,6 +82,7 @@ LABELS = {
     **DELEGATION_FIELDS,
     **ADDENDUM_FIELDS,
     **AUTHORITY_FIELDS,
+    "report_receiver":RECEIVER_LABELS,
     **equipment_exchanges.LABELS,
     "equipment_model": tuple(sorted(equipment_models.ORDERED | equipment_models.RECEIVED)),
     **delivery_batches.LABELS,

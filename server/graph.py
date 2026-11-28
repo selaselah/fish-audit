@@ -283,6 +283,14 @@ def build_graph(docs, pages, attestations, amendments=(), *, read_original=None)
                 missing = [field for field, pattern in FIELD_START.items() if pattern.match(compact(line)) and not any(
                     (item["field"] == field or {item["field"],field} == {"payment_stage","payment_term"}) and
                     compact(item["quote"]) == compact(line) for item in observations.values())]
+                # Older extractions recorded the receiver under "other". Preserve its classification
+                # and count a complete, confirmed reading of this exact physical line as covered.
+                if ("report_receiver" in missing and location and lines.get(compact(line).strip("。;；")) == (index,line)
+                        and any(item["field"]=="other" and item["quote"]==line and
+                                attestations.get(ref,{}).get("decision")=="confirm" and
+                                complete_line("report_receiver",item["value"],line)
+                                for ref,item in observations.items())):
+                    missing.remove("report_receiver")
                 if missing:
                     gaps.append({"doc": doc, "page": number, "id": page_id, "quality": "uncovered", "line": index,
                                  "quote": line, "field": missing[0] if len(missing) == 1 else None})

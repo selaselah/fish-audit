@@ -21,7 +21,10 @@ PERFORMANCE_FORMATS = SIGNATORY_FORMATS
 CLAUSE = "acceptance_signing_clause"
 SIGNER = "acceptance_signer"
 LABELS = {CLAUSE:("验收签认约定","验收签署约定","验收签字要求","终验签认约定","指定验收人","甲方指定验收人")}
+RECEIVER_LABELS = tuple(party+kind+duty for party in ("采购方","买方")
+                        for kind in ("检测报告","检验报告") for duty in ("签收人","收件人"))
 SIGN_LABELS = ("验收签认","验收负责人","验收人","验收签字","复验签认")
+FINAL_SCOPES = {"全部交付终验","全部交付最终验收","全部标的最终验收","最终验收","终验"}
 TITLES = {"contract":{"采购合同","设备采购合同","购销合同","采购协议"},
           "acceptance":{"验收单","到货验收单","验收报告","采购验收单","设备验收单"},
           "reinspection":{"复验报告","整改复验单","最终复验报告","整改复验报告"}}
@@ -300,7 +303,7 @@ def check(graph, contract, receipts, retests, *, contract_supported, other_terms
                 detail = "原条款只明确终验签认，需核对其对本次整改复验的适用范围。"
             elif not all(covers(field,f["value"],f["quote"]) for field in ("accepted_on","acceptance_scope") for f in doc.fields[field]):
                 detail = "需从验收或复验的原始栏位核实日期和范围。"
-            elif doc.body("acceptance_scope") not in {"全部交付终验","全部交付最终验收","全部标的最终验收","最终验收","终验"}:
+            elif doc.body("acceptance_scope") not in FINAL_SCOPES:
                 detail = "该记录尚未明确覆盖约定的全部终验范围。"
             elif not accepted or not effective or accepted==effective:
                 detail = "需核对验收时具名条款已经生效的日期或当日时分。"

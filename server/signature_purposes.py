@@ -8,6 +8,7 @@ import inspection_reports
 import inspection_report_scope
 import inspection_report_readings
 import inspection_report_receipts as delivery
+import inspection_receipt_signers as signers
 
 
 KEY = "signature_purposes"
@@ -171,6 +172,12 @@ def apply(graph, findings):
                 label = ref["kind"] + (" " + ref["number"] if ref["number"] else "")
                 f["detail"] += f" 签名所引{label}。{inspection_reports.MESSAGES[ref['state']]}"
                 f["detail"] += inspection_reports.selection_detail(graph,f,ref)
+                final = ref.get("receipt_record",{}).get("signers",{}).get("acceptance")
+                if f["rule"]=="H02" and final:
+                    f["detail"] += " "+signers.detail("acceptance",final)
+                    f["evidence"] = list(dict.fromkeys([*f["evidence"],*signers.evidence({"acceptance":final})]))
+                    if final["state"]=="different" and f["status"] in ("ok","missing"):
+                        f["status"]="risk"
                 if check := inspection_reports.payment_chronology(graph,f,ref):
                     f.setdefault(inspection_reports.DATES_KEY,[]).append(check)
                     if check["report_ref"] not in f["evidence"]:
@@ -204,7 +211,8 @@ def apply(graph, findings):
 def verify(report, read_original, *, signing=False):
     graph, policy = report["graph"],report["policy"]
     nodes = [n for n in graph["nodes"] if n["type"] in ("pdf_signature_purpose","signed_inspection_reference","inspection_report_reading","inspection_report_date","inspection_receipt_line")]
-    edges = [e for e in graph["edges"] if e["type"]=="declares_signature_purpose" or e["type"] in inspection_reports.EDGE_TYPES or e["type"] in delivery.EDGE_TYPES]
+    edge_types = inspection_reports.EDGE_TYPES | delivery.EDGE_TYPES | set(signers.EDGES.values()) | {"declares_signature_purpose"}
+    edges = [e for e in graph["edges"] if e["type"] in edge_types]
     used_here = any(KEY in f or inspection_reports.DATES_KEY in f for f in report["findings"])
     version = tuple(map(int,policy.get("version","0").split(".")))
     if signing and version < REFERENCE_SINCE:
@@ -227,7 +235,7 @@ def verify(report, read_original, *, signing=False):
         inspection_reports.attach(graph, rows, read_original, compare_scope=version>=inspection_report_scope.SINCE,
                                   compare_readings=version>=inspection_report_readings.SINCE,
                                   distinguish=version>=inspection_reports.SELECTION_SINCE,compare_dates=version>=inspection_reports.ISSUANCE_SINCE,
-                                  compare_receipts=version>=delivery.SINCE)
+                                  compare_receipts=version>=delivery.SINCE,compare_signers=version>=signers.SINCE)
     expected = ledger(rows) if rows else None
     if (graph.get(KEY)!=expected or policy.get(KEY)!=(expected["format"] if expected else None)
             or (nodes,edges)!=source_graph(rows)):
@@ -252,6 +260,8 @@ def verify(report, read_original, *, signing=False):
     receipt_ids = {n["id"] for n in nodes if n["type"]=="inspection_receipt_line"}
     if receipt_ids and "inspection_report_receipts.py" not in policy.get("code_sha256",{}):
         raise ValueError("报告签收核对缺少出具时的规则源码")
+    if any(r.get("report_reference",{}).get("receipt_record",{}).get("signers") for r in rows) and "inspection_receipt_signers.py" not in policy.get("code_sha256",{}):
+        raise ValueError("收件人与终验签认人比对缺少出具时的规则源码")
     for f in report["findings"]:
         used = cited(f,rows)
         checks = [c for r in used if (ref:=r.get("report_reference")) and (c:=inspection_reports.payment_chronology(graph,f,ref))]
@@ -279,6 +289,11 @@ def verify(report, read_original, *, signing=False):
             raise ValueError("审计程序引用的签名原因与签署文件不符")
         for row in used:
             if ref := row.get("report_reference"):
+                final = ref.get("receipt_record",{}).get("signers",{}).get("acceptance")
+                if f["rule"]=="H02" and final and (signers.detail("acceptance",final) not in f["detail"] or
+                        final["state"]=="different" and f["status"] not in ("risk","issue") or
+                        any(s not in f["evidence"] or (s,"finding/"+f["id"]) not in links for s in signers.evidence({"acceptance":final}))):
+                    raise ValueError("终验签认栏与合同指定人的原行、姓名或发现等级不符")
                 if ref.get("other_reports") and inspection_reports.selection_detail(graph,f,ref) not in f["detail"]:
                     raise ValueError("所引报告与另附报告的编号或本期付款日期核对不符")
                 if coverage := ref.get("coverage"):
@@ -333,9 +348,18 @@ def verify(report, read_original, *, signing=False):
                 raise ValueError("本版将多份检测报告列为待辨认，所引报告可按原件编号定位且存在检测差异，请重新审计后签收。")
     if signing and REFERENCE_SINCE<=version<delivery.SINCE and any(r.get("report_reference",{}).get("state") in ("multiple","matched") for r in rows):
         checked = [dict(r) for r in rows]
-        inspection_reports.attach(graph,checked,read_original)
+        inspection_reports.attach(graph,checked,read_original,compare_signers=False)
         for r in checked:
             ref = r.get("report_reference") or {}
             if ref.get("receipt_record") and any(cited(f,[r]) and (c:=inspection_reports.payment_chronology(graph,f,ref))
                     and delivery.adverse(c) for f in report["findings"]):
                 raise ValueError("签收单与本期付款时点或所收报告版本存在差异，请重新审计后签收。")
+    if signing and REFERENCE_SINCE<=version<signers.SINCE and any(r.get("report_reference",{}).get("state") in ("multiple","matched") for r in rows):
+        checked = [dict(r) for r in rows]
+        inspection_reports.attach(graph,checked,read_original)
+        for r in checked:
+            ref = r.get("report_reference") or {}
+            differs = {k for k,p in ref.get("receipt_record",{}).get("signers",{}).items() if p["state"]=="different"}
+            if differs and any(cited(f,[r]) and (f["rule"]=="H02" and "acceptance" in differs or
+                    inspection_reports.payment_chronology(graph,f,ref)) for f in report["findings"]):
+                raise ValueError("合同指定的报告收件人或终验签认人与实际单据所列姓名不同，请重新审计后签收。")
