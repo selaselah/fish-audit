@@ -13,6 +13,8 @@ FIELDS = {"number":{"报告编号","检测报告编号","检验报告编号"}, "
 PASSIVE_DATES = {"寄出日期","打印日期","上传日期","登记日期"}
 LABELS = set().union(*FIELDS.values(),PASSIVE_DATES)
 QUALIFIED = re.compile(r"作废|撤销|撤回|拒收|退件|退回|代收|转交|待核|待签|暂定|补录|补签|更正|草稿|预计|未签收|未收件|仅供参考")
+UNIDENTIFIED = {"无","不详","不清","未知","见附件","见备注","见签章","待填","待定","模糊","未填","未填写","未签","未签字",
+                "未签名","未注明","待辨认","无法辨认"}
 EDGE_TYPES = {"contains_inspection_receipt_line","inspection_receipt_basis","inspection_receipt_party"}
 
 
@@ -36,10 +38,18 @@ def original(doc, node, page, kind):
             return None
         fields[key] = {**item,"rects":rects}
     name = fields["signer"]["value"]
-    if (fields["status"]["value"] not in ("已签收","已收件") or not calendar_day(fields["received"]["value"]) or
-            not re.fullmatch(r"[\u3400-\u9fff·]{2,24}",name) or name in ("待定","不详","未填","不清","见附件") or
+    received = calendar_day(fields["received"]["value"])
+    recipient = fields["recipient"]["value"]
+    if (fields["status"]["value"] not in ("已签收","已收件") or not received or
+            not re.fullmatch(r"[\u3400-\u9fff·]{2,24}",name) or name in UNIDENTIFIED or
+            recipient in UNIDENTIFIED or re.search(r"[＊*？?×□]",recipient) or
             ("digest" in fields and not re.fullmatch("[a-fA-F0-9]{64}",fields["digest"]["value"]))):
         return None
+    if any(re.split("[：:]",s,1)[0].strip()=="寄出日期" for s in lines):
+        dispatch = one_field(lines,{"寄出日期"})
+        sent = dispatch and calendar_day(dispatch["value"])
+        if not sent or sent>received:
+            return None
     return {"doc":doc["id"],"page":1,"kind":kind,"original_sha256":doc["sha256"],"page_sha256":node["sha256"],"fields":fields}
 
 

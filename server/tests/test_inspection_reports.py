@@ -70,6 +70,7 @@ class InspectionReportTests(unittest.TestCase):
                       "other_id":["报告编号：JC-2026-019",*arrival[1:]],"other_ht":[arrival[0],"合同编号：HT-200",*arrival[2:]],
                       "refused":[*arrival[:4],"签收状态：拒收",*arrival[5:]], "sent_only":[*arrival[:6],arrival[-1]],
                       "two_dates":[*arrival,"收件日期：2026年9月20日"],"revoked":[*arrival,"备注：该记录已撤回"],
+                      "unnamed":[*arrival[:3],"收件人：未签字",*arrival[4:]],"later_dispatch":[*arrival[:5],"寄出日期：2026年9月25日",*arrival[6:]],
                       "partial_hash":[*arrival[:-1],"报告SHA-256：a1b2"],"amount_only":["款项用途：第二期"]}
         for name,lines in variations.items():
             cls.documents[name]=sheet("检测报告签收单",*lines)
@@ -359,7 +360,7 @@ class InspectionReportTests(unittest.TestCase):
 
     def test_receipt_date_is_never_substituted_from_other_people_files_or_timestamps(self):
         for extra in (["supplier"],["other_id"],["other_ht"],["refused"],["sent_only"],["two_dates"],["dispatch"],["revoked"],
-                      ["partial_hash"],["amount_only"],["ack_late","ack_before"],["ack_late","two_dates"],["image_ack"]):
+                      ["partial_hash"],["amount_only"],["ack_late","ack_before"],["ack_late","two_dates"],["image_ack"],["unnamed"],["later_dispatch"]):
             with self.subTest(extra=extra):
                 p,read = self.paper(["prior",*extra],payment=True)
                 purposes.verify(p,read)
