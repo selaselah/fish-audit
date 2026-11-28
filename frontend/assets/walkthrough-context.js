@@ -187,7 +187,7 @@ export function captureContext(owner, element, pagePoint) {
   }
   const bankSource=element?.closest('[data-bank-role-source]');
   const control=element?.closest('[data-inspection-basis],[data-inspection-line]');
-  const panel=control?.closest('#performance-index[open] .purpose-report,#performance-index[open] .report-payment-chronology,.findings-queue .queue-sources');
+  const panel=control?.closest('#performance-index[open] .purpose-report,#performance-index[open] .report-payment-chronology,#performance-index[open] .report-signer-comparison,.findings-queue .queue-sources');
   if (panel?.isConnected && context.tab==='report' && panel.dataset.rev===String(context.rev) && panel.dataset.caseId===context.case_id &&
       state.bundle?.rev===context.rev && state.bundle.report.case_id===context.case_id) {
     const report=state.bundle.report, index=graphIndex(report.graph), id=control.dataset.inspectionBasis, raw=control.dataset.inspectionLine;
@@ -198,6 +198,13 @@ export function captureContext(owner, element, pagePoint) {
       if (proof && proof.id===panel.dataset.purpose) {
         if (proof.basis.fact===id) basis=proof.basis;
         if (proof.source.ref===raw && proof.source.doc===control.dataset.doc) source=proof.source;
+      }
+    } else if (panel.classList.contains('report-signer-comparison')) {
+      const purpose=SignaturePurposes.locate(report,panel.dataset.purposeAnchor),ref=purpose?.row.report_reference;
+      const name=ref && ReportSignerReview.bind(report,purpose.finding,ref)?.find(r=>r.role===control.closest('tr')?.dataset.signerRole);
+      if (name) {
+        basis=[name.clause,name.actual].find(s=>id && s.fact===id);
+        if (raw && name.actual.ref===raw && name.actual.doc===control.dataset.doc) source=name.actual;
       }
     } else if (panel.classList.contains('report-payment-chronology')) {
       const purpose=SignaturePurposes.locate(report,panel.dataset.purposeAnchor), ref=purpose?.row.report_reference;

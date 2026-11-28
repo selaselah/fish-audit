@@ -38,6 +38,25 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     await wait('!'+q('#walk-save')+'.disabled','retry reconnects');
     assert.equal(await evaluate(q('#walk-text')+'.value'),'重试前的草稿');
     await type('');await press('#walk-close');
+    // Hold the previous history request while the auditor closes and reopens the recorder.
+    await evaluate(`{
+      const request=window.fetch.bind(window);
+      window.fetch=async (...args)=>{
+        if (new URL(args[0],location.href).pathname==='/api/walkthrough') {
+          window.fetch=request;
+          await new Promise(resolve=>{window.resumeWalkHistory=resolve;});
+        }
+        return request(...args);
+      };
+    }`);
+    await open();await wait('typeof window.resumeWalkHistory==="function"','first history is still loading');
+    await type('核对原件位置');await press('#walk-close');
+    await open();
+    assert.equal(await evaluate(q('#walk-text')+'.value'),'核对原件位置');
+    await type('现在核对第二个字段');await evaluate('window.resumeWalkHistory()');
+    await history(0);await press('#walk-compose');
+    assert.equal(await evaluate(q('#walk-text')+'.value'),'现在核对第二个字段');
+    await type('');await press('#walk-close');
   }
   await size(ctx,width);
   await evaluate(q('#payment-release')+'.scrollIntoView({block:"center"})');

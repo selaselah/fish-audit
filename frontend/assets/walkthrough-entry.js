@@ -82,17 +82,14 @@ if (comparison) {
   narrow.addEventListener('change',placeLauncher);
 }
 
-let loading = false;
 launcher.addEventListener('click', async () => {
-  if (loading) return;
-  loading = true;
   try {
     const recorder = await import('./walkthrough.js');
     await recorder.openRecorder(owner);
   } catch {
     launcher.querySelector('span').textContent = '重试提意见';
     launcher.title = '走查面板未载入，点击重试';
-  } finally { loading = false; }
+  }
 });
 
 // A saved link can point to an element that is rendered after the workpaper loads.

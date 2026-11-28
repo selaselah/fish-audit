@@ -87,6 +87,7 @@ const SignaturePurposes = (() => {
           !edge(page,date.id,'contains_inspection_date',[page]) || !edge(date.id,ref.id,'inspection_date_basis',[date.id])) return false;
     }
     if (finding.inspection_report_dates?.some(c=>c.reference===ref.id) && !dateComparison(report,finding,ref)) return false;
+    if (finding.rule==='H02' && ref.receipt_record?.signers?.acceptance && !ReportSignerReview.bind(report,finding,ref)?.length) return false;
     return reports.every(c=>{
       const doc=index.documents.get(c.doc), pid=c.doc+'/p1', page=index.nodes.get(pid);
       const linked=others.includes(c)?edge(pid,ref.id,'distinguishes_inspection_report',[row.id,contract.fact,c.doc,pid]):
@@ -348,6 +349,7 @@ const SignaturePurposes = (() => {
     if (comparable?(claim.received_on!==received || claim.days!==(Date.parse(received)-Date.parse(check.paid_on))/86400000):
                    (claim.received_on!==undefined || claim.days!==undefined)) return null;
     if ((!comparable || claim.days>0) && !['risk','issue'].includes(finding.status)) return null;
+    if (!same(r.signers,claim.signers) || claim.signers && !ReportSignerReview.bind(report,finding,ref)?.length) return null;
     return {file,source,claim,received};
   }
   function dateComparison(report,finding,ref) {
@@ -375,6 +377,18 @@ const SignaturePurposes = (() => {
     const d=claim.days;
     return d>0?'登记收件晚于付款 '+d+' 天':d<0?'登记收件早于付款 '+(-d)+' 天':'收件与付款同日';
   }
+  function namesPanel(report,finding,row,rev) {
+    const names=ReportSignerReview.bind(report,finding,row.report_reference), index=graphIndex(report.graph);
+    const panel=ReportSignerReview.panel(names,(source,name)=>{
+      const file=index.documents.get(source.doc);
+      const button=source.fact?basisButton(report,source,el('span',name),'scope-open-original'):
+        reportButton(report,file,source,el('span',name),'scope-open-original');
+      button.setAttribute('aria-description','打开《'+file.name+'》第 1 页第 '+(source.line || source.rawLine)+' 行');
+      return button;
+    });
+    if (panel) Object.assign(panel.dataset,{rev:String(rev),caseId:report.case_id,purposeAnchor:anchor(finding,row)});
+    return panel;
+  }
   function chronologyPanel(report,finding,row,rev) {
     const ref=row.report_reference, proof=ref && dateComparison(report,finding,ref);
     if (!proof) return null;
@@ -400,6 +414,10 @@ const SignaturePurposes = (() => {
       const b=reportButton(report,record,source,content,'scope-open-original report-receipt-source');
       b.append(glyph('arrows-angle-expand'));
       describe(b,record,1,source.rawLine);panel.append(b);
+      if (claim.signers) {
+        const names=namesPanel(report,finding,row,rev);
+        if (names) panel.append(names);
+      }
       if (claim.state==='different_file') {
         const hashes=el('dl'), verify=originalFileCheck(workpaperSource(file.id,'original'),candidate.original_sha256);
         for (const [name,value] of [['签收单所列 SHA-256',ref.receipt_record.fields.digest.value],['所引报告文件 SHA-256',candidate.original_sha256]]) {
@@ -475,6 +493,10 @@ const SignaturePurposes = (() => {
       const {row,doc}=proof, detail=el('details','','signature-purpose');
       const chronology=chronologyPanel(report,finding,row,rev);
       if (chronology) group.prepend(chronology);
+      if (finding.rule==='H02' && row.report_reference?.receipt_record?.signers?.acceptance) {
+        const names=namesPanel(report,finding,row,rev);
+        if (names) group.prepend(names);
+      }
       const summary=el('summary');
       summary.id=anchor(finding,row);
       Object.assign(summary.dataset,{signaturePurpose:id,findingKey:finding.id,caseId:report.case_id,rev:String(rev)});

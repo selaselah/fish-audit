@@ -460,7 +460,7 @@ export async function openRecorder(sourceDialog) {
   if (docked) {(q('#walk-form').hidden?q('#walk-saved'):text).focus();return;}
   if (dialog.open) return;
   resetButton();
-  generation++;
+  const token=++generation;
   owner=sourceDialog; book=null; busy=false; draftKey=null; records=[]; selectedNotes=null;
   baseline=captureContext(owner); context=baseline; ident=uuid(); attempted='';
   text.value=''; text.readOnly=false; showLocation(); renderHistory(); switchView(false);
@@ -468,6 +468,7 @@ export async function openRecorder(sourceDialog) {
   q('.walk-scope').textContent='';
   dialog.showModal(); text.focus();
   await connect();
+  if (token!==generation) return;
   const selected=context?.anchor && document.getElementById(context.anchor);
   if (dialog.open && selected?.matches('.signer-event[data-walk-selected][aria-pressed=true]')) {
     markSelection(selected); revealSelectedSource();

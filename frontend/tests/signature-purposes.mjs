@@ -131,6 +131,39 @@ async function checkReportReference(ctx,report,path) {
     const display=await evaluate('[...document.querySelectorAll(".purpose-report-state")].map(s=>[s.parentElement.id,s.textContent])');
     assert.deepEqual(display,selected?[[summary.slice(1),label]]:[]);
     const chronological=f.inspection_report_dates?.find(c=>c.reference===ref.id), card='.report-payment-chronology';
+    const pairTable='#performance-index[open] .report-signer-comparison', roles=ref.receipt_record?.signers || {};
+    const shown=Object.entries(roles).filter(([role])=>f.rule==='H05' && chronological?.receipt?.signers || f.rule==='H02' && role==='acceptance');
+    assert.equal(await evaluate('!!'+q(pairTable)),Boolean(shown.length));
+    if (shown.length) {
+      const differs=shown.some(([,c])=>c.state==='different');
+      assert.equal(await evaluate(q(pairTable)+'.open'),differs);
+      if (!differs) await click(q(pairTable+' summary'));
+      for (const [role,entry] of shown) {
+        const tr=pairTable+' tr[data-signer-role="'+role+'"]';
+        const names=await evaluate('[...'+q(tr)+'.querySelectorAll("button")].map(b=>b.textContent)');
+        assert.deepEqual(names,[entry.expected,entry.actual]);
+        assert.equal(await evaluate('!!'+q(tr+' th small')),entry.state==='different');
+        for (const id of [entry.clause_ref,entry.signed_ref]) {
+          const raw=id.startsWith('inspection-report-line/'), attr=raw?'data-inspection-line':'data-inspection-basis';
+          const b=q(tr+' button['+attr+'="'+id+'"]'), quote=raw?ref.receipt_record.fields.signer.quote:report.graph.facts.find(f=>f.id===id).quote;
+          assert.equal(await evaluate(b+'.title'),quote);
+          await evaluate(b+'.focus()');await key('Enter');
+          await wait(q('#page-dialog[open] .located['+(raw?'data-source-ref':'data-fact')+'="'+id+'"] blockquote')+'?.textContent==='+JSON.stringify(quote),'actual document for '+role);
+          await key('Escape');await wait('!'+q('#page-dialog')+'.open','return to named role');
+          await wait(q('#performance-index[open] #walk-launch')+'?.getBoundingClientRect().width>0','open feedback where names were compared');
+          await click(q('#walk-launch'));await wait(q('#walk-dialog[open]')+' && !'+q('#walk-save')+'.disabled','feedback ready on named role');
+          await click(q('#walk-pick'));await click(b);await wait(q('#walk-excerpt blockquote')+'?.textContent==='+JSON.stringify(quote),'feedback names original');await click(q('#walk-close'));
+        }
+      }
+      for (const width of [1440,390,320]) {
+        await size(ctx,width);assert.ok(await evaluate(q(pairTable)+'.scrollWidth<='+q(pairTable)+'.clientWidth+1'));
+        await inspect(ctx,width,pairTable,'report-signers-'+f.rule);
+      }
+      const rejected=await evaluate('(()=>{const r=structuredClone(state.bundle.report),f=r.findings.find(f=>f.id==='+JSON.stringify(f.id)+'),'+
+        'ref=r.graph.signature_purposes.rows.find(r=>r.report_reference).report_reference;'+
+        'r.graph.edges=r.graph.edges.filter(e=>e.type!=="compares_report_acceptor");return ReportSignerReview.bind(r,f,ref)})()');
+      if (shown.some(([role])=>role==='acceptance')) assert.equal(rejected,null);
+    }
     assert.equal(await evaluate('!!'+q(card)),Boolean(chronological));
     if (chronological) {
       const when=chronological, candidate=ref.candidates[0];
