@@ -121,16 +121,22 @@ def sources(graph, read_original, *, multiple=True):
 def source_graph(rows):
     nodes = [{"id":r["id"],"type":"pdf_signature_purpose","label":r["reason"],"doc":r["doc"]} for r in rows]
     edges = [{"from":r["source"],"to":r["id"],"type":"declares_signature_purpose","evidence":[r["doc"],r["source"]]} for r in rows]
-    seen_readings = set()
+    seen_lines = set()
     for row in rows:
         if ref := row.get("report_reference"):
             nodes.append({"id":ref["id"], "type":"signed_inspection_reference", "label":ref["kind"], "doc":row["doc"]})
             for node in inspection_reports.reading_nodes(ref):
-                if node["id"] not in seen_readings:
-                    seen_readings.add(node["id"])
+                if node["id"] not in seen_lines:
+                    seen_lines.add(node["id"])
                     nodes.append(node)
                     page = node["doc"]+"/p1"
                     edges.append({"from":page,"to":node["id"],"type":"contains_inspection_reading","evidence":[page]})
+            date = inspection_reports.issuance_node(ref)
+            if date and date["id"] not in seen_lines:
+                seen_lines.add(date["id"])
+                nodes.append(date)
+                page = date["doc"]+"/p1"
+                edges.append({"from":page,"to":date["id"],"type":"contains_inspection_date","evidence":[page]})
             edges.extend(inspection_reports.relations(row, ref))
     return nodes,edges
 
@@ -157,6 +163,13 @@ def apply(graph, findings):
                 label = ref["kind"] + (" " + ref["number"] if ref["number"] else "")
                 f["detail"] += f" 签名所引{label}。{inspection_reports.MESSAGES[ref['state']]}"
                 f["detail"] += inspection_reports.selection_detail(graph,f,ref)
+                if check := inspection_reports.payment_chronology(graph,f,ref):
+                    f.setdefault(inspection_reports.DATES_KEY,[]).append(check)
+                    if check["report_ref"] not in f["evidence"]:
+                        f["evidence"].append(check["report_ref"])
+                    f["detail"] += inspection_reports.chronology_detail(check)
+                    if check["days"]>0 and f["status"] in ("ok","missing"):
+                        f["status"] = "risk"
                 if coverage := ref.get("coverage"):
                     f["detail"] += " " + inspection_report_scope.detail(coverage)
                     reading = coverage.get("readings",{}).get("state")
@@ -180,9 +193,9 @@ def apply(graph, findings):
 
 def verify(report, read_original, *, signing=False):
     graph, policy = report["graph"],report["policy"]
-    nodes = [n for n in graph["nodes"] if n["type"] in ("pdf_signature_purpose","signed_inspection_reference","inspection_report_reading")]
+    nodes = [n for n in graph["nodes"] if n["type"] in ("pdf_signature_purpose","signed_inspection_reference","inspection_report_reading","inspection_report_date")]
     edges = [e for e in graph["edges"] if e["type"]=="declares_signature_purpose" or e["type"] in inspection_reports.EDGE_TYPES]
-    used_here = any(KEY in f for f in report["findings"])
+    used_here = any(KEY in f or inspection_reports.DATES_KEY in f for f in report["findings"])
     version = tuple(map(int,policy.get("version","0").split(".")))
     if signing and version < REFERENCE_SINCE:
         positives = [f for f in report["findings"] if f["rule"] in ("H02","H04","H05") and f["status"]=="ok"]
@@ -203,7 +216,7 @@ def verify(report, read_original, *, signing=False):
     if version >= REFERENCE_SINCE:
         inspection_reports.attach(graph, rows, read_original, compare_scope=version>=inspection_report_scope.SINCE,
                                   compare_readings=version>=inspection_report_readings.SINCE,
-                                  distinguish=version>=inspection_reports.SELECTION_SINCE)
+                                  distinguish=version>=inspection_reports.SELECTION_SINCE,compare_dates=version>=inspection_reports.ISSUANCE_SINCE)
     expected = ledger(rows) if rows else None
     if (graph.get(KEY)!=expected or policy.get(KEY)!=(expected["format"] if expected else None)
             or (nodes,edges)!=source_graph(rows)):
@@ -211,6 +224,8 @@ def verify(report, read_original, *, signing=False):
     expert = report.get("calls",{}).get("expert") or {}
     procedures = expert.get("input",{}).get("procedures",[])
     declared = [p for p in procedures if KEY in p]
+    if any(inspection_reports.DATES_KEY in p and KEY not in p for p in procedures):
+        raise ValueError("专家输入的检测报告出具日期缺少所属签名")
     if not rows and not used_here and not declared:
         return
     if "code_sha256" in policy and "signature_purposes.py" not in policy["code_sha256"]:
@@ -222,8 +237,16 @@ def verify(report, read_original, *, signing=False):
     links = {(e["from"],e["to"]) for e in graph["edges"] if e["type"]=="supports_result" and e["evidence"]==[e["from"]]}
     references = {r["report_reference"]["id"] for r in rows if "report_reference" in r}
     reading_ids = {n["id"] for n in nodes if n["type"]=="inspection_report_reading"}
+    date_ids = {n["id"] for n in nodes if n["type"]=="inspection_report_date"}
     for f in report["findings"]:
         used = cited(f,rows)
+        checks = [c for r in used if (ref:=r.get("report_reference")) and (c:=inspection_reports.payment_chronology(graph,f,ref))]
+        dated = {c["report_ref"] for c in checks}
+        if (f.get(inspection_reports.DATES_KEY)!=(checks or None) or date_ids.intersection(f["evidence"])!=dated or
+                {d for d in date_ids if (d,"finding/"+f["id"]) in links}!=dated or
+                any(inspection_reports.chronology_detail(c) not in f["detail"] or
+                    c["days"]>0 and f["status"] not in ("risk","issue") for c in checks)):
+            raise ValueError("所引报告出具日、本期回单、付款条款或审计发现与原件不符")
         if reading_ids:
             expected_readings = {n["id"] for row in used if (ref:=row.get("report_reference")) for n in inspection_reports.reading_nodes(ref)}
             if (reading_ids.intersection(f["evidence"]) != expected_readings or
@@ -255,12 +278,12 @@ def verify(report, read_original, *, signing=False):
                     raise ValueError("签名所引检测报告与审计发现的原件依据或结论不符")
         if used and (not expert.get("response_id") or not any(p.get("rule")==f["rule"] and p.get("status")==f["status"] and
                 p.get("observation")==f["detail"] and p.get("evidence")==f["evidence"] and p.get("stage")==f.get("stage")
-                and p.get(KEY)==used for p in declared)):
+                and p.get(KEY)==used and p.get(inspection_reports.DATES_KEY)==(checks or None) for p in declared)):
             raise ValueError("专家检查与本项所据的签名原因不符")
     if signing and REFERENCE_SINCE <= version < inspection_report_readings.SINCE and any(
             r.get("report_reference",{}).get("state")=="matched" for r in rows):
         checked = [dict(r) for r in rows]
-        inspection_reports.attach(graph,checked,read_original,distinguish=False)
+        inspection_reports.attach(graph,checked,read_original,distinguish=False,compare_dates=False)
         short = [r for r in checked if r.get("report_reference",{}).get("coverage",{}).get("state")=="short"]
         if version<inspection_report_scope.SINCE and any(cited(f,short) for f in report["findings"]):
             raise ValueError("所引检测报告明确列出的台数低于合同条款下限，本版尚未列明这项差额，请重新审计后签收。")
@@ -268,7 +291,7 @@ def verify(report, read_original, *, signing=False):
                     in ("outside","identity","repeated","records")]
         if any(cited(f,affected) for f in report["findings"]):
             raise ValueError("所引报告的逐台测温记录与限值、设备或台数存在差异，本版尚未列明，请重新审计后签收。")
-    if signing and REFERENCE_SINCE<=version<inspection_reports.SELECTION_SINCE:
+    if signing and REFERENCE_SINCE<=version<inspection_reports.ISSUANCE_SINCE:
         prior = {r["id"]:r["report_reference"]["state"] for r in rows if r.get("report_reference")}
         if not {"multiple","matched"}.intersection(prior.values()):
             return
@@ -277,6 +300,10 @@ def verify(report, read_original, *, signing=False):
         for row in checked:
             ref = row.get("report_reference")
             if not ref or not any(cited(f,[row]) for f in report["findings"]):
+                continue
+            if any(cited(f,[row]) and (c:=inspection_reports.payment_chronology(graph,f,ref)) and c["days"]>0 for f in report["findings"]):
+                raise ValueError("签名所引报告的出具日期晚于本期验收款，本版尚未列明付款时点的证据差异，请重新审计后签收。")
+            if version>=inspection_reports.SELECTION_SINCE:
                 continue
             if prior[row["id"]]=="matched" and ref["state"] in ("multiple","uncertain"):
                 raise ValueError("所引检测报告有其他待辨认的附件，本版的归属依据不足，请重新审计后签收。")

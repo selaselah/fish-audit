@@ -1440,6 +1440,7 @@ def verify_findings(report, *, signing=False):
                 or saved.get("acceptance_originals") != entry.get("acceptance_originals")
                 or saved.get("acceptance_authority") != entry.get("acceptance_authority")
                 or saved.get(signature_purposes.KEY) != entry.get(signature_purposes.KEY)
+                or saved.get("inspection_report_dates") != entry.get("inspection_report_dates")
                 or saved.get(receipt_parties.KEY) != entry.get(receipt_parties.KEY)
                 or saved.get("acceptance_signing_requirements") != entry.get("acceptance_signing_requirements")
                 or saved.get("date_checks") != entry.get("date_checks")

@@ -12,8 +12,11 @@ REFERENCE = re.compile(
 )
 NUMBER = re.compile(r"(?=.{1,64}\Z)(?=.*[0-9])[A-Za-z0-9]+(?:[-./][A-Za-z0-9]+)*")
 SELECTION_SINCE = (2026, 11, 29, 5)
+ISSUANCE_SINCE = (2026, 11, 29, 6)
+DATES_KEY = "inspection_report_dates"
 REVISION_NOTICE = re.compile(r"作废|撤回|撤销|废止|更正|替代|取代|替换|重新出具|修订版|原报告编号|原编号|曾用编号|编号变更|以本报告为准|草稿")
 PROVISIONAL_DATE = re.compile(r"(?:日期.{0,12}(?:预计|暂定|拟定|待核|待定)|(?:预计|暂定|拟定|待核|待定).{0,12}日期)")
+REISSUE = re.compile(r"重发|重印|翻印|补发|补签|重签|补录|追溯|重新打印|原件日期|初版日期|仅供参考|草案|拟稿|未正式签发")
 TITLES = {"检测报告":"检测报告", "正式检测报告":"检测报告", "检验报告":"检验报告", "正式检验报告":"检验报告"}
 MESSAGES = {
     "unlocated":"本版尚未定位到可核对的报告原页，请查验附件或补件。",
@@ -25,7 +28,8 @@ MESSAGES = {
     "matched":"已定位到报告号、合同号一致的原页，请核实检测范围和终验结论。",
 }
 EDGE_TYPES = {"requires_inspection_report", "inspection_attachment_page", "inspection_contract_number", "inspection_scope_basis",
-              "contains_inspection_reading", "inspection_reading_basis", "distinguishes_inspection_report"}
+              "contains_inspection_reading", "inspection_reading_basis", "distinguishes_inspection_report",
+              "contains_inspection_date", "inspection_date_basis"}
 
 
 def full_number(value):
@@ -166,7 +170,25 @@ def select_report(graph, number, contract, reports, pages):
     return matches[0] if len(matches)==1 else None
 
 
-def attach(graph, rows, read_original, *, compare_scope=True, compare_readings=True, distinguish=True):
+def printed_issue(graph, candidate, page, *, selected=False):
+    labels = {"报告日期","出具日期","签发日期"} if selected else {"报告日期","出具日期"}
+    date = one_field(page[0],labels)
+    if (date and not any(PROVISIONAL_DATE.search(line) for line in page[0]) and
+            not any(f["doc"]==candidate["doc"] and f["status"]=="disputed" and f["quote"]==date["quote"] for f in graph["facts"])
+            and (rects:=page[2].get(str(date["line"])))):
+        return {**date,"rects":rects}
+    return None
+
+
+def calendar_day(value):
+    from performance import day
+    from warranty_dates import DISPLAY, RECEIPT
+
+    literal = value.translate(DISPLAY)
+    return day(literal.replace(" ","")) if RECEIPT.fullmatch(literal) else None
+
+
+def attach(graph, rows, read_original, *, compare_scope=True, compare_readings=True, distinguish=True, compare_dates=True):
     from inspection_report_scope import comparison
     from inspection_report_readings import assess
 
@@ -223,15 +245,24 @@ def attach(graph, rows, read_original, *, compare_scope=True, compare_readings=T
             reports = [dict(c) for c in reports]
             ref["candidates"] = reports
             for c in reports:
-                original = pages[c["doc"]]
-                date = one_field(original[0],{"报告日期","出具日期"})
-                if (date and not any(PROVISIONAL_DATE.search(line) for line in original[0]) and
-                        not any(f["doc"]==c["doc"] and f["status"]=="disputed" and f["quote"]==date["quote"] for f in graph["facts"])
-                        and (rects:=original[2].get(str(date["line"])))):
-                    c["issued"] = {**date,"rects":rects}
+                if date := printed_issue(graph,c,pages[c["doc"]]):
+                    c["issued"] = date
             chosen = None if unreadable_attachment or kind in unlocated_kinds else select_report(graph,number,contract,reports,pages)
             if chosen:
                 ref.update(state="matched", candidates=[chosen], other_reports=[c for c in reports if c is not chosen])
+        if compare_dates and ref["state"]=="matched":
+            target, = ref["candidates"]
+            page = pages[target["doc"]]
+            date = printed_issue(graph,target,page,selected=True)
+            lines = {target["number"]["line"],target["contract"]["line"]}
+            if date:
+                lines.add(date["line"])
+            disputed = any(f["doc"]==target["doc"] and f["status"]=="disputed" and
+                           (f["field"]=="contract_id" or f["quote"]==target["number"]["quote"] or
+                            (f.get("source_line") or {}).get("number") in lines) for f in graph["facts"])
+            if date and calendar_day(date["value"]) and not disputed and not any(REVISION_NOTICE.search(s) or REISSUE.search(s) for s in page[0]):
+                ref["candidates"] = [{**target,"issued":date}]
+                ref["issued_ref"] = f"inspection-report-line/{target['doc']}/p1/l{date['line']}"
         if compare_scope and ref["state"]=="matched":
             report_page = pages[ref["candidates"][0]["doc"]]
             coverage = comparison(graph,row,ref,(doc,signed_page),contract_source,report_page)
@@ -249,39 +280,127 @@ def reading_nodes(ref):
                "label":entry["quote"],"doc":doc,"page":1,"line":entry["line"]}
 
 
-def selection_detail(graph, finding, ref):
-    if not ref.get("other_reports"):
-        return ""
-    from performance import DATE_LABELS, day
-    from warranty_dates import DISPLAY, RECEIPT, read_date
+def issuance_node(ref):
+    if ref.get("issued_ref"):
+        c, = ref["candidates"]
+        return {"id":ref["issued_ref"],"type":"inspection_report_date","label":c["issued"]["quote"],
+                "doc":c["doc"],"page":c["page"],"line":c["issued"]["line"]}
+    return None
 
-    detail = " 签名所列报告号与所签原件的合同号在已核同类附件中唯一对应。"
+
+def payment_day(graph, finding, *, require_window):
+    from performance import DATE_LABELS
+    from warranty_dates import RECEIPT, read_date
+
     window = finding.get("payment_window") or {}
-    if finding["rule"]!="H05" or not finding.get("stage") or not window.get("paid_ref") or window["paid_ref"] not in finding["evidence"]:
-        return detail
+    if finding["rule"]!="H05" or not finding.get("stage") or require_window and not window:
+        return None
     banks = set(graph["documents_by_kind"].get("bank_receipt",())).intersection(finding["scope"])
     dates = [f for f in graph["facts"] if f["doc"] in banks and f["field"]=="paid_on"]
     if len(banks)!=1 or len(dates)!=1:
-        return detail
+        return None
     paid, = dates
     loc = paid.get("source_line") or {}
-    if paid["id"]!=window["paid_ref"] or loc.get("text")!=paid["quote"] or not loc.get("number"):
-        return detail
+    if paid["id"] not in finding["evidence"] or loc.get("text")!=paid["quote"] or not loc.get("number"):
+        return None
     printed = read_date(paid,DATE_LABELS["paid_on"],RECEIPT)
-    if not printed or printed["iso"]!=window.get("paid_on"):
+    if not printed or window and (printed["ref"]!=window.get("paid_ref") or printed["iso"]!=window.get("paid_on")):
+        return None
+    return printed
+
+
+def selection_detail(graph, finding, ref):
+    if not ref.get("other_reports"):
+        return ""
+    from performance import day
+
+    detail = " 签名所列报告号与所签原件的合同号在已核同类附件中唯一对应。"
+    printed = payment_day(graph,finding,require_window=True)
+    if not printed:
         return detail
     date = day(printed["iso"])
     for other in ref["other_reports"]:
         issued = other.get("issued")
         if other["contract"]["value"]!=ref["signed_contract"]["value"] or not issued:
             continue
-        literal = issued["value"].translate(DISPLAY)
-        later = day(literal.replace(" ","")) if RECEIPT.fullmatch(literal) else None
+        later = calendar_day(issued["value"])
         if later and later>date:
             detail += (f" 另附报告 {other['number']['value']} 第 {issued['line']} 行所载报告日期为 {later.isoformat()}，"
-                       f"比本期回单第 {loc['number']} 行的付款日 {date.isoformat()} 晚 {(later-date).days} 天。"
+                       f"比本期回单第 {printed['line']} 行的付款日 {date.isoformat()} 晚 {(later-date).days} 天。"
                        "请另核付款当时已有的复验与签认依据。")
     return detail
+
+
+def printed_fact(graph, finding, doc, field, labels):
+    facts = []
+    for f in graph["facts"]:
+        if f["doc"]==doc and f["field"]==field:
+            parts = re.split("[：:]",f["quote"],maxsplit=1)
+            if len(parts)==2 and parts[0].strip() in labels:
+                facts.append((f,parts[1].strip()))
+            elif field!="payment_stage":
+                return None
+    if len(facts)!=1:
+        return None
+    f, value = facts[0]
+    loc = f.get("source_line") or {}
+    if (f["id"] not in finding["evidence"] or f["status"] not in ("confirmed","anchored") or not loc.get("number")
+            or not loc.get("rects") or loc.get("text")!=f["quote"] or f["value"] not in (value,f["quote"])):
+        return None
+    owner = next((d for d in graph["documents"] if d["id"]==doc),{})
+    pid = f"{doc}/p{f['page']}"
+    page = next((n for n in graph["nodes"] if n["type"]=="page" and n["id"]==pid),{})
+    if (not owner.get("sha256") or owner["sha256"]!=f.get("source_sha256") or not page.get("sha256") or
+            page["sha256"]!=f.get("page_sha256") or {"from":pid,"to":f["id"],"type":"records","evidence":[f["id"]]} not in graph["edges"]):
+        return None
+    return f["id"],value
+
+
+def payment_chronology(graph, finding, ref):
+    from performance import DATE_LABELS, CONDITIONS, day, norm, stage_terms
+    from stage_payments import SUCCESS
+    from payment_execution import entry
+
+    if not ref.get("issued_ref") or finding["rule"]!="H05" or not (stage:=finding.get("stage")):
+        return None
+    if finding.get("payment_change") or finding.get("payment_opinion") or not stage.get("clause_ref"):
+        return None
+    share, kind, condition = stage_terms(norm(stage["clause"]))
+    if kind!="acceptance" or condition not in CONDITIONS["acceptance"] or share!=stage["share"]:
+        return None
+    paid = payment_day(graph,finding,require_window=False)
+    contracts = set(graph["documents_by_kind"].get("contract",())).intersection(finding["scope"])
+    if not paid or len(contracts)!=1 or entry(graph,paid["unit"]):
+        return None
+    contract, = contracts
+    bank = paid["doc"]
+    number = ref["signed_contract"]["value"]
+    clause = printed_fact(graph,finding,contract,"payment_stage",{stage["name"]})
+    payment = printed_fact(graph,finding,bank,"paid_on",DATE_LABELS["paid_on"])
+    if (not clause or clause[0]!=stage["clause_ref"] or re.search(r"\d\s+\d",clause[1]) or
+            norm(clause[1])!=norm(stage["clause"]) or not payment or payment[0]!=paid["ref"]):
+        return None
+    for doc,field,labels,values in (
+            (contract,"contract_id",{"合同编号"},{number}), (bank,"contract_id",{"合同编号"},{number}),
+            (bank,"transfer_status",{"交易状态","转账状态"},SUCCESS),
+            (bank,"payment_designation",{"款项用途","付款用途","付款期次","对应期次","付款说明"},{stage["name"]})):
+        source = printed_fact(graph,finding,doc,field,labels)
+        if not source or source[1] not in values:
+            return None
+    candidate, = ref["candidates"]
+    issued = calendar_day(candidate["issued"]["value"])
+    return {"reference":ref["id"],"report_ref":ref["issued_ref"],"report_on":issued.isoformat(),
+            "paid_ref":paid["ref"],"paid_on":paid["iso"],"clause_ref":clause[0],"days":(issued-day(paid["iso"])).days}
+
+
+def chronology_detail(check):
+    days = check["days"]
+    report, payment = check["report_on"],check["paid_on"]
+    if days>0:
+        return f" 所引报告日期 {report} 比本期回单付款日 {payment} 晚 {days} 天，请核实付款当时采用的终验依据。"
+    if days<0:
+        return f" 所引报告日期 {report} 比本期回单付款日 {payment} 早 {-days} 天，仍需核实付款前的收件和终验签认。"
+    return f" 所引报告与本期付款的日期同为 {report}，日内先后、收件和终验签认仍待核。"
 
 
 def sources(ref):
@@ -313,5 +432,7 @@ def relations(row, ref):
         page = doc["doc"] + "/p1"
         yield {"from":page,"to":ref["id"],"type":"distinguishes_inspection_report",
                "evidence":[row["id"],ref["signed_contract"]["fact"],doc["doc"],page]}
+    if date := issuance_node(ref):
+        yield {"from":date["id"],"to":ref["id"],"type":"inspection_date_basis","evidence":[date["id"]]}
     for node in reading_nodes(ref):
         yield {"from":node["id"],"to":ref["id"],"type":"inspection_reading_basis","evidence":[node["id"]]}

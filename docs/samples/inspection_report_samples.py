@@ -19,13 +19,24 @@ SCOPE_CASES = {"one":"四台逐台测温合同随附一台样机报告", "four":
 READING_CASES = {"over":"四台逐台测温合同所引报告末台超限","equal":"四台逐台测温合同所引报告末台达上限",
                  "foreign":"四台逐台测温合同所引报告末行编号不同"}
 PAIRED_CASES = {"numbered":"终验所引检测报告与付款后复测附件并存","same_number":"终验所引编号对应两份相反读数的报告"}
+ISSUE_DAYS = {"after":24,"same_day":21,"before":20}
+ISSUANCE_CASES = {"after":"终验所引报告日期晚于验收款","same_day":"终验所引报告日期与验收款同日","before":"终验所引报告日期早于验收款"}
 REGISTER_FIELDS = {"约定设备编号":"ordered_serials","验收设备编号":"delivered_serials","约定验收标准":"acceptance_criteria",
                    "检验依据":"inspection_basis","性能检测要求":"inspection_requirement","验收范围":"acceptance_scope",
                    "实际验收数量":"quantity_accepted","约定交付数量":"quantity_agreed"}
 
 
-def generate(seed, *, scope=False, readings=False, paired=False):
-    readings = readings or paired
+def scenarios(scope,readings,paired,issuance):
+    if issuance:
+        return ISSUANCE_CASES
+    if paired:
+        return PAIRED_CASES
+    return READING_CASES if readings else SCOPE_CASES if scope else SCENARIOS
+
+
+def generate(seed, *, scope=False, readings=False, paired=False, issuance=False):
+    selected = scenarios(scope,readings,paired,issuance)
+    readings = readings or paired or issuance
     code = sha256(seed.encode()).hexdigest()[:8].upper()
     parent = ROOT / "签名所引检测报告"
     parent.mkdir(parents=True, exist_ok=True)
@@ -47,7 +58,7 @@ def generate(seed, *, scope=False, readings=False, paired=False):
             path.write_bytes(signed_copy(quantity, "InspectionReview", reason=REQUIRED))
         shared.append(path)
     sets = {}
-    for mode in PAIRED_CASES if paired else READING_CASES if readings else SCOPE_CASES if scope else SCENARIOS:
+    for mode in selected:
         target = folder / mode
         target.mkdir()
         path = target / "随附资料.pdf"
@@ -59,8 +70,10 @@ def generate(seed, *, scope=False, readings=False, paired=False):
                           ("实际测温台数","1台" if mode=="one" else "4台"),
                           ("检测结论","送检样机柜温符合约定值" if mode=="one" else "所检设备柜温符合约定值")]
         if readings:
-            units = [("QC-01","2"),("QC-02","3"),("QC-03","4"),("QC-99" if mode=="foreign" else "QC-04","4" if mode=="equal" else "8")]
+            units = [("QC-01","2"),("QC-02","3"),("QC-03","4"),("QC-99" if mode=="foreign" else "QC-04","4" if mode=="equal" or issuance else "8")]
             fields.extend(("单机测温",f"{serial}，柜温{value}℃") for serial,value in units)
+        if issuance:
+            fields.extend([("检测日期","2026年9月19日"),("出具日期",f"2026年9月{ISSUE_DAYS[mode]}日")])
         pdf(path, "检测报告", fields, font=font)
         attachments = []
         if paired:
@@ -82,19 +95,20 @@ if __name__ == "__main__":
     group.add_argument("--scope", action="store_true", help="生成逐台测温合同与不同检测台数的报告")
     group.add_argument("--readings", action="store_true", help="对照所引报告的逐台读数、合同限值和验收设备编号")
     group.add_argument("--paired", action="store_true", help="提交同一合同下两份异号或同号的检测报告")
+    group.add_argument("--issuance", action="store_true", help="比较签名所引报告的出具日期与本期回单的付款日期")
     args = parser.parse_args()
     cases = []
-    scenarios = PAIRED_CASES if args.paired else READING_CASES if args.readings else SCOPE_CASES if args.scope else SCENARIOS
-    for mode, paths in generate(args.seed, scope=args.scope, readings=args.readings, paired=args.paired).items():
+    labels = scenarios(args.scope,args.readings,args.paired,args.issuance)
+    for mode, paths in generate(args.seed, scope=args.scope, readings=args.readings, paired=args.paired,issuance=args.issuance).items():
         print(mode, paths[-1], flush=True)
         if args.run:
             key = sha256(b"".join(sha256(p.read_bytes()).digest() for p in paths)).hexdigest()
-            cid = submit("合成演练 · "+scenarios[mode], paths, key, PROFILE)
+            cid = submit("合成演练 · "+labels[mode], paths, key, PROFILE)
             cases.append((cid, mode, paths))
             print(mode, cid, flush=True)
     for cid, mode, paths in cases:
         report = wait(cid)
-        if args.scope or args.readings or args.paired:
+        if args.scope or args.readings or args.paired or args.issuance:
             from printed_dates import read_back
             from reinspection_register import prepare
 
@@ -103,11 +117,11 @@ if __name__ == "__main__":
                 page, = prepare(path, 1, save_images=False)
                 assert page["text"].splitlines()[0] == WATERMARK
                 originals[path.name] = (sha256(path.read_bytes()).hexdigest(), page)
-            report = read_back(cid, "合成演练 · "+scenarios[mode], originals, report,
-                               only=set(originals)-{"随附资料.pdf","复测附件.pdf"}, extra_fields=REGISTER_FIELDS if args.readings or args.paired else None)
+            report = read_back(cid, "合成演练 · "+labels[mode], originals, report,
+                               only=set(originals)-{"随附资料.pdf","复测附件.pdf"}, extra_fields=REGISTER_FIELDS if args.readings or args.paired or args.issuance else None)
         rows = report["graph"]["signature_purposes"]["rows"]
         receipt, = [r["report_reference"] for r in rows if "report_reference" in r]
-        expected = {"numbered":"matched","same_number":"multiple"}[mode] if args.paired else "matched" if args.scope or args.readings else mode
+        expected = {"numbered":"matched","same_number":"multiple"}[mode] if args.paired else "matched" if args.scope or args.readings or args.issuance else mode
         assert receipt["state"]==expected and receipt["number"]==NUMBER
         if args.paired and mode=="numbered":
             assert receipt["coverage"]["readings"]["state"]=="outside"
@@ -115,4 +129,8 @@ if __name__ == "__main__":
             assert receipt["coverage"]["state"] == ("short" if mode=="one" else "count_only")
         if args.readings:
             assert receipt["coverage"]["readings"]["state"] == {"over":"outside","equal":"within","foreign":"identity"}[mode]
+        if args.issuance:
+            payment, = [f for f in report["findings"] if f["rule"]=="H05"]
+            check, = payment["inspection_report_dates"]
+            assert check["days"]==ISSUE_DAYS[mode]-21 and receipt["coverage"]["readings"]["state"]=="within"
         assert report["result"]["human_required"]

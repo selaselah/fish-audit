@@ -394,6 +394,8 @@ def audit_graph(graph, controls):
                 for r in p["rows"] if r["id"] in proof]
         if purposes := finding.get("signature_purposes"):
             procedure["signature_purposes"] = [r for r in graph["signature_purposes"]["rows"] if r["id"] in purposes]
+            if dates := finding.get("inspection_report_dates"):
+                procedure["inspection_report_dates"] = dates
         if bank_roles := finding.get("bank_party_readings"):
             procedure["bank_party_readings"] = [r for r in graph["bank_party_readings"]["rows"] if r["id"] in bank_roles]
         if cited_parties := finding.get("party_readings"):

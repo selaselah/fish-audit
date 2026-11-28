@@ -51,6 +51,13 @@ class InspectionReportTests(unittest.TestCase):
         cls.documents["partial"] = sheet("检测报告","报告编号：JC-***","合同编号：HT-100")
         cls.documents["replaces"] = sheet("检测报告","报告编号：JC-2026-021","合同编号：HT-100","说明：本报告替代原检测报告")
         cls.documents["renamed"] = sheet("随附清单","所引文件：检测报告","报告编号：JC-2026-018")
+        for name,dates in (("dated",["出具日期：2026年9月24日"]),("same_day",["报告日期：2026年9月21日"]),
+                           ("prior",["签发日期：2026-09-20"]),("twice",["报告日期：2026年9月20日","签发日期：2026年9月24日"]),
+                           ("reprint",["出具日期：2026年9月24日","说明：补发件"]),("test_only",[]),
+                           ("notation",["出具日期：2026/9月24日"]),("tentative",["出具日期：2026年9月24日","说明：该日期暂定"])):
+            cls.documents[name] = sheet("检测报告","报告编号：JC-2026-018","合同编号：HT-100","检测日期：2026年9月19日",*dates)
+        cls.documents["terms"] = sheet("采购合同","合同编号：HT-100","第二期：最终验收合格后支付60%")
+        cls.documents["payment"] = sheet("银行付款回单","合同编号：HT-100","款项用途：第二期","交易状态：交易成功","付款日期：2026年9月21日")
         cls.pages = {}
         import json
         with TemporaryDirectory() as folder:
@@ -60,10 +67,13 @@ class InspectionReportTests(unittest.TestCase):
                 render(path,Path(folder),1)
                 cls.pages[name], = json.loads((Path(folder)/"manifest.json").read_text())
 
-    def paper(self, attachments, *, value="HT-100", version=config.RULE_VERSION):
+    def paper(self, attachments, *, value="HT-100", version=config.RULE_VERSION, payment=False):
         graph = {"documents":[], "facts":[], "documents_by_kind":{"acceptance":["d01"]}, "nodes":[], "edges":[]}
         originals = {}
-        for i, name in enumerate(("receipt", *attachments),1):
+        names = ["receipt",*attachments]
+        if payment:
+            names.extend(["terms","payment"])
+        for i, name in enumerate(names,1):
             doc, page = f"d{i:02d}", self.pages[name]
             originals[doc] = raw = self.documents[name]
             digest = sha256(raw).hexdigest()
@@ -79,13 +89,28 @@ class InspectionReportTests(unittest.TestCase):
         graph["facts"] = [{"id":"d01/p1/f1","field":"contract_id","doc":"d01","page":1,"status":"anchored",
                            "source_sha256":origin["sha256"],"value":value,"quote":"合同编号：HT-100",
                            "source_line":{"number":3,"text":"合同编号：HT-100","rects":self.pages["receipt"]["layer"]["lines"]["3"]}}]
+        payment_evidence = []
+        if payment:
+            for name,kind,fields in (("terms","contract",("contract_id","payment_stage")),
+                                     ("payment","bank_receipt",("contract_id","payment_designation","transfer_status","paid_on"))):
+                doc=graph["documents"][names.index(name)]
+                page=self.pages[name]
+                graph["documents_by_kind"][kind]=[doc["id"]]
+                for n,field in enumerate(fields,3):
+                    quote=page["text"].splitlines()[n-1]
+                    pid=doc["id"]+"/p1"; fid=f"{pid}/f{n}"
+                    graph["facts"].append({"id":fid,"field":field,"doc":doc["id"],"page":1,"status":"anchored",
+                        "source_sha256":doc["sha256"],"page_sha256":page["sha256"],"value":quote.split("：",1)[1],"quote":quote,
+                        "source_line":{"number":n,"text":quote,"rects":page["layer"]["lines"][str(n)]}})
+                    graph["edges"].append({"from":pid,"to":fid,"type":"records","evidence":[fid]})
+                    payment_evidence.append(fid)
         read = lambda d: originals[d["id"]]
         rows = purposes.sources(graph,read)
         edition = tuple(map(int,version.split(".")))
         if edition >= purposes.REFERENCE_SINCE:
             inspection.attach(graph,rows,read,compare_scope=edition>=inspection_report_scope.SINCE,
                               compare_readings=edition>=inspection_report_readings.SINCE,
-                              distinguish=edition>=inspection.SELECTION_SINCE)
+                              distinguish=edition>=inspection.SELECTION_SINCE,compare_dates=edition>=inspection.ISSUANCE_SINCE)
         graph[purposes.KEY] = purposes.ledger(rows)
         policy = {"version":version, purposes.KEY:graph[purposes.KEY]["format"],
                   "code_sha256":{"signature_purposes.py":"a"*64,"inspection_reports.py":"b"*64,
@@ -99,13 +124,17 @@ class InspectionReportTests(unittest.TestCase):
                  "evidence":[parent] if depends else []}
             if rule in ("H04","H05"):
                 f["stage"]={"name":"第二期" if depends else "第一期"}
+            if payment and rule=="H05":
+                contract,bank=graph["documents_by_kind"]["contract"][0],graph["documents_by_kind"]["bank_receipt"][0]
+                f["scope"].extend([contract,bank]);f["evidence"].extend(payment_evidence)
+                f["stage"].update(clause="最终验收合格后支付60%",share="60",clause_ref=contract+"/p1/f4")
             findings.append(f)
         purposes.apply(graph,findings)
         procedures = []
         for f in findings:
             graph["edges"].extend({"type":"supports_result","from":r,"to":"finding/"+f["id"],"evidence":[r]} for r in f["evidence"])
             if purposes.KEY in f:
-                procedures.append({**{k:f[k] for k in ("rule","stage","status","evidence") if k in f},
+                procedures.append({**{k:deepcopy(f[k]) for k in ("rule","stage","status","evidence",inspection.DATES_KEY) if k in f},
                                    "observation":f["detail"],purposes.KEY:deepcopy(rows)})
         return {"policy":policy, "graph":graph, "findings":findings,
                 "calls":{"expert":{"response_id":"exercise","input":{"procedures":procedures}}}}, read
@@ -243,6 +272,41 @@ class InspectionReportTests(unittest.TestCase):
         old,read = self.paper(["readings"],version="2026.11.29.02")
         self.assertNotIn("readings",old["graph"][purposes.KEY]["rows"][0]["report_reference"]["coverage"])
         purposes.verify(old,read,signing=True)
+
+    def test_report_issuance_date_is_bound_to_one_acceptance_installment(self):
+        for label,days in (("dated",3),("same_day",0),("prior",-1)):
+            p,read=self.paper([label],payment=True)
+            purposes.verify(p,read,signing=True)
+            f=p["findings"][-1]; check,=f[inspection.DATES_KEY]
+            self.assertEqual((check["days"],f["status"]),(days,"risk" if days>0 else "missing"))
+            self.assertEqual((check["report_ref"],check["paid_ref"],check["clause_ref"]),("inspection-report-line/d02/p1/l6","d04/p1/f6","d03/p1/f4"))
+            self.assertEqual([s["rule"] for s in p["findings"] if check["report_ref"] in s["evidence"]],["H05"])
+            old,read=self.paper([label],version="2026.11.29.05",payment=True)
+            self.assertNotIn(inspection.DATES_KEY,old["findings"][-1])
+            purposes.verify(old,read)
+            if days>0:
+                with self.assertRaisesRegex(ValueError,"出具日期晚于"):
+                    purposes.verify(old,read,signing=True)
+            else:
+                purposes.verify(old,read,signing=True)
+        for label in ("test_only","notation","reprint","tentative","twice"):
+            p,read=self.paper([label],payment=True);purposes.verify(p,read,signing=True)
+            self.assertNotIn(inspection.DATES_KEY,p["findings"][-1],label)
+
+    def test_cited_dates_cannot_be_transferred_to_another_document_or_stage(self):
+        p,read=self.paper(["dated"],payment=True)
+        for edit in ("date","graph","expert","extra","status","clause","bank","proof"):
+            test=deepcopy(p); g=test["graph"];f=test["findings"][-1];ref=g[purposes.KEY]["rows"][0]["report_reference"]
+            if edit=="date": f[inspection.DATES_KEY][0]["report_on"]="2026-09-19"
+            if edit=="graph": g["edges"]=[e for e in g["edges"] if e["type"]!="inspection_date_basis"]
+            if edit=="expert": del test["calls"]["expert"]["input"]["procedures"][-1][inspection.DATES_KEY]
+            if edit=="extra": test["findings"][1]["evidence"].append(ref["issued_ref"])
+            if edit=="status": f["status"]="missing"
+            if edit=="clause": f["stage"]["clause"]="合同生效后支付60%"
+            if edit=="bank": next(q for q in g["facts"] if q["field"]=="transfer_status")["status"]="disputed"
+            if edit=="proof": g["payment_execution_sources"]={"units":[{"unit":"d04","state":"return_noted"}]}
+            with self.subTest(edit=edit),self.assertRaises(ValueError):
+                purposes.verify(test,read)
 
     def test_legacy_and_modified_evidence(self):
         prior,read = self.paper(["different"],version="2026.11.28.28")
