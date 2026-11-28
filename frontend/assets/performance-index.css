@@ -46,6 +46,17 @@
 .purpose-report-file + .purpose-report-file { border-top:1px solid var(--line); margin-top:8px; padding-top:8px; }
 .other-inspection-reports { border-top:1px solid var(--line); margin-top:8px; }
 .other-inspection-reports > summary { min-height:44px; align-content:center; font-weight:600; }
+.report-payment-chronology { margin:12px 0; padding:12px; border:1px solid var(--line); border-radius:8px; }
+.report-chronology-head { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 10px; }
+.report-chronology-head h4 { margin:0; font-size:.94rem; }
+.report-chronology-head strong { font-size:.83rem; color:var(--secondary); }
+.report-chronology-head .report-date-late { color:var(--attention); }
+.report-date-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:9px 0 0; }
+.report-date-pair button { min-width:0; padding:6px 9px; text-align:start; }
+.report-date-value { display:grid; gap:2px; font-variant-numeric:tabular-nums; }
+.report-date-value small { color:var(--secondary); }
+.report-date-value strong { font-size:.98rem; overflow-wrap:anywhere; }
+.report-payment-chronology .report-date-terms { min-height:44px; padding:4px 0; background:transparent; border:0; text-align:start; }
 .purpose-report-line { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:7px; min-height:44px; padding:5px 2px; text-align:start; color:var(--accent-hover); border:0; background:transparent; }
 .purpose-report-line span { overflow-wrap:anywhere; }
 .purpose-report-line .report-date-lag { display:block; color:var(--attention); font-weight:600; }

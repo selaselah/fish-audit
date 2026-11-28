@@ -48,7 +48,8 @@ const SignaturePurposes = (() => {
           e.from===ref && e.to===result && same(e.evidence,[ref])))) return null;
     const expert=report.calls?.expert, used=ledger.rows.filter(r=>finding.signature_purposes.includes(r.id));
     if (!expert?.response_id || !expert.input?.procedures?.some(p=>p.rule===finding.rule && p.status===finding.status &&
-        p.observation===finding.detail && same(p.evidence,finding.evidence) && same(p.stage,finding.stage) && same(p.signature_purposes,used))) return null;
+        p.observation===finding.detail && same(p.evidence,finding.evidence) && same(p.stage,finding.stage) && same(p.signature_purposes,used) &&
+        same(p.inspection_report_dates,finding.inspection_report_dates))) return null;
     if (row.report_reference && !validReference(report,finding,row,index)) return null;
     return {row,doc};
   }
@@ -75,6 +76,15 @@ const SignaturePurposes = (() => {
         others.some(c=>!c.number?.value || !c.contract?.value || c.number.value===ref.number && c.contract.value===contract.value))) return false;
     const reports=[...ref.candidates,...others];
     if (new Set(reports.map(c=>c.doc)).size!==reports.length || ref.coverage && !validScope(report,ref,index,cited,edge)) return false;
+    if (ref.issued_ref) {
+      const date=index.nodes.get(ref.issued_ref), page=chosen?.doc+'/p1';
+      if (ref.state!=='matched' || ref.candidates.length!==1 || chosen.number?.value!==ref.number ||
+          chosen.contract?.value!==contract?.value || !located(chosen.issued) || !WarrantyDates.printedDay(chosen.issued.value) ||
+          ref.issued_ref!=='inspection-report-line/'+page+'/l'+chosen.issued.line || date?.type!=='inspection_report_date' ||
+          date.label!==chosen.issued.quote || date.line!==chosen.issued.line || date.doc!==chosen.doc || date.page!==1 ||
+          !edge(page,date.id,'contains_inspection_date',[page]) || !edge(date.id,ref.id,'inspection_date_basis',[date.id])) return false;
+    }
+    if (finding.inspection_report_dates?.some(c=>c.reference===ref.id) && !dateComparison(report,finding,ref)) return false;
     return reports.every(c=>{
       const doc=index.documents.get(c.doc), pid=c.doc+'/p1', page=index.nodes.get(pid);
       const linked=others.includes(c)?edge(pid,ref.id,'distinguishes_inspection_report',[row.id,contract.fact,c.doc,pid]):
@@ -283,14 +293,55 @@ const SignaturePurposes = (() => {
     return block;
   }
   function paymentDate(report,finding,ref) {
-    if (!ref?.other_reports?.length || finding?.rule!=='H05' || !finding.stage) return null;
-    const w=finding.payment_window, index=graphIndex(report.graph), fact=index.facts.get(w?.paid_ref);
+    if (finding?.rule!=='H05' || !finding.stage || !ref) return null;
+    const check=finding.inspection_report_dates?.find(c=>c.reference===ref.id), w=finding.payment_window;
+    if (!ref.other_reports?.length && !check) return null;
+    if (check && w && (w.paid_ref!==check.paid_ref || w.paid_on!==check.paid_on)) return null;
+    const expected=check || w, index=graphIndex(report.graph), fact=index.facts.get(expected?.paid_ref);
     const banks=(report.graph.documents_by_kind.bank_receipt || []).filter(id=>finding.scope.includes(id));
-    if (!w?.paid_on || fact?.field!=='paid_on' || banks.length!==1 || fact.doc!==banks[0] ||
+    if (!expected?.paid_on || fact?.field!=='paid_on' || banks.length!==1 || fact.doc!==banks[0] ||
         report.graph.facts.filter(f=>f.doc===fact.doc && f.field==='paid_on').length!==1 || !finding.evidence.includes(fact.id) ||
-        !fact.source_line?.number || fact.source_line.text!==fact.quote || WarrantyDates.parse(fact)?.iso!==w.paid_on ||
+        !fact.source_line?.number || fact.source_line.text!==fact.quote || WarrantyDates.parse(fact)?.iso!==expected.paid_on ||
         !report.graph.edges.some(e=>e.type==='supports_result' && e.from===fact.id && e.to==='finding/'+finding.id && same(e.evidence,[fact.id]))) return null;
-    return {fact:fact.id,line:fact.source_line.number,quote:fact.quote,value:w.paid_on};
+    return {fact:fact.id,line:fact.source_line.number,quote:fact.quote,value:expected.paid_on};
+  }
+  function dateComparison(report,finding,ref) {
+    const checks=finding?.inspection_report_dates?.filter(c=>c.reference===ref?.id);
+    if (checks?.length!==1 || !ref.issued_ref) return null;
+    const [check]=checks, candidate=ref.candidates[0], index=graphIndex(report.graph);
+    const paid=paymentDate(report,finding,ref), clause=index.facts.get(check.clause_ref);
+    const cited=id=>finding.evidence.includes(id) && index.supports.get('finding/'+finding.id)?.has(id);
+    const original=f=>f && sum(f.source_sha256) && sum(f.page_sha256) && index.documents.get(f.doc)?.sha256===f.source_sha256 &&
+      index.nodes.get(f.doc+'/p'+f.page)?.sha256===f.page_sha256 &&
+      report.graph.edges.some(e=>e.from===f.doc+'/p'+f.page && e.to===f.id && e.type==='records' && same(e.evidence,[f.id]));
+    if (!paid || !candidate.issued || check.report_ref!==ref.issued_ref || WarrantyDates.printedDay(candidate.issued.value)!==check.report_on ||
+        !Number.isSafeInteger(check.days) || check.days!==(Date.parse(check.report_on)-Date.parse(paid.value))/86400000 ||
+        check.days>0 && !['issue','risk'].includes(finding.status) || !cited(check.report_ref) ||
+        !original(index.facts.get(paid.fact)) || !original(clause) || clause.field!=='payment_stage' || clause.id!==finding.stage.clause_ref || !cited(clause.id) ||
+        !finding.scope.includes(clause.doc) || !report.graph.documents_by_kind.contract?.includes(clause.doc) ||
+        !['anchored','confirmed'].includes(clause.status) || !clause.source_line?.rects?.length || clause.source_line.text!==clause.quote) return null;
+    return {check,candidate,paid,clause:{fact:clause.id,quote:clause.quote,line:clause.source_line.number}};
+  }
+  function chronologyPanel(report,finding,row,rev) {
+    const ref=row.report_reference, proof=ref && dateComparison(report,finding,ref);
+    if (!proof) return null;
+    const {check,candidate,paid,clause}=proof, index=graphIndex(report.graph), file=index.documents.get(candidate.doc);
+    const panel=el('section','','report-payment-chronology');
+    Object.assign(panel.dataset,{caseId:report.case_id,rev:String(rev),purposeAnchor:anchor(finding,row)});
+    const relation=check.days>0?'报告晚于付款 '+check.days+' 天':check.days<0?'报告早于付款 '+(-check.days)+' 天':'同日 · 先后待核';
+    panel.append(box('report-chronology-head',el('h4','验收款与报告日期'),el('strong',relation,check.days>0?'report-date-late':'')));
+    const caption=(label,date)=>box('report-date-value',el('small',label),el('strong',date));
+    const bank=basisButton(report,paid,caption('回单付款日',check.paid_on),'scope-open-original');
+    const issue=reportButton(report,file,printed(candidate,'issued'),caption('所引报告日',check.report_on),'scope-open-original');
+    const describe=(button,doc,page,line)=>button.setAttribute('aria-description','打开《'+doc.name+'》第 '+page+' 页第 '+line+' 行');
+    const bankFact=index.facts.get(paid.fact), termFact=index.facts.get(clause.fact);
+    describe(bank,index.documents.get(bankFact.doc),bankFact.page,paid.line);
+    describe(issue,file,candidate.page,candidate.issued.line);
+    panel.append(box('report-date-pair',bank,issue));
+    const terms=basisButton(report,clause,el('span',finding.stage.name+' · '+finding.stage.clause),'scope-open-original report-date-terms');
+    describe(terms,index.documents.get(termFact.doc),termFact.page,clause.line);
+    terms.append(glyph('arrows-angle-expand'));panel.append(terms);
+    return panel;
   }
   function paymentLag(candidate,ref,paid,finding) {
     if (!paid || candidate.contract?.value!==ref.signed_contract?.value) return '';
@@ -351,6 +402,8 @@ const SignaturePurposes = (() => {
       const proof=bind(report,finding,id);
       if (!proof) continue;
       const {row,doc}=proof, detail=el('details','','signature-purpose');
+      const chronology=chronologyPanel(report,finding,row,rev);
+      if (chronology) group.prepend(chronology);
       const summary=el('summary');
       summary.id=anchor(finding,row);
       Object.assign(summary.dataset,{signaturePurpose:id,findingKey:finding.id,caseId:report.case_id,rev:String(rev)});
@@ -418,5 +471,5 @@ const SignaturePurposes = (() => {
     const label=attachment ? proof.row.report_reference.kind+' · '+states[proof.row.report_reference.state] : proof.doc.name+' · '+where;
     return link(label,'/app?walkat='+mark+target,'button ref');
   }
-  return {panel,bind,locate,params,citation,reportLines,priorityComparison,priorityEvidence,paymentDate};
+  return {panel,bind,locate,params,citation,reportLines,priorityComparison,priorityEvidence,paymentDate,dateComparison};
 })();

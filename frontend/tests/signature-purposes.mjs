@@ -130,6 +130,32 @@ async function checkReportReference(ctx,report,path) {
     const selected=f.rule==='H02' || ['第二期','第三期'].includes(f.stage?.name);
     const display=await evaluate('[...document.querySelectorAll(".purpose-report-state")].map(s=>[s.parentElement.id,s.textContent])');
     assert.deepEqual(display,selected?[[summary.slice(1),label]]:[]);
+    const chronological=f.inspection_report_dates?.find(c=>c.reference===ref.id), card='.report-payment-chronology';
+    assert.equal(await evaluate('!!'+q(card)),Boolean(chronological));
+    if (chronological) {
+      const when=chronological, candidate=ref.candidates[0];
+      const paid=report.graph.facts.find(f=>f.id===when.paid_ref), terms=report.graph.facts.find(f=>f.id===when.clause_ref);
+      assert.deepEqual(await evaluate('[...'+q(card)+'.querySelectorAll(".report-date-value strong")].map(n=>n.textContent)'),[when.paid_on,when.report_on]);
+      const relation=when.days>0?'报告晚于付款 '+when.days+' 天':when.days<0?'报告早于付款 '+(-when.days)+' 天':'同日 · 先后待核';
+      assert.equal(await evaluate(q(card+' .report-chronology-head strong')+'.textContent'),relation);
+      for (const width of [1440,1024,768,390,320]) {
+        await size(ctx,width);
+        assert.ok(await evaluate(q(card)+'.scrollWidth<='+q(card)+'.clientWidth+1'));
+        await inspect(ctx,width,card,'report-payment-dates-'+when.days);
+      }
+      for (const [raw,id,quote] of [[true,when.report_ref,candidate.issued.quote],[false,paid.id,paid.quote],[false,terms.id,terms.quote]]) {
+        const source=q(card+' ['+(raw?'data-inspection-line':'data-inspection-basis')+'="'+id+'"]');
+        assert.match(await evaluate(source+'.getAttribute("aria-description")'),/第 1 页第 [0-9]+ 行/u);
+        await wait(q('#performance-index[open] #walk-launch')+'?.getBoundingClientRect().width>0','recorder returned to installment dates');
+        await click(q('#walk-launch'));await wait(q('#walk-dialog[open]')+' && !'+q('#walk-save')+'.disabled','recorder ready on installment dates');
+        await click(q('#walk-pick'));await click(source);
+        await wait(q('#walk-excerpt blockquote')+'?.textContent==='+JSON.stringify(quote),'selected actual source of date comparison');
+        await click(q('#walk-close'));await evaluate(source+'.focus()');await key('Enter');
+        const located='#page-dialog[open] .located['+(raw?'data-source-ref':'data-fact')+'="'+id+'"]';
+        await wait(q(located+' blockquote')+'?.textContent==='+JSON.stringify(quote),'original report date, bank date or contract');
+        await key('Escape');await wait('!'+q('#page-dialog')+'.open','return to installment date comparison');
+      }
+    }
     if (f.rule!=='H05') continue;
     const detail=q(summary)+'.parentElement';
     await evaluate(q(summary)+'.focus()'); await key('Enter'); await wait(detail+'.open','report disclosure');
@@ -220,6 +246,9 @@ async function checkReportReference(ctx,report,path) {
     const scopeEdits=scope?["delete r.policy.code_sha256['inspection_report_scope.py']",
       "r.graph.edges=r.graph.edges.filter(e=>e.type!=='inspection_scope_basis')"]:[];
     if (others.length) scopeEdits.push("r.graph.edges=r.graph.edges.filter(e=>e.type!=='distinguishes_inspection_report')");
+    if (chronological) scopeEdits.push("r.graph.edges=r.graph.edges.filter(e=>e.type!=='inspection_date_basis')",
+      "r.calls.expert.input.procedures.filter(p=>p.inspection_report_dates).forEach(p=>delete p.inspection_report_dates)",
+      "r.findings.filter(f=>f.inspection_report_dates).forEach(f=>f.inspection_report_dates[0].days+=1)");
     if (readings) scopeEdits.push("delete r.policy.code_sha256['inspection_report_readings.py']",
       "r.graph.nodes=r.graph.nodes.filter(n=>n.type!=='inspection_report_reading')",
       "r.graph.edges=r.graph.edges.filter(e=>e.type!=='inspection_reading_basis')");
