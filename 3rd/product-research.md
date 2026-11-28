@@ -1,5 +1,9 @@
 # 审计与会计软件的公开界面
 
+## 从发现定位原件
+
+DataSnipper 将指向支持材料的引用保存在工作簿里，复核人可以从引用重新打开原件。FloQast 将控制执行与证据采集放进相应的业务流程。Fish Audit 在底稿首页并列展示所选异常的两处原文，例如检测报告里的单机读数和合同里的限值。两处各有独立的位置链接，产品走查也能逐处留意见。[DataSnipper 引用原件的操作说明](https://knowledge.datasnipper.com/en/articles/666608-getting-started-with-snipping) · [FloQast 控制执行与证据采集](https://get.floqast.com/hubfs/Assets/FloQast_Data%20Sheet_Achieving%20Connected%20Compliance%20with%20FloQast_July%202024.pdf)
+
 ## 放行审批的原件对照
 
 Dext 允许经办人显示原始资料预览、切换横排或竖排并调整阅读密度。Ramp 的 Bill Pay 分别提供账单审批和支付视图。Fish Audit 在付款放行场景采用单项复核视图，按需打开原行，并让原件上所列签字日与已关联回单日期各自可点击。「间隔 1 天」来自一份有水印的采购底稿。[Dext 的原件预览](https://help.dext.com/en/articles/760441-how-to-customise-the-line-item-editor-in-dext) · [Ramp 的账单与支付视图](https://support.ramp.com/managing-bills-and-payments-on-bill-pay/) · [本项目手机实拍](../docs/interaction-design/release-dates-mobile.webp)

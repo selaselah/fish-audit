@@ -164,6 +164,54 @@ const SignaturePurposes = (() => {
     if (label) b.append(label);
     return b;
   }
+  function basisButton(report,line,label,cls) {
+    const fact=line && graphIndex(report.graph).facts.get(line.fact);
+    if (!fact) return null;
+    const button=action('',()=>{if (state.bundle?.report===report) openPage(fact.doc,fact.page,fact.id);},cls);
+    button.dataset.inspectionBasis=fact.id; button.title=line.quote;
+    button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-controls','page-dialog');
+    button.append(label);
+    return button;
+  }
+  function priorityComparison(report,finding) {
+    if (!finding?.signature_purposes?.length) return null;
+    const references=report.graph.signature_purposes?.rows?.filter(row=>row.report_reference && finding.signature_purposes.includes(row.id));
+    if (references?.length!==1) return null;
+    const id=references[0].id, ref=bind(report,finding,id)?.row.report_reference, c=ref?.coverage;
+    if (!c) return null;
+    const r=c.readings, candidate=ref.candidates[0];
+    if (r?.state==='outside' || r?.state==='identity') {
+      const outside=r.state==='outside', rows=r.rows.filter(item=>outside?item.within===false:item.on_receipt===false);
+      if (!rows[0]?.serial) return null;
+      const first=rows[0], heading=outside?(r.limit.operator==='≤'?'实测温度高于合同上限':'实测温度低于合同下限'):'检测设备编号未见于验收清单';
+      return {id,heading,count:rows.length,source:printed(candidate,'reading',first),observed:first.serial+' · '+first.value+' ℃',
+        basis:outside?c.basis.contract_limit:c.basis.received_serials,
+        expected:outside?'合同 '+r.limit.operator+' '+r.limit.value+' ℃':'验收设备清单'};
+    }
+    if (c.state==='short') return {id,heading:'检测台数低于合同要求',count:1,
+      source:printed(candidate,'count',c.report_rows.count),observed:'报告检测 '+c.reported+' 台',
+      basis:c.basis.clause,expected:'合同应检至少 '+c.required+' 台'};
+    return null;
+  }
+  function priorityEvidence(report,finding,rev) {
+    const proof=priorityComparison(report,finding);
+    if (!proof) return null;
+    const index=graphIndex(report.graph), file=index.documents.get(proof.source.doc);
+    const fact=index.facts.get(proof.basis.fact), basisFile=fact && index.documents.get(fact.doc);
+    if (!file || !basisFile) return null;
+    const caption=(label,doc,page,line)=>box('queue-source-caption',el('strong',label),
+      box('queue-source-location',el('small',doc.name),el('small','第 '+page+' 页 · 第 '+line+' 行')));
+    const original=reportButton(report,file,proof.source,caption(proof.observed,file,1,proof.source.rawLine),'queue-source');
+    const basis=basisButton(report,proof.basis,caption(proof.expected,basisFile,fact.page,proof.basis.line),'queue-source');
+    for (const button of [original,basis]) button.append(glyph('arrows-angle-expand'));
+    const sources=el('section','','queue-sources');
+    Object.assign(sources.dataset,{caseId:report.case_id,rev:String(rev),priorityFinding:finding.id,purpose:proof.id});
+    sources.setAttribute('aria-label','当前事项的两处原文');
+    const title=el('h3',proof.heading);
+    if (proof.count>1) title.append(el('small','共 '+proof.count+' 条，显示首条'));
+    sources.append(title,box('queue-source-pair',original,basis));
+    return sources;
+  }
   function readingsPanel(report,file,candidate,r,limitButton) {
     const section=el('section','','report-readings');section.setAttribute('aria-label','报告逐台测温');
     const heading=box('report-readings-head',el('h6',readingStates[r.state]));
@@ -187,18 +235,11 @@ const SignaturePurposes = (() => {
     return section;
   }
   function scopePanel(report,ref,file) {
-    const c=ref.coverage, candidate=ref.candidates[0], facts=graphIndex(report.graph).facts;
+    const c=ref.coverage, candidate=ref.candidates[0];
     const block=el('section','','report-scope'); block.setAttribute('aria-label','检测范围对照');
     const heading=el('h6',c.required==null?'验收与检测范围':'合同应检下限 '+c.required+' 台');
     if (c.state==='short') heading.textContent='报告台数比合同下限少 '+c.difference+' 台';
-    function basisControl(key,label,cls) {
-      const line=c.basis[key], fact=line && facts.get(line.fact);
-      if (!fact) return null;
-      const b=action('',()=>{if (state.bundle?.report===report) openPage(fact.doc,1,fact.id);},cls);
-      b.dataset.inspectionBasis=fact.id; b.title=line.quote;
-      b.setAttribute('aria-haspopup','dialog');b.setAttribute('aria-controls','page-dialog');b.append(label);
-      return b;
-    }
+    const basisControl=(key,label,cls)=>basisButton(report,c.basis[key],label,cls);
     const tile=(label,value)=>box('report-scope-value',el('small',label),el('strong',value));
     const count=n=>n==null?'待核':n+' 台';
     const received=tile('验收单实收',count(c.received)), tested=tile('报告检测',count(c.reported));
@@ -336,5 +377,5 @@ const SignaturePurposes = (() => {
     const label=attachment ? proof.row.report_reference.kind+' · '+states[proof.row.report_reference.state] : proof.doc.name+' · '+where;
     return link(label,'/app?walkat='+mark+target,'button ref');
   }
-  return {panel,bind,locate,params,citation,reportLines};
+  return {panel,bind,locate,params,citation,reportLines,priorityComparison,priorityEvidence};
 })();

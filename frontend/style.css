@@ -574,7 +574,6 @@ input,select,textarea { border-color:var(--field-line); }
 .priority-findings .performance-jump { min-width:0; max-width:100%; min-height:36px; padding:4px 8px; font-size:.84rem; }
 .priority-findings .performance-jump > span:first-child { overflow-wrap:anywhere; }
 .priority-findings .tag { font-size:.75rem; }
-.paper-side { min-width:0; }
 #upload-dialog { width:min(620px,94vw); }
 .intake-fields { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:14px; }
 .intake-fields input,.intake-fields select { width:100%; min-height:44px; }
@@ -750,12 +749,10 @@ button.icon-button:hover,button.icon-button:focus-visible { color:var(--accent);
 .verdict-symbol { width:48px; height:48px; border-radius:10px; font-size:1.55rem; color:var(--confirmed); background:var(--confirmed-soft); }
 [data-verdict=reject] .verdict-symbol { color:var(--issue); background:var(--issue-soft); }
 [data-verdict=review] .verdict-symbol { color:var(--attention); background:var(--attention-soft); }
-.verdict-name h2 { font-size:1.07rem; font-weight:600; color:var(--secondary); }
-.verdict-name strong { display:block; color:var(--ink); font-size:1.45rem; line-height:1.45; letter-spacing:-.035em; }
+.verdict-label { color:var(--secondary); font-size:.84rem; font-weight:550; }
+.verdict-name h2 { color:var(--ink); font-size:1.2rem; font-weight:680; line-height:1.4; letter-spacing:-.025em; }
 .human-required { margin-left:auto; font-size:.85rem; color:var(--secondary); }
 .priority-findings { margin-top:12px; padding-top:6px; }
-.paper-side .primary { margin-top:9px; }
-.paper-side h3 { font-size:.95rem; }
 .performance-overview { margin:10px 0 0; }
 .performance-statuses { display:flex; gap:6px; flex-wrap:wrap; }
 .performance-statuses .performance-jump { min-height:44px; padding:3px 8px; border:1px solid var(--line); border-radius:5px; }

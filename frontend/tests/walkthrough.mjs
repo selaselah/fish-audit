@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {mkdtemp,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {browserInput,inspect,size} from './review-screen.mjs';
 
@@ -106,6 +106,37 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     await open();await type('付款回单的上传入口');await save();
     await navigate('/app#desk');await open();await history(3);
     assert.equal(new URL(await evaluate(q(historyLink)+'.href')).searchParams.get('new'),'payment');
+    const entries=await evaluate('[...document.querySelectorAll("#walk-history li")].map(li=>({text:li.querySelector("p").textContent,link:li.querySelector("a").href}))');
+    await mouse('#walk-select');
+    assert.ok(await evaluate(q('#walk-copy')+'.disabled && '+q('#walk-download')+'.disabled'),'empty selection cannot be exported');
+    await evaluate(q('#walk-history li input')+'.focus()');await browserInput(ctx).key('Space');
+    await mouse('#walk-history li:nth-child(3) .walk-select-note');
+    assert.equal(await evaluate(q('#walk-selected-count')+'.textContent'),'已选 2 / 3');
+    await evaluate('Object.defineProperty(navigator.clipboard,"writeText",{configurable:true,value:async text=>{window.walkTestCopy=text}});true');
+    await mouse('#walk-copy');await wait('window.walkTestCopy?.includes('+JSON.stringify(entries[2].text)+')','copy selected feedback');
+    const selection=await evaluate('window.walkTestCopy');
+    for (const [index,entry] of entries.entries()) {
+      assert.equal(selection.includes(entry.text),index!==1);assert.equal(selection.includes(entry.link),index!==1);
+    }
+    assert.ok(selection.indexOf(entries[0].text)<selection.indexOf(entries[2].text));
+    const selectedDir=await mkdtemp(join(scratch,'selection-'));
+    await call('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:selectedDir});
+    await mouse('#walk-download');
+    let selectedFile;
+    for (let i=0;i<60 && !selectedFile;i++) {
+      try {selectedFile=await readFile(join(selectedDir,'Fish-Audit-走查意见.md'),'utf8');} catch {await new Promise(r=>setTimeout(r,60));}
+    }
+    assert.equal(selectedFile,selection,'selected download and clipboard contain the same notes');
+    await inspect(ctx,width,'#walk-dialog','walkthrough-selection');
+    await evaluate('Object.defineProperty(navigator.clipboard,"writeText",{configurable:true,value:()=>new Promise((_,reject)=>{window.rejectCopy=reject})});true');
+    await mouse('#walk-copy');await wait('typeof window.rejectCopy==="function"','pending clipboard permission');
+    await mouse('#walk-history li:nth-child(3) .walk-select-note');
+    await evaluate('window.rejectCopy(Error("clipboard unavailable"));true');
+    assert.equal(await evaluate(q('#walk-copy-text')),null);
+    assert.equal(await evaluate(q('#walk-status')+'.textContent'),'','old selection is not offered after clipboard failure');
+    await evaluate('Object.defineProperty(navigator.clipboard,"writeText",{configurable:true,value:async text=>{window.walkTestCopy=text}});true');
+    await mouse('#walk-select');await mouse('#walk-copy');
+    assert.ok((await evaluate('window.walkTestCopy')).includes(entries[1].text),'leave selection to export the complete list');
     await press(historyLink);await wait(q('#upload-dialog')+'?.open && '+q('#upload-profile')+'.value==="cn-bank-contract-payment/v1"','return to the chosen intake');
     await mouse('#upload-dialog [data-close]');await wait('!'+q('#upload-dialog')+'.open && '+q('body > #walk-launch'),'back at the workbench');
     await size(ctx,1440);await open();await dock();

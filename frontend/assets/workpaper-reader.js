@@ -43,11 +43,12 @@ function workpaperEvidence(sections, graph) {
   return reader;
 }
 
-function priorityQueue(items) {
+function priorityQueue(items,report,rev) {
   const queue=box('priority-findings findings-queue');
+  queue.setAttribute('role','region'); queue.setAttribute('aria-label','优先核对');
   const label=el('strong','优先核对');
   const destination=box('queue-destination'), position=el('output','','queue-position');
-  let selected=0;
+  let selected=0, sources;
   const previous=action('‹',()=>show(selected-1),'queue-step'), next=action('›',()=>show(selected+1),'queue-step');
   previous.setAttribute('aria-label','上一条待核事项'); next.setAttribute('aria-label','下一条待核事项');
   function show(i) {
@@ -61,6 +62,9 @@ function priorityQueue(items) {
     if (jump) {
       jump.classList.add('performance-jump');jump.append(tag(finding.status));destination.replaceChildren(jump);
     } else destination.replaceChildren(performanceJump(finding,title));
+    sources?.remove();
+    sources=SignaturePurposes.priorityEvidence(report,finding,rev);
+    if (sources) queue.append(sources);
     position.value=(i+1)+' / '+items.length;
     position.setAttribute('aria-label','第 '+(i+1)+' 项，共 '+items.length+' 项');
     const focused=document.activeElement;

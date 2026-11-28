@@ -19,7 +19,7 @@ let watchedProof,watchedTiming,timingAction;
 openTiming.addEventListener('click',()=>timingAction?.click());
 const panelVisibility = new IntersectionObserver(placeLauncher);
 function visiblePanel(panel) {
-  if (!panel || panel.dataset.outOfStage==='true') return false;
+  if (!panel || panel.dataset.outOfStage==='true' || panel.closest('.paper-procedure-details:not([open])')) return false;
   const r=panel.getBoundingClientRect();
   return r.height>0 && r.bottom>0 && r.top<innerHeight;
 }
@@ -61,6 +61,7 @@ function placeLauncher() {
 }
 document.addEventListener('toggle', event => {
   const panel = event.target;
+  if (panel.matches?.('.paper-procedure-details')) {placeLauncher();return;}
   if (!(panel instanceof HTMLDialogElement) || panel.id === 'walk-dialog') return;
   const i = openModals.indexOf(panel);
   if (i >= 0) openModals.splice(i, 1);
@@ -186,6 +187,13 @@ function returnToControl() {
     if (el?.closest('#revision-comparison:not([hidden]),#board-decision,[data-limit-finding],[data-quality-finding],[data-retest-finding],[data-use-finding],[data-count-finding],[data-form-finding],[data-number-finding],[data-serial-finding]')) {
       for (let parent=el.parentElement;parent && parent.id!=='revision-comparison';parent=parent.parentElement)
         if (parent.tagName==='DETAILS' && !parent.open) parent.open=true;
+    }
+    const procedures=el?.closest('.paper-procedure-details');
+    if (procedures && url.hash===location.hash && path.split('/').at(-1)===state.detail?.id && params.get('rev')===String(state.bundle?.rev)) {
+      if (!procedures.open) procedures.open=true;
+      const phase=el.closest('[data-phase-finding][hidden]');
+      if (phase) document.getElementById(phase.getAttribute('aria-labelledby'))?.click();
+      if (el.closest('.paper-reader-pane[hidden]')) el.dispatchEvent(new Event('reveal-evidence',{bubbles:true}));
     }
     if (!el?.getClientRects().length) return false;
     if (marked===el) return true;

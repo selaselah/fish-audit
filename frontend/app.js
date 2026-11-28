@@ -1192,26 +1192,27 @@ function reportPanel() {
   const performance = report.findings.filter(PerformanceIndex.includes);
   const verdict = report.result.verdict;
   const mark = box('verdict-symbol',glyph(({pass:'shield-check',reject:'exclamation-diamond',review:'clipboard-check'})[verdict] || 'question-circle'));
-  const verdictLine=box('verdict-line',mark,box('verdict-name',el('h2','审计建议'),el('strong',statusName(verdict))));
+  const verdictLine=box('verdict-line',mark,box('verdict-name',el('span','审计建议','verdict-label'),el('h2',statusName(verdict))));
   appendHumanReview(verdictLine,report.result,'human-required');
-  const conclusion = box('panel conclusion-panel',verdictLine);
+  const header=box('paper-outcome-head',verdictLine);
+  const conclusion = box('panel conclusion-panel',header);
   conclusion.dataset.verdict = report.result.verdict;
-  const priorities = priorityFindings(report.findings);
-  if (priorities.length) conclusion.append(priorityQueue(priorities));
-  const human = box('panel', el('h2', report.peer_review ? '复核签收决定' : '审计人员验收'));
   const decision = state.detail.decisions.find(item => item.rev === state.bundle.rev);
   if (decision) {
-    human.append(el('h3', statusName(decision.decision)), el('p', decision.note),
+    const human=fold((report.peer_review?'复核签收':'人工验收')+' · '+statusName(decision.decision),el('p', decision.note),
       el('small', decision.reviewer + ' · ' + time(decision.time), 'small'));
+    human.className='paper-decision'; human.open=true;
     if (state.bundle.invoice_approval && decision.invoice_check_hash)
       human.append(invoiceApproval(state.bundle.invoice_approval,decision.invoice_check_hash));
+    conclusion.append(human);
   } else if (state.detail.status === 'ready' && state.detail.rev === state.bundle.rev) {
-    human.append(action('填写验收意见', () => openReview(null), 'primary'));
-  } else human.append(el('p', '此为历史底稿，保留当时的审计建议。', 'muted'));
-  const working = box('panel', el('h3', '底稿留存'), el('p', 'R' + state.bundle.rev + ' · ' + time(state.bundle.created), 'muted'),
-    link('下载底稿及证据包', base() + '/reports/' + state.bundle.rev + '/bundle', 'button'),
-    fold('底稿 SHA-256', el('code', state.bundle.sha256)));
-  const review = box('', conclusion);
+    header.append(action('填写验收意见', () => openReview(null), 'primary'));
+  } else header.append(el('span',state.detail.rev===state.bundle.rev?'当前状态暂不能验收':'历史底稿','paper-readonly'));
+  const priorities = priorityFindings(report.findings);
+  if (priorities.length) conclusion.append(priorityQueue(priorities,report,state.bundle.rev));
+  const review = box('workpaper-grid',conclusion);
+  const peer = PeerReview.panel(state.detail,state.bundle);
+  if (peer) review.append(peer);
   if (report.supplement) review.append(returnComparison(report,state.bundle.rev));
   if (performance.length) {
     const heading=box('performance-heading',el('h2','合同履约审查'));
@@ -1223,15 +1224,16 @@ function reportPanel() {
       compare.prepend(glyph('layout-sidebar-inset-reverse')); heading.append(compare);
     }
     const conditions = box('panel performance-panel',heading);
-    conditions.append(performanceOverview(performance,report.graph));
+    conditions.append(performanceOverview(performance,report.graph,Boolean(conclusion.querySelector('.queue-sources'))));
     review.append(conditions);
   }
   review.append(findingsLedger(report));
-  const side = box('paper-side', human);
-  const peer = PeerReview.panel(state.detail,state.bundle);
-  if (peer) side.append(peer);
-  side.append(working);
-  return box('grid workpaper-grid', review, side);
+  const archive=fold('底稿文件 · R'+state.bundle.rev,
+    link('下载底稿及证据包', base() + '/reports/' + state.bundle.rev + '/bundle', 'button'),
+    el('p','出具时间 '+time(state.bundle.created),'small'),fold('底稿 SHA-256',el('code',state.bundle.sha256)));
+  archive.className='panel paper-archive';
+  review.append(archive);
+  return review;
 }
 function graphPanel() {
   return EntityBrowser.views(state.bundle.report, graphRelations);

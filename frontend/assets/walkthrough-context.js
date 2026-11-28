@@ -186,23 +186,33 @@ export function captureContext(owner, element, pagePoint) {
     }
   }
   const bankSource=element?.closest('[data-bank-role-source]');
-  const basis=element?.closest('#performance-index[open] [data-inspection-basis]');
-  if (basis && context.case_id===state.bundle?.report.case_id && context.rev===state.bundle.rev) {
-    const report=state.bundle.report, panel=basis.closest('.purpose-report'), mark=basis.closest('.signature-purpose')?.querySelector('summary');
-    const proof=panel?.dataset.caseId===report.case_id && panel.dataset.rev===String(context.rev) && SignaturePurposes.locate(report,mark?.id);
-    const id=basis.dataset.inspectionBasis, fact=graphIndex(report.graph).facts.get(id);
-    if (fact && Object.values(proof?.row?.report_reference?.coverage?.basis || {}).some(line=>line.fact===id))
-      return {screen:'case',case_id:report.case_id,rev:context.rev,tab:'report',dialog:'page-dialog',doc:fact.doc,page:fact.page,
-        line:fact.source_line.number,params:{fact:id},target:fileLabel(fact.name)};
-  }
-  const reportLine=element?.closest('#performance-index[open] [data-inspection-line]');
-  const panel=reportLine?.closest('.purpose-report');
-  if (panel && panel.dataset.rev===String(context.rev) && panel.dataset.caseId===context.case_id &&
+  const control=element?.closest('[data-inspection-basis],[data-inspection-line]');
+  const panel=control?.closest('#performance-index[open] .purpose-report,.findings-queue .queue-sources');
+  if (panel?.isConnected && context.tab==='report' && panel.dataset.rev===String(context.rev) && panel.dataset.caseId===context.case_id &&
       state.bundle?.rev===context.rev && state.bundle.report.case_id===context.case_id) {
-    const report=state.bundle.report, doc=reportLine.dataset.doc;
-    const source=SignaturePurposes.reportLines(report,doc,1).find(s=>s.ref===reportLine.dataset.inspectionLine);
-    if (source) return {screen:'case',case_id:context.case_id,rev:context.rev,tab:'report',dialog:'page-dialog',
-      doc,page:1,line:source.rawLine,raw_ref:source.ref,target:fileLabel(graphIndex(report.graph).documents.get(doc).name)};
+    const report=state.bundle.report, index=graphIndex(report.graph), id=control.dataset.inspectionBasis, raw=control.dataset.inspectionLine;
+    let source, basis;
+    if (panel.classList.contains('queue-sources')) {
+      const finding=report.findings.find(f=>f.id===panel.dataset.priorityFinding);
+      const proof=SignaturePurposes.priorityComparison(report,finding);
+      if (proof && proof.id===panel.dataset.purpose) {
+        if (proof.basis.fact===id) basis=proof.basis;
+        if (proof.source.ref===raw && proof.source.doc===control.dataset.doc) source=proof.source;
+      }
+    } else {
+      const mark=panel.closest('.signature-purpose')?.querySelector('summary');
+      const ref=SignaturePurposes.locate(report,mark?.id)?.row.report_reference;
+      if (id) basis=Object.values(ref?.coverage?.basis || {}).find(line=>line.fact===id);
+      if (raw && ref?.candidates.some(c=>c.doc===control.dataset.doc))
+        source=SignaturePurposes.reportLines(report,control.dataset.doc,1).find(s=>s.ref===raw);
+    }
+    const fact=basis && index.facts.get(basis.fact), file=fact && index.documents.get(fact.doc);
+    if (file) {
+      return {screen:'case',case_id:report.case_id,rev:context.rev,tab:'report',dialog:'page-dialog',doc:fact.doc,page:fact.page,
+        line:basis.line,params:{fact:fact.id},target:fileLabel(file.name)};
+    }
+    if (source) return {screen:'case',case_id:report.case_id,rev:context.rev,tab:'report',dialog:'page-dialog',
+      doc:source.doc,page:source.page,line:source.rawLine,raw_ref:source.ref,target:fileLabel(index.documents.get(source.doc).name)};
   }
   const purpose=element?.closest('#performance-index[open] [data-signature-purpose]');
   if (purpose && purpose.dataset.caseId===context.case_id && purpose.dataset.rev===String(context.rev) && state.bundle?.rev===context.rev) {

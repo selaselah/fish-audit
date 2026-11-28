@@ -1,6 +1,58 @@
 import assert from 'node:assert/strict';
 import {browserInput,inspect,size} from './review-screen.mjs';
 
+async function checkPriorityReview(ctx,task,report,path,rev) {
+  const {call,evaluate,wait}=ctx,{click,key}=browserInput(ctx),q=s=>'document.querySelector('+JSON.stringify(s)+')';
+  await call('Page.navigate',{url:path});
+  await wait(q('.conclusion-panel')+' && state.bundle?.rev==='+rev,'issued workpaper overview');
+  const signoff=q('.paper-outcome-head .primary'), source='.queue-sources', next=q('.queue-step:last-child');
+  const editable=task.status==='ready' && task.rev===rev && !task.decisions.some(d=>d.rev===rev);
+  assert.equal(await evaluate('!!'+signoff),editable);
+  for (const width of [1440,390,320]) {
+    await size(ctx,width);await evaluate('window.scrollTo(0,0)');
+    if (editable) assert.ok(await evaluate(signoff+'.getBoundingClientRect().bottom<=innerHeight'),'signoff in the first screen at '+width);
+  }
+  const queue=['issue','risk','missing'].flatMap(status=>report.findings.filter(f=>f.status===status));
+  for (const [i,finding] of queue.entries()) {
+    const row=report.graph.signature_purposes?.rows.find(s=>finding.signature_purposes?.includes(s.id) && s.report_reference?.coverage);
+    const ref=row?.report_reference,c=ref?.coverage,r=c?.readings, outside=r?.state==='outside', identity=r?.state==='identity';
+    const item=outside?r.rows.find(n=>n.within===false):identity?r.rows.find(n=>n.on_receipt===false):c?.state==='short'?c.report_rows.count:null;
+    if (!item) assert.equal(await evaluate(q(source)),null,'no uncited exception for '+finding.id);
+    else {
+      const raw='inspection-report-line/'+ref.candidates[0].doc+'/p1/l'+item.line;
+      const basis=outside?c.basis.contract_limit:identity?c.basis.received_serials:c.basis.clause;
+      const buttons=[['[data-inspection-line]','data-source-ref',raw,item.quote],['[data-inspection-basis]','data-fact',basis.fact,basis.quote]];
+      assert.equal(await evaluate(q(source)+'.dataset.priorityFinding'),finding.id);
+      assert.match(await evaluate(q(source+' h3')+'.textContent'),outside?(r.limit.operator==='≤'?/高于合同上限/u:/低于合同下限/u):identity?/编号/u:/台数/u);
+      if (identity) assert.doesNotMatch(await evaluate(q(source)+'.textContent'),/高于|低于|超限|合同 [≤≥]/u);
+      if (!i) {
+        const detail=q('.paper-procedure-details'), summary=q('.paper-procedure-details > summary');
+        assert.equal(await evaluate(detail+'.open'),false);
+        await click(summary);await wait(detail+'.open && '+q('.phase-choices')+'?.getBoundingClientRect().height>0','installment register expands');
+        await click(summary);await wait('!'+detail+'.open','return to priority review');
+        assert.equal(await evaluate('(()=>{const r=structuredClone(state.bundle.report);r.calls.expert.input.procedures=[];return Boolean(SignaturePurposes.priorityComparison(r,r.findings.find(f=>f.id==='+JSON.stringify(finding.id)+')))})()'),false);
+      }
+      for (const [selector,attribute,refId,quote] of buttons) {
+        const control=q(source+' '+selector);
+        assert.equal(await evaluate(control+'.title'),quote);
+        if (i) continue;
+        await evaluate(control+'.focus()');await key('Enter');
+        await wait(q('#page-dialog[open] .located['+attribute+'="'+refId+'"] blockquote')+'?.textContent==='+JSON.stringify(quote),'overview opens cited original');
+        await key('Escape');await wait('!'+q('#page-dialog')+'.open','return to overview');
+      }
+    }
+    if (i+1<queue.length) await click(next);
+  }
+  if (await evaluate('!!'+q('.paper-procedure-details #reader-view-contract-dates #contract-calendar'))) {
+    await call('Page.navigate',{url:path+'&view=calendar'});
+    const pane='.paper-procedure-details[open] #reader-view-contract-dates:not([hidden]) #contract-calendar';
+    await wait(q(pane)+'?.getBoundingClientRect().height>0','direct link opens the archived contract dates');
+    await call('Page.navigate',{url:ctx.root+'/app?walkat=contract-calendar#case/'+report.case_id+'?rev='+rev+'&walktab=report'});
+    await wait(q(pane+'.walk-mark')+'?.getBoundingClientRect().height>0','saved control opens its original workpaper section and reader tab');
+  }
+  await size(ctx,1440);
+}
+
 async function checkRevisionPair(ctx,report,path,rev,title) {
   const {call,evaluate,wait}=ctx, {click,key}=browserInput(ctx);
   const q=s=>'document.querySelector('+JSON.stringify(s)+')';
@@ -105,7 +157,7 @@ async function checkReportReference(ctx,report,path) {
       };
       for (const item of [candidate.number,scope?.report_rows.count,last].filter(Boolean)) {
         const source='inspection-report-line/'+candidate.doc+'/p1/l'+item.line;
-        const control=q('[data-inspection-line="'+source+'"]');
+        const control=q('#performance-index[open] [data-inspection-line="'+source+'"]');
         await disclose(control);await evaluate(control+'.focus()');await key('Enter');
         await wait(q('#page-dialog[open] .located[data-source-ref="'+source+'"] blockquote')+
           '?.textContent==='+JSON.stringify(item.quote),'keyboard opens the printed report row');
@@ -113,7 +165,7 @@ async function checkReportReference(ctx,report,path) {
       }
       for (const item of [candidate.number,candidate.conclusion,scope?.report_rows.count,last].filter(Boolean)) {
         await size(ctx,390);
-        const source='inspection-report-line/'+candidate.doc+'/p1/l'+item.line, control=q('[data-inspection-line="'+source+'"]');
+        const source='inspection-report-line/'+candidate.doc+'/p1/l'+item.line, control=q('#performance-index[open] [data-inspection-line="'+source+'"]');
         await disclose(control);
         assert.equal(await evaluate(control+'.title'),item.quote);
         await wait(q('#performance-index[open] #walk-launch')+'?.getClientRects().length','recorder returned to payment check');
@@ -133,7 +185,7 @@ async function checkReportReference(ctx,report,path) {
     for (const field of ['clause','ordered','accepted','acceptance_scope','contract_limit','receipt_limit','received_serials','ordered_serials']) {
       const basis=scope?.basis[field];
       if (!basis) continue;
-      const control=q('[data-inspection-basis="'+basis.fact+'"]');
+      const control=q('#performance-index[open] [data-inspection-basis="'+basis.fact+'"]');
       if (await evaluate(control+'.closest(".report-scope-sources")?.open===false')) await click(q('.report-scope-sources > summary'));
       await wait(q('#performance-index[open] #walk-launch')+'?.getClientRects().length','back at installment');
       await click(q('#walk-launch'));await wait(q('#walk-dialog[open]')+' && !'+q('#walk-save')+'.disabled','recorder ready');
@@ -180,6 +232,7 @@ export async function checkSignaturePurposes(ctx,cid,requested) {
   const row=report.graph.signature_purposes?.rows[0];
   const q=s=>'document.querySelector('+JSON.stringify(s)+')';
   const path=root+'/workpaper/'+cid+'?rev='+rev;
+  await checkPriorityReview(ctx,task,report,path,rev);
   if (report.graph.signature_purposes?.rows.some(r=>r.report_reference)) return checkReportReference(ctx,report,path);
   if (task.title.includes('两次签名') && row) return checkRevisionPair(ctx,report,path,rev,task.title);
   const stage=f=>f.rule==='H01'?'contract-checks':f.rule==='H02'?'acceptance-checks':'payment-checks&stage='+f.id;

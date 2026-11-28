@@ -15,7 +15,9 @@ content.innerHTML = `<header class="walk-head"><h2 id="walk-title">产品走查<
   <form id="walk-form"><div class="walk-location"><div><small id="walk-origin">记录位置</small><p id="walk-location"></p><div id="walk-excerpt" hidden></div></div><div class="walk-pick-actions"><button type="button" id="walk-pick">点选控件</button><button type="button" id="walk-point" hidden>标记原图</button></div></div>
     <label for="walk-text">修改意见</label><textarea id="walk-text" required maxlength="2000" rows="4" placeholder="你希望这里怎么改？"></textarea>
     <div class="walk-actions"><small class="walk-scope"></small><button type="submit" id="walk-save">保存意见</button></div></form>
-  <section id="walk-history" aria-label="已记录的意见" hidden><ol></ol><div class="walk-export" hidden><button type="button" id="walk-copy">复制给 Codex</button><button type="button" id="walk-download">下载 Markdown</button></div></section>
+  <section id="walk-history" aria-label="已记录的意见" hidden>
+    <div class="walk-select-tools" hidden><button type="button" id="walk-select" aria-pressed="false">选择意见</button><span role="status" id="walk-selected-count"></span></div>
+    <ol></ol><div class="walk-export" hidden><button type="button" id="walk-copy">复制给 Codex</button><button type="button" id="walk-download">下载 Markdown</button></div></section>
   <p id="walk-status" role="status"></p><button type="button" id="walk-retry" hidden>重试连接</button>`;
 dialog.append(content); document.body.append(dialog);
 const q = sel => content.querySelector(sel);
@@ -29,6 +31,7 @@ saveButton.title=mac?'保存意见（⌘ + Enter）':'保存意见（Ctrl + Ente
 saveButton.setAttribute('aria-keyshortcuts','Control+Enter Meta+Enter');
 const uuid = () => crypto.randomUUID().replaceAll('-','');
 let owner, book, context, baseline, draftKey, ident, attempted, records, pick, busy=false, docked=false, generation=0, successTimer;
+let selectedNotes=null;
 const drafts = new Map();
 let selectedElement;
 function markSelection(element) {
@@ -197,14 +200,18 @@ async function readHistory() {
   renderHistory();
 }
 function renderHistory() {
-  q('#walk-copy-text')?.remove();
   const list=q('#walk-history ol');
   list.replaceChildren();
   for (const item of records) {
     const li=document.createElement('li'), meta=document.createElement('div'), place=document.createElement('a');
     const time=document.createElement('time'), note=document.createElement('p');
-    place.href=linkTo(item); place.textContent=describeContext(item.context);
-    place.title='回到记录时的页面'; time.dateTime=item.created; time.textContent=dateLabel(item.created);
+    const c=item.context, full=describeContext(c);
+    const original=c.screen==='case' && c.dialog==='page-dialog' && c.target && c.line && c.rev && !c.anchor && !c.page_point && !c.params?.view &&
+      (c.params?.fact || c.raw_ref?.startsWith('inspection-report-line/'));
+    place.href=linkTo(item);
+    place.textContent=original?c.case_id.slice(0,8)+' · R'+c.rev+' · '+c.target+' · 第 '+c.page+' 页 · 第 '+c.line+' 行':full;
+    place.title=full;place.setAttribute('aria-label','回到记录位置 · '+full);
+    time.dateTime=item.created; time.textContent=dateLabel(item.created);
     place.addEventListener('click',event=>{
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const url=linkTo(item);
@@ -215,17 +222,42 @@ function renderHistory() {
         dispatchEvent(new Event('walkthrough-return'));
       }
     });
-    meta.append(place,time); note.textContent=item.text; li.append(meta,note); list.append(li);
+    meta.append(place,time); note.textContent=item.text; li.append(note,meta);
+    if (selectedNotes) {
+      const label=document.createElement('label'), checkbox=document.createElement('input');
+      checkbox.type='checkbox'; checkbox.checked=selectedNotes.has(item.id);
+      checkbox.setAttribute('aria-label','选择意见 · '+item.text.slice(0,96));
+      checkbox.addEventListener('change',()=>{
+        if (checkbox.checked) selectedNotes.add(item.id); else selectedNotes.delete(item.id);
+        status(''); updateExport();
+      });
+      label.className='walk-select-note';label.append(checkbox);li.prepend(label);
+    }
+    list.append(li);
   }
   if (!records.length) {
     const empty=document.createElement('li'); empty.className='walk-empty'; empty.textContent='还没有保存的意见。'; list.append(empty);
   }
   q('#walk-saved span').textContent=String(records.length);
   q('.walk-export').hidden=!records.length;
+  updateExport();
 }
+function updateExport() {
+  q('#walk-copy-text')?.remove();
+  q('.walk-select-tools').hidden=records.length<2;
+  q('#walk-select').textContent=selectedNotes?'退出选择':'选择意见';
+  q('#walk-select').setAttribute('aria-pressed',String(Boolean(selectedNotes)));
+  q('#walk-selected-count').textContent=selectedNotes?'已选 '+selectedNotes.size+' / '+records.length:'';
+  q('#walk-copy').disabled=q('#walk-download').disabled=selectedNotes?.size===0;
+}
+q('#walk-select').onclick=()=>{
+  selectedNotes=selectedNotes?null:new Set();
+  status(''); renderHistory();
+};
 function markdown() {
   const quote = s => s.split(/\r?\n/).map(l=>'> '+l).join('\n');
-  return '# Fish Audit 产品走查\n\n'+records.map((n,i)=>
+  const exportNotes=selectedNotes?records.filter(n=>selectedNotes.has(n.id)):records;
+  return '# Fish Audit 产品走查\n\n'+exportNotes.map((n,i)=>
     '## '+(i+1)+' · '+dateLabel(n.created)+'（北京时间）\n\n'+quote(describeContext(n.context))+
     '\n\n[回到页面]('+new URL(linkTo(n),location.origin).href+')\n\n'+quote(n.text)
   ).join('\n\n')+'\n';
@@ -367,9 +399,10 @@ q('#walk-form').addEventListener('submit',async event=>{
 });
 q('#walk-copy').onclick=async()=>{
   const token=generation,content=markdown();
-  try {await navigator.clipboard.writeText(content);status('已复制，可以粘贴到 Codex。');}
+  const current=()=>token===generation && (docked || dialog.open) && !q('#walk-history').hidden && content===markdown();
+  try {await navigator.clipboard.writeText(content);if (current()) status('已复制，可以粘贴到 Codex。');}
   catch {
-    if (token!==generation || !(docked || dialog.open)) return;
+    if (!current()) return;
     const area=q('#walk-copy-text') || document.createElement('textarea');
     area.id='walk-copy-text'; area.readOnly=true; area.setAttribute('aria-label','可复制的 Markdown 清单');
     q('#walk-history').append(area); area.value=content; area.focus(); area.select();
@@ -387,7 +420,7 @@ q('#walk-download').onclick=()=>{
 };
 function clearRecorder() {
   if (pick) endPick(null,false);
-  closeRecorder(); draft(); draftKey=null; book=null; generation++; records=[]; text.value='';
+  closeRecorder(); draft(); draftKey=null; book=null; generation++; records=[]; selectedNotes=null; text.value='';
   baseline=null; context=null; markSelection(null); q('#walk-location').textContent=''; q('#walk-location').title='';
   q('#walk-excerpt').replaceChildren(); q('#walk-excerpt').hidden=true;
   q('#walk-origin').textContent='记录位置'; q('.walk-scope').textContent=''; status(''); renderHistory();
@@ -408,7 +441,7 @@ export async function openRecorder(sourceDialog) {
   if (dialog.open) return;
   resetButton();
   generation++;
-  owner=sourceDialog; book=null; busy=false; draftKey=null; records=[];
+  owner=sourceDialog; book=null; busy=false; draftKey=null; records=[]; selectedNotes=null;
   baseline=captureContext(owner); context=baseline; ident=uuid(); attempted='';
   text.value=''; text.readOnly=false; showLocation(); renderHistory(); switchView(false);
   q('#walk-dock').disabled=true; saveButton.disabled=true; q('#walk-pick').disabled=true; q('#walk-saved').disabled=true;

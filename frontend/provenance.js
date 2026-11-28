@@ -72,7 +72,7 @@ function performanceJump(item,label) {
   return button;
 }
 
-function performanceOverview(findings, graph) {
+function performanceOverview(findings, graph, pairedOriginals=false) {
   const overview = el('section','','performance-overview');
   const phases = findings.filter(f=>f.rule==='H04' && f.stage);
   const plan = findings.find(f=>f.rule==='H03');
@@ -297,6 +297,15 @@ function performanceOverview(findings, graph) {
   for (const item of payments.filter(f=>!f.stage)) overview.append(performanceJump(item,'回单期次待核 · '+paymentLabel(item)));
   for (const item of findings.filter(f=>f.stage_payments && !f.stage)) overview.append(performanceJump(item,'分笔款项归属待核'));
   if (payments.length>1 && !graph.stage_payment_sources) overview.append(el('p','此版记录了每张回单的实付时点，尚无本期累计金额的核查结果。','small'));
+  if (pairedOriginals && overview.childElementCount>1) {
+    const detailRows=Array.from(overview.children).slice(1);
+    const details=fold(phases.length?'原件与逐期付款明细':'更多原件核对',...detailRows);
+    details.className='paper-procedure-details';
+    const view=Team.route().params.get('view');
+    details.open=index.proceduresOpen===true || Boolean(view && !['contract-checks','acceptance-checks','payment-checks'].includes(view));
+    details.addEventListener('toggle',()=>{index.proceduresOpen=details.open;});
+    overview.append(details);
+  }
   return overview;
 }
 
