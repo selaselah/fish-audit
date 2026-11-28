@@ -46,7 +46,7 @@ def requirement(row):
     return None
 
 
-def native_page(raw, node=None, *, report=False, basis=False):
+def native_page(raw, node=None, *, report=False, basis=False, receipt_titles=()):
     import pypdfium2 as pdfium
     from documents import MAX_EDGE, clause_text_only, layer_type, text_geometry
     from inspection_report_scope import plain_signed_body
@@ -67,7 +67,7 @@ def native_page(raw, node=None, *, report=False, basis=False):
                     text = text_page.get_text_bounded()
                     lines = text.splitlines()
                     locations = {}
-                    if (basis and layer=="text") or (report and typeset and any(line.strip() in TITLES for line in lines[:4])):
+                    if (basis and layer=="text") or (report and typeset and any(line.strip() in TITLES or line.strip() in receipt_titles for line in lines[:4])):
                         picture = page.render(scale=min(2.6, MAX_EDGE / max(page.get_size())))
                         try:
                             locations = text_geometry(text_page, text, picture, page)
@@ -188,7 +188,8 @@ def calendar_day(value):
     return day(literal.replace(" ","")) if RECEIPT.fullmatch(literal) else None
 
 
-def attach(graph, rows, read_original, *, compare_scope=True, compare_readings=True, distinguish=True, compare_dates=True):
+def attach(graph, rows, read_original, *, compare_scope=True, compare_readings=True, distinguish=True, compare_dates=True, compare_receipts=True):
+    import inspection_report_receipts as delivery
     from inspection_report_scope import comparison
     from inspection_report_readings import assess
 
@@ -200,6 +201,7 @@ def attach(graph, rows, read_original, *, compare_scope=True, compare_readings=T
     contract_ids = graph["documents_by_kind"].get("contract",[])
     contract_id = contract_ids[0] if compare_scope and len(contract_ids)==1 else None
     receipts, candidates, pages = {}, [], {}
+    acknowledgements = {}
     classified = {doc for ids in graph["documents_by_kind"].values() for doc in ids}
     unreadable_attachment = False
     unlocated_kinds = set()
@@ -213,7 +215,11 @@ def attach(graph, rows, read_original, *, compare_scope=True, compare_readings=T
         raw = read_original(doc)
         if sha256(raw).hexdigest() != doc["sha256"]:
             raise ValueError("检测报告核对所据的提交件摘要不符")
-        page = native_page(raw, node, report=doc["id"] not in owners, basis=compare_scope and (doc["id"] in owners or doc["id"]==contract_id))
+        page = native_page(raw, node, report=doc["id"] not in owners, basis=compare_scope and (doc["id"] in owners or doc["id"]==contract_id),
+                           receipt_titles=delivery.TITLES if compare_receipts else ())
+        if compare_receipts and page and doc["id"] not in owners and doc["id"]!=contract_id:
+            for kind in {delivery.TITLES[s.strip()] for s in page[0] if s.strip() in delivery.TITLES}:
+                acknowledgements.setdefault(kind,[]).append(delivery.original(doc,node,page,kind))
         if doc["id"] == contract_id:
             contract_source = doc,page
         if doc["id"] in owners:
@@ -263,6 +269,10 @@ def attach(graph, rows, read_original, *, compare_scope=True, compare_readings=T
             if date and calendar_day(date["value"]) and not disputed and not any(REVISION_NOTICE.search(s) or REISSUE.search(s) for s in page[0]):
                 ref["candidates"] = [{**target,"issued":date}]
                 ref["issued_ref"] = f"inspection-report-line/{target['doc']}/p1/l{date['line']}"
+                if row["role"]=="acceptance" and acknowledgements.get(kind):
+                    record = delivery.identify(graph,ref,acknowledgements[kind],(doc,signed_page),contract_source)
+                    if record:
+                        ref["receipt_record"] = record
         if compare_scope and ref["state"]=="matched":
             report_page = pages[ref["candidates"][0]["doc"]]
             coverage = comparison(graph,row,ref,(doc,signed_page),contract_source,report_page)
@@ -389,13 +399,21 @@ def payment_chronology(graph, finding, ref):
             return None
     candidate, = ref["candidates"]
     issued = calendar_day(candidate["issued"]["value"])
-    return {"reference":ref["id"],"report_ref":ref["issued_ref"],"report_on":issued.isoformat(),
-            "paid_ref":paid["ref"],"paid_on":paid["iso"],"clause_ref":clause[0],"days":(issued-day(paid["iso"])).days}
+    paid_on = day(paid["iso"])
+    check = {"reference":ref["id"],"report_ref":ref["issued_ref"],"report_on":issued.isoformat(),
+             "paid_ref":paid["ref"],"paid_on":paid["iso"],"clause_ref":clause[0],"days":(issued-paid_on).days}
+    if record := ref.get("receipt_record"):
+        from inspection_report_receipts import compare
+        check["receipt"] = compare(record,paid_on)
+    return check
 
 
 def chronology_detail(check):
     days = check["days"]
     report, payment = check["report_on"],check["paid_on"]
+    if receipt := check.get("receipt"):
+        from inspection_report_receipts import detail
+        return f" 所引报告出具日为 {report}，本期回单付款日为 {payment}。" + detail(receipt)
     if days>0:
         return f" 所引报告日期 {report} 比本期回单付款日 {payment} 晚 {days} 天，请核实付款当时采用的终验依据。"
     if days<0:

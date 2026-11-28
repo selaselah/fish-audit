@@ -13,6 +13,7 @@ import config
 from documents import render
 import inspection_report_scope
 import inspection_report_readings
+import inspection_report_receipts as delivery
 import inspection_reports as inspection
 from pdf_execution import inspect_original
 import signature_purposes as purposes
@@ -28,6 +29,7 @@ def sheet(title, *lines, graphic=False):
     pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
     c.setFont("STSong-Light",16)
     for i, line in enumerate(("虚构演练", title, *lines)):
+        c.setFont("STSong-Light", 9 if "SHA-256" in line else 16)
         c.drawString(45, 795-i*40, line)
     if graphic:
         c.circle(260,480,13)
@@ -38,7 +40,7 @@ def sheet(title, *lines, graphic=False):
 class InspectionReportTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.signed = signed_copy(sheet("验收报告","合同编号：HT-100"),"QualityReview",reason=REASON)
+        cls.signed = signed_copy(sheet("验收报告","合同编号：HT-100","采购方：青禾演练中心"),"QualityReview",reason=REASON)
         cls.documents = {"receipt": cls.signed}
         for name, number, contract in (("matched","JC-2026-018","HT-100"), ("different","JC-2026-081","HT-100"),
                                        ("other_contract","JC-2026-018","HT-101")):
@@ -56,8 +58,23 @@ class InspectionReportTests(unittest.TestCase):
                            ("reprint",["出具日期：2026年9月24日","说明：补发件"]),("test_only",[]),
                            ("notation",["出具日期：2026/9月24日"]),("tentative",["出具日期：2026年9月24日","说明：该日期暂定"])):
             cls.documents[name] = sheet("检测报告","报告编号：JC-2026-018","合同编号：HT-100","检测日期：2026年9月19日",*dates)
-        cls.documents["terms"] = sheet("采购合同","合同编号：HT-100","第二期：最终验收合格后支付60%")
+        cls.documents["terms"] = sheet("采购合同","合同编号：HT-100","第二期：最终验收合格后支付60%","采购方：青禾演练中心")
         cls.documents["payment"] = sheet("银行付款回单","合同编号：HT-100","款项用途：第二期","交易状态：交易成功","付款日期：2026年9月21日")
+        arrival = ["报告编号：JC-2026-018","合同编号：HT-100","收件单位：青禾演练中心","收件人：演练李宁","签收状态：已签收",
+                   "寄出日期：2026年9月18日","签收日期：2026年9月24日","报告SHA-256："+sha256(cls.documents["prior"]).hexdigest()]
+        variations = {"ack_late":arrival,"ack_before":[*arrival[:6],"收件日期：2026年9月20日",arrival[-1]],
+                      "ack_same":[*arrival[:6],"签收日期：2026年9月21日",arrival[-1]],
+                      "pre_issue":[*arrival[:6],"收件日期：2026年9月19日",arrival[-1]],
+                      "wrong_file":[*arrival[:-1],"报告SHA-256："+("f"*64)],"by_number":arrival[:-1],
+                      "supplier":[*arrival[:2],"收件单位：水印供方",*arrival[3:]],
+                      "other_id":["报告编号：JC-2026-019",*arrival[1:]],"other_ht":[arrival[0],"合同编号：HT-200",*arrival[2:]],
+                      "refused":[*arrival[:4],"签收状态：拒收",*arrival[5:]], "sent_only":[*arrival[:6],arrival[-1]],
+                      "two_dates":[*arrival,"收件日期：2026年9月20日"],"revoked":[*arrival,"备注：该记录已撤回"],
+                      "partial_hash":[*arrival[:-1],"报告SHA-256：a1b2"],"amount_only":["款项用途：第二期"]}
+        for name,lines in variations.items():
+            cls.documents[name]=sheet("检测报告签收单",*lines)
+        cls.documents["dispatch"]=sheet("检测报告寄送清单",*arrival)
+        cls.documents["image_ack"]=sheet("检测报告签收单",*arrival,graphic=True)
         cls.pages = {}
         import json
         with TemporaryDirectory() as folder:
@@ -91,7 +108,12 @@ class InspectionReportTests(unittest.TestCase):
                            "source_line":{"number":3,"text":"合同编号：HT-100","rects":self.pages["receipt"]["layer"]["lines"]["3"]}}]
         payment_evidence = []
         if payment:
-            for name,kind,fields in (("terms","contract",("contract_id","payment_stage")),
+            page = self.pages["receipt"]
+            graph["facts"].append({"id":"d01/p1/f2","field":"buyer","doc":"d01","page":1,"status":"anchored",
+                                   "source_sha256":origin["sha256"],"page_sha256":page["sha256"],"value":"青禾演练中心",
+                                   "quote":"采购方：青禾演练中心","source_line":{"number":4,"text":"采购方：青禾演练中心","rects":page["layer"]["lines"]["4"]}})
+            graph["edges"].append({"from":"d01/p1","to":"d01/p1/f2","type":"records","evidence":["d01/p1/f2"]})
+            for name,kind,fields in (("terms","contract",("contract_id","payment_stage","buyer")),
                                      ("payment","bank_receipt",("contract_id","payment_designation","transfer_status","paid_on"))):
                 doc=graph["documents"][names.index(name)]
                 page=self.pages[name]
@@ -110,11 +132,12 @@ class InspectionReportTests(unittest.TestCase):
         if edition >= purposes.REFERENCE_SINCE:
             inspection.attach(graph,rows,read,compare_scope=edition>=inspection_report_scope.SINCE,
                               compare_readings=edition>=inspection_report_readings.SINCE,
-                              distinguish=edition>=inspection.SELECTION_SINCE,compare_dates=edition>=inspection.ISSUANCE_SINCE)
+                              distinguish=edition>=inspection.SELECTION_SINCE,compare_dates=edition>=inspection.ISSUANCE_SINCE,
+                              compare_receipts=edition>=delivery.SINCE)
         graph[purposes.KEY] = purposes.ledger(rows)
         policy = {"version":version, purposes.KEY:graph[purposes.KEY]["format"],
                   "code_sha256":{"signature_purposes.py":"a"*64,"inspection_reports.py":"b"*64,
-                                 "inspection_report_scope.py":"c"*64,"inspection_report_readings.py":"d"*64}}
+                                 "inspection_report_scope.py":"c"*64,"inspection_report_readings.py":"d"*64,"inspection_report_receipts.py":"e"*64}}
         nodes, edges = purposes.source_graph(rows)
         graph["nodes"].extend(nodes)
         graph["edges"].extend(edges)
@@ -307,6 +330,73 @@ class InspectionReportTests(unittest.TestCase):
             if edit=="proof": g["payment_execution_sources"]={"units":[{"unit":"d04","state":"return_noted"}]}
             with self.subTest(edit=edit),self.assertRaises(ValueError):
                 purposes.verify(test,read)
+
+    def test_buyer_receipt_belongs_to_the_cited_report_and_one_actual_payment(self):
+        for label,state,days in (("ack_late","same_file",3),("ack_same","same_file",0),("ack_before","same_file",-1),
+                                 ("by_number","by_number",3),("wrong_file","different_file",None),("pre_issue","before_issue",None)):
+            with self.subTest(label=label):
+                paper,read = self.paper(["prior",label],payment=True)
+                purposes.verify(paper,read,signing=True)
+                finding = paper["findings"][-1]
+                check, = finding[inspection.DATES_KEY]
+                receipt = check["receipt"]
+                self.assertEqual((check["days"],receipt["state"],receipt.get("days")),(-1,state,days))
+                self.assertEqual("received_on" in receipt,days is not None)
+                self.assertEqual(finding["status"],"missing" if days in (-1,0) else "risk")
+                ref = paper["graph"][purposes.KEY]["rows"][0]["report_reference"]
+                self.assertEqual(receipt["source_ref"],delivery.line_id(ref["receipt_record"],"digest" if state=="different_file" else "received"))
+                for node in delivery.nodes(ref):
+                    self.assertEqual(node["label"],self.pages[label]["text"].splitlines()[node["line"]-1])
+                    self.assertEqual([f["rule"] for f in paper["findings"] if node["id"] in f["evidence"]],["H05"])
+                legacy,read = self.paper(["prior",label],version="2026.11.29.06",payment=True)
+                self.assertNotIn("receipt",legacy["findings"][-1][inspection.DATES_KEY][0])
+                purposes.verify(legacy,read)
+                if days in (0,-1):
+                    purposes.verify(legacy,read,signing=True)
+                else:
+                    with self.assertRaisesRegex(ValueError,"签收单"):
+                        purposes.verify(legacy,read,signing=True)
+
+    def test_receipt_date_is_never_substituted_from_other_people_files_or_timestamps(self):
+        for extra in (["supplier"],["other_id"],["other_ht"],["refused"],["sent_only"],["two_dates"],["dispatch"],["revoked"],
+                      ["partial_hash"],["amount_only"],["ack_late","ack_before"],["ack_late","two_dates"],["image_ack"]):
+            with self.subTest(extra=extra):
+                p,read = self.paper(["prior",*extra],payment=True)
+                purposes.verify(p,read)
+                ref = p["graph"][purposes.KEY]["rows"][0]["report_reference"]
+                self.assertNotIn("receipt_record",ref)
+                self.assertFalse(any("receipt" in c for c in p["findings"][-1].get(inspection.DATES_KEY,[])))
+
+    def test_receipt_claim_and_walkthrough_source_must_reproduce_from_the_same_bytes(self):
+        import json
+        from walkthrough import cited_inspection_line
+
+        p,read = self.paper(["prior","ack_late"],payment=True)
+        graph = p["graph"]
+        ref = graph[purposes.KEY]["rows"][0]["report_reference"]
+        receipt = ref["receipt_record"]
+        f = p["findings"][-1]
+        evidence = f[inspection.DATES_KEY][0]["receipt"]["source_ref"]
+        source = {"content":json.dumps(p),"text":self.pages["ack_late"]["text"],"original_hash":receipt["original_sha256"],"page_hash":receipt["page_sha256"]}
+        context = {"doc":"d03","page":1,"line":receipt["fields"]["received"]["line"]}
+        self.assertTrue(cited_inspection_line(source,context))
+        self.assertFalse(cited_inspection_line(source,{**context,"line":context["line"]-1}))
+        self.assertFalse(cited_inspection_line({**source,"original_hash":ref["candidates"][0]["original_sha256"]},context))
+        for change in ("payment","digest","exception","basis","source","method","expert","other_finding"):
+            paper = deepcopy(p)
+            g = paper["graph"]
+            claimant = paper["findings"][-1]
+            record = g[purposes.KEY]["rows"][0]["report_reference"]["receipt_record"]
+            if change=="payment": claimant[inspection.DATES_KEY][0]["receipt"]["days"]=-1
+            if change=="digest": record["fields"]["digest"]["value"]="f"*64
+            if change=="exception": claimant["status"]="missing"
+            if change=="basis": g["edges"]=[e for e in g["edges"] if e["type"]!="inspection_receipt_party"]
+            if change=="source": g["edges"]=[e for e in g["edges"] if e["from"]!=evidence or e["type"]!="supports_result"]
+            if change=="method": del paper["policy"]["code_sha256"]["inspection_report_receipts.py"]
+            if change=="expert": del paper["calls"]["expert"]["input"]["procedures"][-1][inspection.DATES_KEY][0]["receipt"]
+            if change=="other_finding": paper["findings"][1]["evidence"].append(evidence)
+            with self.subTest(change=change),self.assertRaises(ValueError):
+                purposes.verify(paper,read)
 
     def test_legacy_and_modified_evidence(self):
         prior,read = self.paper(["different"],version="2026.11.28.28")

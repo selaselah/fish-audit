@@ -324,6 +324,19 @@ def cited_inspection_line(source, context):
         if not ref or not any(row["id"] in f.get(signature_purposes.KEY,[]) and signature_purposes.cited(f,[row]) and
                               ref["id"] in f["evidence"] for f in paper["findings"]):
             continue
+        receipt = ref.get("receipt_record")
+        if receipt and (receipt["doc"],receipt["page"],receipt["original_sha256"],receipt["page_sha256"])==(
+                context["doc"],context["page"],source["original_hash"],source["page_hash"]):
+            raw = f"inspection-report-line/{receipt['doc']}/p1/l{line}"
+            pid = receipt["doc"]+"/p1"
+            if (any(r["line"]==line and r["quote"]==text[line-1] and r["rects"] for r in receipt["fields"].values()) and
+                    {"from":pid,"to":raw,"type":"contains_inspection_receipt_line","evidence":[pid]} in graph["edges"] and
+                    {"from":raw,"to":ref["id"],"type":"inspection_receipt_basis","evidence":[raw]} in graph["edges"] and
+                    any(f["rule"]=="H05" and signature_purposes.cited(f,[row]) and raw in f["evidence"] and
+                        {"from":raw,"to":"finding/"+f["id"],"type":"supports_result","evidence":[raw]} in graph["edges"] and
+                        any(c["reference"]==ref["id"] and c.get("receipt",{}).get("doc")==receipt["doc"]
+                            for c in f.get("inspection_report_dates",())) for f in paper["findings"])):
+                return True
         for doc in (*ref["candidates"], *ref.get("other_reports",())):
             if (doc["doc"],doc["page"],doc["original_sha256"],doc["page_sha256"]) != (
                     context["doc"],context["page"],source["original_hash"],source["page_hash"]):
@@ -448,7 +461,7 @@ def save_note(store, workspace, author, role, data):
                 WHERE r.case_id=? AND r.rev=? AND d.id=? AND p.number=?""",
                 (context["case_id"],context["rev"],context["doc"],context["page"])).fetchone()
             if not source or not cited_inspection_line(source,context):
-                raise CaseError("这版验收签名未引用检测报告上的这条原文。",404)
+                raise CaseError("该版底稿未引用所选检测报告或签收单上的这条原文。",404)
         elif context["screen"]=="case" and (count_pin or count_raw):
             finding=count_pin[1] if count_pin else None
             raw=context.get("raw_ref")

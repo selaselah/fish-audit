@@ -7,6 +7,7 @@ from unicodedata import normalize
 import inspection_reports
 import inspection_report_scope
 import inspection_report_readings
+import inspection_report_receipts as delivery
 
 
 KEY = "signature_purposes"
@@ -137,7 +138,14 @@ def source_graph(rows):
                 nodes.append(date)
                 page = date["doc"]+"/p1"
                 edges.append({"from":page,"to":date["id"],"type":"contains_inspection_date","evidence":[page]})
+            for n in delivery.nodes(ref):
+                if n["id"] not in seen_lines:
+                    seen_lines.add(n["id"])
+                    nodes.append(n)
+                    page = n["doc"]+"/p1"
+                    edges.append({"from":page,"to":n["id"],"type":"contains_inspection_receipt_line","evidence":[page]})
             edges.extend(inspection_reports.relations(row, ref))
+            edges.extend(delivery.relations(ref))
     return nodes,edges
 
 
@@ -167,8 +175,10 @@ def apply(graph, findings):
                     f.setdefault(inspection_reports.DATES_KEY,[]).append(check)
                     if check["report_ref"] not in f["evidence"]:
                         f["evidence"].append(check["report_ref"])
+                    if "receipt" in check:
+                        f["evidence"] = list(dict.fromkeys([*f["evidence"],*delivery.evidence(ref)]))
                     f["detail"] += inspection_reports.chronology_detail(check)
-                    if check["days"]>0 and f["status"] in ("ok","missing"):
+                    if delivery.adverse(check) and f["status"] in ("ok","missing"):
                         f["status"] = "risk"
                 if coverage := ref.get("coverage"):
                     f["detail"] += " " + inspection_report_scope.detail(coverage)
@@ -193,8 +203,8 @@ def apply(graph, findings):
 
 def verify(report, read_original, *, signing=False):
     graph, policy = report["graph"],report["policy"]
-    nodes = [n for n in graph["nodes"] if n["type"] in ("pdf_signature_purpose","signed_inspection_reference","inspection_report_reading","inspection_report_date")]
-    edges = [e for e in graph["edges"] if e["type"]=="declares_signature_purpose" or e["type"] in inspection_reports.EDGE_TYPES]
+    nodes = [n for n in graph["nodes"] if n["type"] in ("pdf_signature_purpose","signed_inspection_reference","inspection_report_reading","inspection_report_date","inspection_receipt_line")]
+    edges = [e for e in graph["edges"] if e["type"]=="declares_signature_purpose" or e["type"] in inspection_reports.EDGE_TYPES or e["type"] in delivery.EDGE_TYPES]
     used_here = any(KEY in f or inspection_reports.DATES_KEY in f for f in report["findings"])
     version = tuple(map(int,policy.get("version","0").split(".")))
     if signing and version < REFERENCE_SINCE:
@@ -216,7 +226,8 @@ def verify(report, read_original, *, signing=False):
     if version >= REFERENCE_SINCE:
         inspection_reports.attach(graph, rows, read_original, compare_scope=version>=inspection_report_scope.SINCE,
                                   compare_readings=version>=inspection_report_readings.SINCE,
-                                  distinguish=version>=inspection_reports.SELECTION_SINCE,compare_dates=version>=inspection_reports.ISSUANCE_SINCE)
+                                  distinguish=version>=inspection_reports.SELECTION_SINCE,compare_dates=version>=inspection_reports.ISSUANCE_SINCE,
+                                  compare_receipts=version>=delivery.SINCE)
     expected = ledger(rows) if rows else None
     if (graph.get(KEY)!=expected or policy.get(KEY)!=(expected["format"] if expected else None)
             or (nodes,edges)!=source_graph(rows)):
@@ -238,6 +249,9 @@ def verify(report, read_original, *, signing=False):
     references = {r["report_reference"]["id"] for r in rows if "report_reference" in r}
     reading_ids = {n["id"] for n in nodes if n["type"]=="inspection_report_reading"}
     date_ids = {n["id"] for n in nodes if n["type"]=="inspection_report_date"}
+    receipt_ids = {n["id"] for n in nodes if n["type"]=="inspection_receipt_line"}
+    if receipt_ids and "inspection_report_receipts.py" not in policy.get("code_sha256",{}):
+        raise ValueError("报告签收核对缺少出具时的规则源码")
     for f in report["findings"]:
         used = cited(f,rows)
         checks = [c for r in used if (ref:=r.get("report_reference")) and (c:=inspection_reports.payment_chronology(graph,f,ref))]
@@ -245,8 +259,14 @@ def verify(report, read_original, *, signing=False):
         if (f.get(inspection_reports.DATES_KEY)!=(checks or None) or date_ids.intersection(f["evidence"])!=dated or
                 {d for d in date_ids if (d,"finding/"+f["id"]) in links}!=dated or
                 any(inspection_reports.chronology_detail(c) not in f["detail"] or
-                    c["days"]>0 and f["status"] not in ("risk","issue") for c in checks)):
+                    delivery.adverse(c) and f["status"] not in ("risk","issue") for c in checks)):
             raise ValueError("所引报告出具日、本期回单、付款条款或审计发现与原件不符")
+        selected = {c["reference"] for c in checks if "receipt" in c}
+        receipt_sources = {s for row in used if (ref:=row.get("report_reference")) and ref["id"] in selected for s in delivery.evidence(ref)}
+        if (any(s not in f["evidence"] or (s,"finding/"+f["id"]) not in links for s in receipt_sources) or
+                receipt_ids.intersection(f["evidence"])!=receipt_ids.intersection(receipt_sources) or
+                {s for s in receipt_ids if (s,"finding/"+f["id"]) in links}!=receipt_ids.intersection(receipt_sources)):
+            raise ValueError("签收单原行与所引报告、本期回单或检查项不符")
         if reading_ids:
             expected_readings = {n["id"] for row in used if (ref:=row.get("report_reference")) for n in inspection_reports.reading_nodes(ref)}
             if (reading_ids.intersection(f["evidence"]) != expected_readings or
@@ -311,3 +331,11 @@ def verify(report, read_original, *, signing=False):
             if prior[row["id"]]=="multiple" and ref.get("other_reports") and (coverage.get("state")=="short" or
                     coverage.get("readings",{}).get("state") in ("outside","identity","repeated","records")):
                 raise ValueError("本版将多份检测报告列为待辨认，所引报告可按原件编号定位且存在检测差异，请重新审计后签收。")
+    if signing and REFERENCE_SINCE<=version<delivery.SINCE and any(r.get("report_reference",{}).get("state") in ("multiple","matched") for r in rows):
+        checked = [dict(r) for r in rows]
+        inspection_reports.attach(graph,checked,read_original)
+        for r in checked:
+            ref = r.get("report_reference") or {}
+            if ref.get("receipt_record") and any(cited(f,[r]) and (c:=inspection_reports.payment_chronology(graph,f,ref))
+                    and delivery.adverse(c) for f in report["findings"]):
+                raise ValueError("签收单与本期付款时点或所收报告版本存在差异，请重新审计后签收。")
