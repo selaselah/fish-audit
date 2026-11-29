@@ -10,7 +10,7 @@ import signature_purposes
 import signer_clock
 import signer_timing
 from advance_guarantee import rectangles
-from config import CaseError
+from config import CaseError, PROFILES
 from payment_quality import FORMAT as QUALITY_FORMAT, OPEN_FORMAT
 from storage import encode, stamp
 
@@ -54,7 +54,13 @@ def check_context(value):
     if screen == "desk":
         patterns["object"] = r"legacy|payment"
         patterns["queue"] = r"processing|pending_review|returned|approved"
-        patterns["sort"] = r"created"
+        patterns.update(sort=r"title|status|verdict|updated|created",dir=r"asc|desc",time=r"updated|created",
+                        verdict=r"reject|review|pass|pending",profile="|".join(map(re.escape,PROFILES)),
+                        title=r"[^\x00-\x1f\x7f]{1,100}",q=r"[^\x00-\x1f\x7f]{1,100}",ledger_page=r"[1-9][0-9]{0,6}")
+        for key in ("from","to"):
+            patterns[key]=r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+        if value.get("dialog")=="case-preview":
+            patterns["case_id"]=r"[a-f0-9]{32}"
     if screen == "contract":
         patterns["contract_id"] = r"[a-f0-9]{32}"
         if "contract_id" not in value:

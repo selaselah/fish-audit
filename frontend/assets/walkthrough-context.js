@@ -108,7 +108,15 @@ function capturePosition(owner, element, pagePoint) {
     if (screen==='contracts' && owner?.id==='contract-upload-dialog') context.dialog=owner.id;
     if (screen==='desk' && document.getElementById('desk-object').value==='legacy') context.object='legacy';
     if (screen==='desk' && Object.hasOwn(deskQueues,state.filter)) context.queue=state.filter;
-    if (screen==='desk' && document.getElementById('desk-sort').value==='created') context.sort='created';
+    if (screen==='desk') {
+      if (Desk.order!=='updated') context.sort=Desk.order;
+      for (const key of ['dir','time','q','title','profile','verdict']) {
+        if (route.params.get(key)) context[key]=route.params.get(key);
+      }
+      Object.assign(context,Desk.dateRange);
+      if (Desk.page>1) context.ledger_page=String(Desk.page);
+      if (owner?.id==='case-preview' && /^[a-f0-9]{32}$/.test(owner.dataset.caseId)) context.case_id=owner.dataset.caseId;
+    }
     if (screen==='apply' || screen==='desk' && owner?.id==='upload-dialog') {
       const profile=IntakeProfiles.find(p=>p.id===document.getElementById('upload-profile').value);
       if (profile) context.intake=profile.key;
@@ -398,7 +406,11 @@ export function returnUrl(c, workspace) {
     if (c.screen==='contracts' && c.dialog==='contract-upload-dialog') filters.set('new','1');
     if (c.screen==='desk' && Object.hasOwn(deskQueues,c.queue)) filters.set('queue',c.queue);
     if (c.screen==='desk' && c.object==='legacy') filters.set('object','legacy');
-    if (c.screen==='desk' && c.sort==='created') filters.set('sort','created');
+    if (c.screen==='desk') {
+      for (const key of ['sort','dir','time','q','title','profile','verdict','from','to']) if (c[key]) filters.set(key,c[key]);
+      if (c.ledger_page) filters.set('page',c.ledger_page);
+      if (c.dialog==='case-preview' && c.case_id) filters.set('peek',c.case_id);
+    }
     return base+c.screen+(filters.size?'?'+filters:'');
   }
   const query = new URLSearchParams(knownParams(new URLSearchParams(c.params), [...caseKeys,'preview']));

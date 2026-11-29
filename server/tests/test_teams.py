@@ -152,9 +152,15 @@ class EnterpriseFlow(unittest.TestCase):
             self.assertEqual(out.status_code,404)
         self.assertEqual(employee.get(url).json["notes"],[])
         self.assertEqual(employee.post(url,headers=eh,json=note).status_code,404)
+        preview = {**note,"id":"d"*32,"context":{"screen":"desk","dialog":"case-preview","case_id":cid,
+                                                   "sort":"verdict","dir":"desc","title":"走查","from":"2026-11-29"}}
+        self.assertEqual(employee.post(url,headers=eh,json=preview).status_code,404)
         self.assertEqual(employee.post(url,headers=eh,json={**note,"context":{"screen":"desk"}}).status_code,201)
         self.assertIn(outsider.get(url).status_code,(403,404))
         self.assertEqual(admin.get(url).json["notes"],[first.json["note"]])
+        response=admin.post(url,headers=headers,json=preview)
+        self.assertEqual(response.status_code,201)
+        self.assertEqual(response.json["note"]["context"],preview["context"])
         self.assertEqual(self.app.test_client().get(url).status_code,401)
 
     def test_local_walkthrough_notes_persist_independently_of_audits(self):

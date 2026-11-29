@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {browserInput,inspect,openDeskTool,openFeedback,size} from './review-screen.mjs';
+import {browserInput,inspect,openDeskTool,openFeedback,openPageTools,size} from './review-screen.mjs';
 
 export async function checkWalkthrough(ctx,caseId,scratch) {
   const {root,call,evaluate,wait}=ctx;
@@ -28,6 +28,20 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
   const width=caseId?390:1440;
   if (caseId) {
     await size(ctx,320);
+    await evaluate(`{
+      const request=window.fetch.bind(window);
+      window.fetch=(...args)=>{
+        if (new URL(args[0],location.href).pathname!=='/api/session') return request(...args);
+        window.fetch=request;
+        return new Promise(resolve=>{window.releaseMenuSession=()=>resolve(request(...args));});
+      };
+    }`);
+    await openPageTools(ctx);await wait('typeof window.releaseMenuSession==="function"','local debug is loading');
+    const feedbackPoint=await browserInput(ctx).pointAt(q('#walk-launch'));
+    await evaluate('window.releaseMenuSession();true');
+    await wait(q('#new-case')+'.getClientRects().length','local debug is visible on the homepage');
+    assert.ok(await evaluate(q('#walk-launch')+'.contains(document.elementFromPoint('+feedbackPoint.x+','+feedbackPoint.y+'))'),'loading debug leaves the feedback action under the pointer');
+    await browserInput(ctx).key('Escape');
     await call('Network.enable');await call('Network.setBlockedURLs',{urls:['*/api/session']});
     await openFeedback(ctx);
     await wait(q('#walk-retry')+'?.getClientRects().length','initial connection can be retried in place');
@@ -220,6 +234,44 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     await wait(q('#checkpoint-dialog')+'?.open && '+q(source)+'?.matches(".walk-mark:focus") && '+q('#version')+'.value==="1"','reopen exact document in processing drawer');
     await browserInput(ctx).key('Escape');
     await wait('!'+q('#checkpoint-dialog')+'.open','dismiss record and keep the report');
+    const ledger='/app#desk?title=走查&queue=pending_review&sort=title&dir=desc&time=created&from=2000-01-01&to=2099-12-31';
+    const globalFeedback='#page-tools-feedback .walk-launch:not([hidden])';
+    await navigate(ledger);
+    await wait(q('[data-preview-case="'+caseId+'"]')+'?.isConnected','filtered desk contains the saved fixture');
+    await mouse('[data-preview-case="'+caseId+'"]');
+    await wait(q('#case-preview .preview-open')+'?.isConnected','task preview has loaded');
+    await openPageTools(ctx);
+    await wait(q('#case-preview #new-case')+'?.getClientRects().length','preview exposes local debug');
+    await mouse(globalFeedback);
+    await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','global feedback opens over the preview');
+    assert.ok(await evaluate(q('#walk-save')+'.getBoundingClientRect().right<='+q('#page-tools-toggle')+'.getBoundingClientRect().left'),'global tools leave the whole save button clickable');
+    await type('演练 · 从当前任务速览记录');
+    await openPageTools(ctx);
+    await wait(q('#walk-dialog #new-case')+'?.getClientRects().length','tools follow the topmost modal');
+    await mouse(globalFeedback);
+    assert.equal(await evaluate(q('#walk-text')+'.value'),'演练 · 从当前任务速览记录');
+    await save();
+    await wait(q('#case-preview')+'.open && '+q('#case-preview #page-tools-toggle')+'?.matches(":focus")','saving returns to the same preview and launcher');
+    const saved=(await (await fetch(root+'/api/walkthrough')).json()).notes[0].context;
+    assert.equal(saved.case_id,caseId);assert.equal(saved.dialog,'case-preview');assert.equal(saved.screen,'desk');
+    for (const [key,value] of new URLSearchParams(ledger.split('?')[1])) assert.equal(saved[key],value);
+    await mouse('#case-preview [data-close]');
+    await open();await press('#walk-saved');await mouse('#walk-history li a');
+    await wait(q('#case-preview')+'?.open && '+q('#case-preview')+'.dataset.caseId==='+JSON.stringify(caseId)+' && '+q('#preview-title')+'.textContent.includes("走查")','saved note reopens its task and filters');
+    assert.equal(await evaluate(q('#desk-from')+'.value'),'2000-01-01');
+    await size(ctx,1440);
+    await open();await dock();await openPageTools(ctx);
+    assert.ok(await evaluate(q('#page-tools-toggle')+'.getBoundingClientRect().right<='+q('#walk-rail')+'.getBoundingClientRect().left && '+
+      q('#case-preview')+'.getBoundingClientRect().right<='+q('#walk-rail')+'.getBoundingClientRect().left'),'review rail leaves the preview and its global menu reachable');
+    await mouse('#new-case');
+    await wait('!'+q('#apply')+'.hidden && !'+q('#case-preview')+'.open','debug entry works from the preview');
+    const second=(await (await fetch(root+'/api/inbox?object=payment')).json()).cases.find(task=>task.id!==caseId);
+    await navigate('/app#desk?peek='+caseId);
+    await wait(q('#case-preview')+'?.open && '+q('#case-preview')+'.dataset.caseId==='+JSON.stringify(caseId),'first task pinned');
+    await navigate('/app#desk?peek='+second.id);
+    await wait(q('#case-preview')+'?.open && '+q('#preview-title')+'.textContent==='+JSON.stringify(second.title),'another pinned task replaces the open preview');
+    await browserInput(ctx).key('Escape');
+    await wait('!'+q('#case-preview')+'.open && !location.hash.includes("peek=")','Escape dismisses the bookmarked preview');
   } else {
     await open();await dock();await size(ctx,1280);
     assert.ok(await evaluate(q('.site-header')+'.getBoundingClientRect().right<='+q('#walk-rail')+'.getBoundingClientRect().left'));
@@ -230,7 +282,10 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     await type('');await mouse('#walk-close');
     const wid=await evaluate(`fetch('/api/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({login:'weekend-walker',name:'演练员',password:'synthetic-password-17',workspace:'演练企业'})}).then(r=>r.json()).then(r=>r.selected)`);
     assert.match(wid,/^[0-9a-f]{32}$/);await navigate('/app#w/'+wid+'/desk');await wait('typeof Team!=="undefined" && Team.current?.id==='+JSON.stringify(wid),'private workspace');
-    await open();await history(0);await press('#walk-compose');await type('这条意见属于企业走查。');await save();
+    await open();await openPageTools(ctx);
+    assert.ok(await evaluate(q('#walk-dialog #page-tools-feedback .walk-launch:not([hidden])')+'.getClientRects().length && !'+q('#new-case')+'.getClientRects().length'),'enterprise recorder retains feedback and scopes debug to local mode');
+    await browserInput(ctx).key('Escape');
+    await history(0);await press('#walk-compose');await type('这条意见属于企业走查。');await save();
     await open();await history(1);assert.equal(await evaluate(q('#walk-history li p')+'.textContent'),'这条意见属于企业走查。');
     await press('#walk-compose');await dock();await type('企业范围内的未提交意见');
     await evaluate('location.hash="account"');

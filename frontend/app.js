@@ -137,7 +137,7 @@ function renderList() {
     list.append(box('ledger-row', box('case-name',icon,box('',title,metadata)), status, verdict,
       el('span', time($('#desk-sort').value==='updated' ? row.updated : row.created), 'small row-date'),peekButton(row,visible)));
   }
-  if (!visible.length) list.append(el('p', state.filter === 'all' && !$('#case-search').value && !$('#desk-profile').value ? '尚未收到付款审核任务。' : '当前筛选条件下没有任务。', 'empty'));
+  if (!visible.length) list.append(el('p',Desk.emptyMessage(),'empty'));
   for (const button of document.querySelectorAll('[data-filter]')) {
     button.setAttribute('aria-pressed', String(button.dataset.filter === state.filter));
   }

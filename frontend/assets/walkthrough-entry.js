@@ -8,8 +8,11 @@ launcher.innerHTML = '<i class="ui-glyph ic-journal-text" aria-hidden="true"></i
 const pageTools=document.getElementById('page-tools'), toolsToggle=document.getElementById('page-tools-toggle');
 const defaultHost = document.getElementById('page-tools-feedback');
 defaultHost.append(launcher);
+const menuFeedback=launcher.cloneNode(true);
+menuFeedback.removeAttribute('id');
 
 let owner;
+export function feedbackOwner() { return owner || null; }
 const openModals = [];
 const narrow = matchMedia('(max-width:650px)');
 const comparison = document.getElementById('revision-comparison');
@@ -29,7 +32,8 @@ function placeLauncher() {
   for (let i=openModals.length-1;i>=0;i--) {
     if (!openModals[i].open || !openModals[i].isConnected) openModals.splice(i,1);
   }
-  const top = openModals.at(-1);
+  const surface = openModals.at(-1);
+  const top = openModals.findLast(panel=>panel.id!=='walk-dialog');
   const bar = !top && narrow.matches && comparison && !comparison.closest('[hidden]') && comparison.querySelector('.revision-actions');
   const proof = narrow.matches ? document.getElementById('payment-proof') : null;
   const timing = narrow.matches ? document.getElementById('signer-timing') : null;
@@ -50,12 +54,14 @@ function placeLauncher() {
     const label=schedule?(name || '当前记录')+'原件':'返回签认时序';
     if (openTiming.textContent!==label) openTiming.textContent=label;
   } else timingAction=null;
-  const chatFooter=top?.id==='payment-chat-drawer' && top.querySelector('.chat-bottom');
-  const host = chatFooter?defaultHost:top || bar || tools || (inTiming?timingTools:defaultHost);
-  const menuParent=chatFooter || document.body;
-  if (pageTools.parentElement!==menuParent) menuParent.append(pageTools);
-  if (pageTools.hidden!==(host!==defaultHost)) pageTools.hidden=host!==defaultHost;
-  if (pageTools.hidden && pageTools.open) pageTools.open=false;
+  const chatFooter=surface?.id==='payment-chat-drawer' && surface.querySelector('.chat-bottom');
+  const menuParent=chatFooter || surface || document.body;
+  if (pageTools.parentElement!==menuParent) {pageTools.open=false;menuParent.append(pageTools);}
+  pageTools.hidden=false;
+  const contextual=top?.matches('#performance-index,#page-dialog,#payment-row-dialog,#checkpoint-dialog,#upload-dialog');
+  const host = top?(contextual?top:defaultHost):bar || tools || (inTiming?timingTools:defaultHost);
+  if (host===defaultHost) menuFeedback.remove();
+  else if (!menuFeedback.isConnected) defaultHost.append(menuFeedback);
   if (top === owner && launcher.isConnected && (host===top ? top.contains(launcher) : launcher.parentElement===host)) return;
   owner = top;
   if (host!==top) host.append(launcher);
@@ -75,17 +81,18 @@ function trackDialog(panel) {
 document.addEventListener('toggle', event => {
   const panel = event.target;
   if (panel.matches?.('.paper-procedure-details')) {placeLauncher();return;}
-  if (panel instanceof HTMLDialogElement && panel.id !== 'walk-dialog') trackDialog(panel);
+  if (panel instanceof HTMLDialogElement) trackDialog(panel);
 }, true);
 for (const panel of document.querySelectorAll('dialog[open]')) openModals.push(panel);
-const chatDrawer=document.getElementById('payment-chat-drawer');
-// Move the tools into the modal before the next input. Native toggle events are queued for a later task.
-if (chatDrawer) new MutationObserver(()=>trackDialog(chatDrawer)).observe(chatDrawer,{attributes:true,attributeFilter:['open']});
+// Modal siblings become inert immediately. Follow the top dialog before the next input event.
+new MutationObserver(records=>{
+  for (const {target} of records) if (target instanceof HTMLDialogElement) trackDialog(target);
+}).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
 addEventListener('payment-chat-visibility',placeLauncher);
 placeLauncher();
 // Navigation can remove an open workpaper dialog without dispatching its close or toggle event.
 const placement = new MutationObserver(records => {
-  if (!launcher.isConnected || owner && !owner.isConnected ||
+  if (!pageTools.isConnected || !launcher.isConnected || owner && !owner.isConnected ||
       narrow.matches && (document.getElementById('payment-proof') || document.getElementById('signer-timing') ||
         records.some(r=>r.target===comparison || r.type==='attributes'))) placeLauncher();
 });
@@ -106,14 +113,26 @@ pageTools.addEventListener('keydown',event=>{
   if (event.key==='Escape' && pageTools.open) {event.preventDefault();event.stopPropagation();closeTools(true);}
 });
 addEventListener('hashchange',()=>closeTools());
-launcher.addEventListener('click', async () => {
+let recorder;
+async function openFeedback(event) {
+  const source=owner, trigger=pageTools.contains(event.currentTarget)?toolsToggle:launcher;
   closeTools(true);
   try {
-    const recorder = await import('./walkthrough.js');
-    await recorder.openRecorder(owner);
+    recorder ||= await import('./walkthrough.js');
+    if (owner===source) await recorder.openRecorder(source,trigger);
   } catch {
     launcher.querySelector('span').textContent = '重试提意见';
     launcher.title = '走查面板未载入，点击重试';
+  }
+}
+launcher.addEventListener('click',openFeedback);
+menuFeedback.addEventListener('click',openFeedback);
+document.getElementById('new-case')?.addEventListener('click',event=>{
+  if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  closeTools();
+  if (location.pathname==='/app' && location.hash==='#apply') {
+    for (const panel of [...openModals].reverse()) panel.close();
+    document.getElementById('upload-title')?.focus();
   }
 });
 
@@ -133,6 +152,7 @@ function returnToControl() {
   if (['nav-contracts','nav-desk'].includes(anchor)) targetId='workspace-home';
   if (['desk-feedback','chat-feedback','payment-mobile-feedback','product-feedback'].includes(anchor)) targetId='page-tools-toggle';
   if (path==='#desk' || path.endsWith('/desk')) {
+    if (['desk-filters','filter-count','reset-filters'].includes(anchor)) targetId='desk-time-head';
     if (['payment-subnav','payment-ledger-link'].includes(anchor)) targetId='queue-all';
     if (['nav-library','nav-rules'].includes(anchor)) targetId='quick-open';
   }
@@ -169,6 +189,8 @@ function returnToControl() {
         comparison.dataset.rev!==params.get('rev') || comparison.dataset.prior!==params.get('prior') ||
         (params.has('entry') && comparison.dataset.entry!==params.get('entry')))) return false;
     let el = document.getElementById(targetId);
+    const column=el?.closest('.ledger-column');
+    if (column && !el.closest('summary') && !column.open && el!==column && !marked) column.open=true;
     if (anchor==='walk-launch' && pageTools.contains(el) && !pageTools.hidden && !marked && !pageTools.open) pageTools.open=true;
     if (['new-case','desk-debug'].includes(anchor) && (path==='#desk' || path.endsWith('/desk')) && !document.getElementById('desk').hidden) {
       const debug=document.getElementById('desk-debug');

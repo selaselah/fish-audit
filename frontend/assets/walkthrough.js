@@ -1,5 +1,6 @@
 import {captureContext, describeContext, originalLine, returnUrl} from './walkthrough-context.js';
 import {notebook,weekendGroups} from './walkthrough-store.js';
+import {feedbackOwner} from './walkthrough-entry.js';
 import {pickPoint,pointLabel,pointPage,samePointPage,showDraftPoint} from './walkthrough-point.js';
 
 const style = document.createElement('link');
@@ -23,7 +24,9 @@ content.innerHTML = `<header class="walk-head"><h2 id="walk-title">产品走查<
 dialog.append(content); document.body.append(dialog);
 const q = sel => content.querySelector(sel);
 const launcher = document.getElementById('walk-launch');
+let returnTrigger;
 function focusLauncher() {
+  if (returnTrigger?.isConnected && returnTrigger.getClientRects().length) {returnTrigger.focus({preventScroll:true});return;}
   const menu=launcher.closest('#page-tools');
   (menu && !menu.open?menu.querySelector('summary'):launcher).focus({preventScroll:true});
 }
@@ -153,7 +156,7 @@ function updateDockButton() {
   q('#walk-dock').hidden=docked || !wide.matches || typeof rail.showPopover!=='function';
 }
 function mountRail() {
-  owner=launcher.closest('dialog[open]');
+  owner=feedbackOwner();
   const host=owner || document.body;
   // A native modal makes its siblings inert. Keep the recorder in the active dialog's focus scope.
   if (rail.parentElement!==host) host.append(rail);
@@ -403,7 +406,7 @@ dialog.addEventListener('close',()=>{
   markSelection(null); showDraftPoint(pointPage(owner),null); draft();
   const active=document.activeElement;
   if ((!active || active===document.body || active===owner || dialog.contains(active)) &&
-      (!owner || owner.open) && launcher.closest('dialog[open]')===(owner || null))
+      (!owner || owner.open) && feedbackOwner()===(owner || null))
     focusLauncher();
 });
 content.addEventListener('keydown',e=>{
@@ -472,10 +475,11 @@ addEventListener('audit-account-change',clearRecorder);
 addEventListener('storage',event=>{
   if (event.key==='fish-audit-account-change' && event.storageArea===localStorage) clearRecorder();
 });
-export async function openRecorder(sourceDialog) {
+export async function openRecorder(sourceDialog,trigger) {
+  if (dialog.open) {switchView(false);text.focus();return;}
+  returnTrigger=trigger;
   if (pick) {endPick(null);return;}
   if (docked) {(q('#walk-form').hidden?q('#walk-saved'):text).focus();return;}
-  if (dialog.open) return;
   resetButton();
   const token=++generation;
   owner=sourceDialog; book=null; busy=false; draftKey=null; records=[]; selectedNotes=null;

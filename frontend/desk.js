@@ -83,23 +83,24 @@ const Desk = {
   page: 1, libraryPage: 1, search: '', status: 'verified', fingerprint: '', debounce: 0,
   previewRequest: null, previewSequence:[], view:'list', verdict:'', lane:'', queryKey:'',
   laneLabels:{reject:'建议不通过',review:'需要人工校验',pass:'建议通过',pending:'尚无建议'},
+  order:'updated', direction:'desc', routeKey:null,
+  columnOrders:{title:['名称正序','名称倒序'],status:['处理中优先','已通过优先'],verdict:['建议不通过优先','建议通过优先'],time:['从早到晚','从晚到早']},
   tenantPath(resource) { return (Team.current ? '/api/w/'+Team.current.id : '/api')+'/'+resource; },
   reset() {
     this.page = 1; this.libraryPage = 1; this.search = ''; this.status = 'verified'; this.fingerprint = '';
-    this.verdict=''; this.lane=''; this.queryKey='';
+    this.verdict=''; this.lane=''; this.queryKey=''; this.routeKey=null;this.peekRoute='';
     clearTimeout(this.debounce);
     state.filter = 'all';
     $('#desk-object').value='payment';
     for (const id of ['case-search','library-query','desk-profile']) $('#'+id).value = '';
     $('#desk-sort').value='updated'; $('#library-status').value='verified';
-    $('#desk-filters').open = false;
-    this.updateFilterBadge();
+    for (const col of document.querySelectorAll('#task-list-head details[open]')) col.open=false;
     if ($('#case-preview').open) $('#case-preview').close();
     for (const id of ['library-results','library-pager','desk-pager','case-list']) $('#'+id).replaceChildren();
     for (const n of document.querySelectorAll('[data-metric] strong')) n.textContent = '—';
     $('#queue-count').textContent = '';
     $('#queue-title').textContent = '任务台账';
-    $('#verdict-filter').hidden=true; $('#verdict-filter').replaceChildren(); $('#desk-announcement').textContent='';
+    $('#desk-announcement').textContent='';
   },
   pager(id, data, go, unit) {
     const parent = $('#'+id); parent.replaceChildren();
@@ -113,24 +114,20 @@ const Desk = {
     }
   },
   filter(status) {
-    const params=Team.route().params;
-    if (status==='all') params.delete('queue'); else params.set('queue',status);
-    history.replaceState(history.state,'',Team.hash('desk'+(params.size?'?'+params:'')));
-    state.filter=status; this.verdict=''; this.page=1; this.fingerprint=''; refresh();
+    this.changeQuery({queue:status==='all'?'':status});
   },
-  setView(view, verdict='') {
-    this.view=view; this.verdict=verdict; this.page=1;
+  setView(view, verdict) {
+    this.view=view;
     try { localStorage.setItem('fish-audit-desk-view',view); } catch {}
-    refresh();
+    this.changeQuery(verdict===undefined?{}:{verdict});
   },
   renderBoard(data) {
     const list=$('#case-list');
     if (!data.total) {
-      list.replaceChildren(el('p',state.filter==='all' && !$('#case-search').value && !$('#desk-profile').value ?
-        '尚未收到付款审核任务。' : '当前筛选条件下没有任务。','empty'));
+      list.replaceChildren(el('p',this.emptyMessage(),'empty'));
       return;
     }
-    const lanes=Object.keys(this.laneLabels).filter(id=>id!=='pending' || data.lanes[id].total)
+    const lanes=Object.keys(this.laneLabels).filter(id=>(!this.verdict || this.verdict===id) && (id!=='pending' || data.lanes[id].total))
       .map(id=>[id,data.lanes[id]]);
     if (!lanes.some(([id])=>id===this.lane)) this.lane=lanes.find(([,lane])=>lane.total)[0];
     const selector=box('lane-selector'), board=box('verdict-board');
@@ -180,15 +177,72 @@ const Desk = {
     selectLane(this.lane);
     list.replaceChildren(selector,board);
   },
-  updateFilterBadge() {
-    const count = Number(Boolean($('#desk-profile').value)) + Number($('#desk-object').value==='legacy');
-    $('#filter-count').hidden = count===0;
-    $('#filter-count').textContent = String(count);
+  changeQuery(changes,debounce=false) {
+    const params=Team.route().params;
+    if (!Object.hasOwn(changes,'page')) params.delete('page');
+    for (const [key,value] of Object.entries(changes)) {
+      if (value) params.set(key,value); else params.delete(key);
+    }
+    history.replaceState(history.state,'',Team.hash('desk'+(params.size?'?'+params:'')));
+    clearTimeout(this.debounce);
+    if (debounce) this.debounce=setTimeout(refresh,180); else refresh();
+  },
+  orderBy(key,dir) {
+    const time=$('#desk-sort').value, field=key==='time'?time:key;
+    this.changeQuery({sort:field==='updated'?'':field,dir:dir===(key==='time'?'desc':'asc')?'':dir,
+      time:key!=='time' && time==='created'?'created':''});
+  },
+  emptyMessage() {
+    return $('#case-search').value || $('#task-list-head [data-filtered="true"]')?'当前筛选条件下没有任务。':
+      $('#desk-object').value==='legacy'?'尚无历史资料底稿。':'尚未收到付款审核任务。';
+  },
+  syncColumns(route) {
+    if (route.toString()===this.routeKey) return;
+    this.routeKey=route.toString();
+    this.page=/^[1-9]\d{0,6}$/.test(route.get('page'))?Number(route.get('page')):1;
+    this.order=['title','status','verdict','created','updated'].includes(route.get('sort'))?route.get('sort'):'updated';
+    const timed=['created','updated'].includes(this.order);
+    this.direction=['asc','desc'].includes(route.get('dir'))?route.get('dir'):timed?'desc':'asc';
+    for (const [id,key,fallback] of [['desk-object','object','payment'],['desk-profile','profile',''],['desk-status','queue','all'],['desk-verdict','verdict','']]) {
+      const input=$('#'+id), value=route.get(key);
+      input.value=[...input.options].some(o=>o.value===value)?value:fallback;
+    }
+    for (const [id,key] of [['case-search','q'],['desk-title','title']]) {
+      const input=$('#'+id), value=(route.get(key) || '').slice(0,100);
+      if (input.value!==value) input.value=value;
+    }
+    $('#desk-sort').value=timed?this.order:route.get('time')==='created'?'created':'updated';
+    this.dateRange={};
+    for (const key of ['from','to']) {
+      const input=$('#desk-'+key), value=route.get(key) || '';
+      input.value=/^\d{4}-\d{2}-\d{2}$/.test(value)?value:'';
+      if (input.value) this.dateRange[key]=input.value;
+    }
+    if (this.dateRange.from>this.dateRange.to) {this.dateRange={};$('#desk-from').value='';$('#desk-to').value='';}
+    $('#desk-to').min=$('#desk-from').value;$('#desk-from').max=$('#desk-to').value;
+    state.filter=$('#desk-status').value;this.verdict=$('#desk-verdict').value;
+    const active={title:$('#desk-title').value || $('#desk-profile').value || $('#desk-object').value==='legacy',
+      status:state.filter!=='all',verdict:this.verdict,time:Object.keys(this.dateRange).length};
+    for (const col of document.querySelectorAll('[data-column]')) {
+      const key=col.dataset.column, sorted=key==='time'?timed:key===this.order;
+      col.dataset.filtered=String(!!active[key]);
+      col.dataset.order=sorted?this.direction:'';
+      const head=col.querySelector('summary');
+      if (key==='time') head.querySelector('span').textContent=$('#desk-sort').selectedOptions[0].textContent;
+      head.setAttribute('aria-label',[head.querySelector('span').textContent,'排序与筛选',sorted?this.columnOrders[key][Number(this.direction==='desc')]:'',active[key]?'已筛选':''].filter(Boolean).join('，'));
+      for (const b of col.querySelectorAll('[data-direction]')) b.setAttribute('aria-pressed',String(sorted && b.dataset.direction===this.direction));
+      col.querySelector('.column-clear').hidden=!active[key];
+    }
   },
   movePreview(step) {
     const index=this.previewSequence.findIndex(r=>r.id===$('#case-preview').dataset.caseId);
     if (index<0 || !this.previewSequence[index+step]) return;
-    this.peek(this.previewSequence[index+step]);
+    const row=this.previewSequence[index+step], params=Team.route().params;
+    if (params.has('peek')) {
+      this.peekRoute=row.id;params.set('peek',row.id);
+      history.replaceState(history.state,'',Team.hash('desk?'+params));
+    }
+    this.peek(row);
   },
   async peek(row,sequence) {
     const dialog = $('#case-preview');
@@ -215,6 +269,7 @@ const Desk = {
     try {
       let task = await api(path,{signal:request.signal});
       if (!current()) return;
+      $('#preview-title').textContent=task.title;
       const open = Team.paperLink('打开任务',task.id,'button preview-open');
       footer.replaceChildren(open);
       const meta = box('preview-meta',caseStatus(task),el('span',profileName(task.profile)),el('span',time(task.updated)));
@@ -305,30 +360,28 @@ const Desk = {
   },
   async load(epoch) {
     const route=Team.route().params;
-    $('#desk-sort').value=route.get('sort')==='created'?'created':'updated';
-    const subject=route.get('object')==='legacy'?'legacy':'payment';
-    const queue=route.get('queue');
-    const filter=[...document.querySelectorAll('[data-metric]')].some(b=>b.dataset.metric===queue)?queue:'all';
-    if ($('#desk-object').value!==subject || state.filter!==filter) {
-      this.page=1;
-      this.verdict='';
-    }
-    $('#desk-object').value=subject;
-    state.filter=filter;
-    this.updateFilterBadge();
+    this.syncColumns(route);
     const view=Team.current?.role==='employee' ? 'list' : this.view;
-    const params = new URLSearchParams({q:$('#case-search').value.trim(), profile:$('#desk-profile').value,
-      sort:$('#desk-sort').value, page:String(this.page), status:state.filter,object:$('#desk-object').value,view});
-    if (view==='list' && this.verdict) params.set('verdict',this.verdict);
+    const params = new URLSearchParams({q:$('#case-search').value.trim(),title:$('#desk-title').value.trim(),profile:$('#desk-profile').value,
+      sort:this.order,dir:this.direction,time:$('#desk-sort').value,...this.dateRange,page:String(this.page),
+      status:state.filter,object:$('#desk-object').value,verdict:this.verdict,view});
     const path=this.tenantPath('inbox')+'?'+params;
     if (path!==this.queryKey) {
       this.queryKey=path; this.fingerprint='';
       this.lane='';
       $('#case-list').replaceChildren(el('p','正在读取任务…','empty'));
-      $('#verdict-filter').hidden=true; $('#desk-pager').replaceChildren();
+      $('#desk-pager').replaceChildren();
     }
     const data = await api(path);
     if (epoch !== state.epoch) return;
+    const requested=Team.route().params.get('peek');
+    if (requested && /^[a-f0-9]{32}$/.test(requested) && (this.peekRoute!==requested || !$('#case-preview').open)
+        && !document.querySelector('dialog[open]:not(#case-preview)')) {
+      this.peekRoute=requested;
+      const sequence=data.cases || Object.values(data.lanes).flatMap(lane=>lane.cases);
+      const row=sequence.find(r=>r.id===requested);
+      this.peek(row || {id:requested,title:'任务速览'},row?sequence:[]);
+    }
     const fingerprint = params + JSON.stringify(data);
     if (this.fingerprint === fingerprint) return;
     this.fingerprint = fingerprint; this.page = data.page || 1; state.cases = data.cases || [];
@@ -340,15 +393,9 @@ const Desk = {
     const active = document.querySelector('[data-filter="'+state.filter+'"] span');
     $('#queue-title').textContent = state.filter === 'all' ? (view==='board'?'AI 审核建议':'任务台账') : active.textContent;
     $('#queue-count').textContent = data.total.toLocaleString('zh-CN')+' 项';
-    $('#desk-views').hidden=Team.current?.role==='employee';
+    $('#desk-display').hidden=Team.current?.role==='employee';
     $('#desk-density-label').hidden=view!=='board';
     for (const b of $('#desk-views').children) b.setAttribute('aria-pressed',String(b.dataset.deskView===view));
-    const chip=$('#verdict-filter');
-    chip.hidden=!this.verdict; chip.replaceChildren();
-    if (this.verdict) {
-      const clear=action(this.laneLabels[this.verdict],()=>{ this.setView('list'); $('#case-search').focus(); },'verdict-chip');
-      clear.setAttribute('aria-label','移除建议筛选：'+this.laneLabels[this.verdict]); clear.append(glyph('x-lg')); chip.append(clear);
-    }
     const focus=document.activeElement;
     const focused=['previewCase','caseId','laneChoice','moreLane'].find(k=>focus?.dataset[k]);
     $('#task-list-head').dataset.view=view;
@@ -357,7 +404,7 @@ const Desk = {
       const restored=[...$('#case-list').querySelectorAll('a,button')].find(n=>n.dataset[focused]===focus.dataset[focused]);
       (restored || $('#case-search')).focus({preventScroll:true});
     }
-    if (view==='list') this.pager('desk-pager',data,page=>{this.page=page; refresh();},'项任务');
+    if (view==='list') this.pager('desk-pager',data,page=>this.changeQuery({page:page===1?'':page}),'项任务');
     else $('#desk-pager').replaceChildren();
     const message=$('#queue-title').textContent+'，'+data.total+' 项任务';
     if ($('#desk-announcement').textContent!==message) $('#desk-announcement').textContent=message;
@@ -396,51 +443,68 @@ const Desk = {
     const icons = {all:'inboxes',processing:'clock-history',pending_review:'clipboard-check',
       returned:'exclamation-diamond',approved:'shield-check'};
     for (const button of document.querySelectorAll('[data-metric]')) button.querySelector('span').prepend(glyph(icons[button.dataset.metric]));
-    const options=$('#desk-filters');
-    const update=()=>{this.page=1; this.updateFilterBadge(); refresh();};
-    const changeObject=()=>{
-      const params=Team.route().params;
-      params.set('object',$('#desk-object').value);params.delete('queue');
-      history.replaceState(history.state,'',Team.hash('desk?'+params));
-      state.filter='all';this.verdict='';update();
-    };
-    $('#desk-object').addEventListener('change',changeObject);
-    $('#reset-filters').addEventListener('click',()=>{
-      $('#desk-profile').value=''; $('#desk-object').value='payment'; changeObject();
-      options.open=false; options.querySelector('summary').focus();
+    const head=$('#task-list-head'), clear={title:{title:'',object:'',profile:''},status:{queue:''},verdict:{verdict:''},time:{from:'',to:''}};
+    function closeColumn(col) {col.open=false;col.querySelector('summary').focus({preventScroll:true});}
+    for (const col of head.querySelectorAll('[data-column]')) {
+      const key=col.dataset.column, panel=col.querySelector('.column-panel');
+      const orders=box('column-orders');orders.setAttribute('role','group');orders.setAttribute('aria-label','排序方向');
+      for (const [index,dir] of ['asc','desc'].entries()) {
+        const button=action(this.columnOrders[key][index],()=>{this.orderBy(key,dir);closeColumn(col);});
+        button.dataset.direction=dir;orders.append(button);
+      }
+      panel.prepend(orders);
+      panel.append(action('清除本列筛选',()=>{this.changeQuery(clear[key]);closeColumn(col);},'column-clear'));
+    }
+    for (const [id,key,base] of [['desk-object','object','payment'],['desk-profile','profile',''],['desk-status','queue','all'],['desk-verdict','verdict','']]) {
+      $('#'+id).addEventListener('change',e=>this.changeQuery({[key]:e.target.value===base?'':e.target.value}));
+    }
+    $('#desk-sort').addEventListener('change',()=>this.orderBy('time',['created','updated'].includes(this.order)?this.direction:'desc'));
+    $('#desk-from').addEventListener('input',()=>{$('#desk-to').min=$('#desk-from').value;});
+    $('#desk-to').addEventListener('input',()=>{$('#desk-from').max=$('#desk-to').value;});
+    $('#desk-dates').addEventListener('submit',event=>{
+      event.preventDefault();this.changeQuery({from:$('#desk-from').value,to:$('#desk-to').value});
+      closeColumn(event.target.closest('details'));
     });
-    document.addEventListener('pointerdown',event=>{if (options.open && !options.contains(event.target)) options.open=false;});
+    for (const [id,key] of [['case-search','q'],['desk-title','title']])
+      $('#'+id).addEventListener('input',e=>this.changeQuery({[key]:e.target.value},true));
+    function closeOutside(event) {
+      const open=head.querySelector('details[open]');
+      if (open && !open.contains(event.target)) open.open=false;
+    }
+    document.addEventListener('pointerdown',closeOutside);
+    document.addEventListener('focusin',closeOutside);
     document.addEventListener('keydown',event=>{
       if ($('#desk').hidden || document.querySelector('dialog[open]') || event.isComposing) return;
-      if (event.key==='Escape' && options.open) { options.open=false; options.querySelector('summary').focus(); return; }
+      const open=head.querySelector('details[open]');
+      if (event.key==='Escape' && open) {event.preventDefault();closeColumn(open);return;}
       if (event.key==='/' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.target.closest('input,select,textarea,[contenteditable=true]')) {
         event.preventDefault(); $('#case-search').focus();
       }
     });
     $('#preview-prev').addEventListener('click',()=>this.movePreview(-1));
     $('#preview-next').addEventListener('click',()=>this.movePreview(1));
-    $('#case-preview').addEventListener('keydown',event=>{
+    const preview=$('#case-preview');
+    const unpinPreview=()=>{
+      const {page,params}=Team.route();
+      if (page!=='desk' || params.get('peek')!==preview.dataset.caseId) return;
+      params.delete('peek');
+      history.replaceState(history.state,'',Team.hash('desk'+(params.size?'?'+params:'')));
+    };
+    preview.addEventListener('cancel',unpinPreview);
+    preview.querySelector('[data-close]').addEventListener('click',unpinPreview);
+    preview.addEventListener('keydown',event=>{
       if (!event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.isComposing || $('#preview-pager').hidden) return;
       if (event.key==='ArrowUp' || event.key==='ArrowDown') {event.preventDefault();this.movePreview(event.key==='ArrowUp'?-1:1);}
     });
-    $('#case-preview').addEventListener('close',()=>{
-      if ($('#case-preview').open) return;
+    preview.addEventListener('close',()=>{
+      if (preview.open) return;
       this.previewRequest?.abort();this.previewSequence=[];
+      this.peekRoute='';
       $('#preview-title').textContent=''; $('#preview-body').replaceChildren(); $('#preview-action').replaceChildren();
       if (!$('#desk').hidden && Team.route().page==='desk' && (document.activeElement===document.body || document.activeElement.matches('[data-preview-case]'))) {
-        const key=$('#case-preview').dataset.caseId;
+        const key=preview.dataset.caseId;
         (document.querySelector('[data-preview-case="'+CSS.escape(key)+'"]') || $('#case-search')).focus();
       }
-    });
-    $('#case-search').addEventListener('input',()=>{
-      clearTimeout(this.debounce); this.debounce=setTimeout(()=>{this.page=1;refresh();},200);
-    });
-    $('#desk-profile').addEventListener('change',update);
-    $('#desk-sort').addEventListener('change',event=>{
-      const params=Team.route().params;
-      if (event.target.value==='created') params.set('sort','created'); else params.delete('sort');
-      history.replaceState(history.state,'',Team.hash('desk'+(params.size?'?'+params:'')));
-      this.page=1;refresh();
     });
     for (const button of document.querySelectorAll('[data-metric],[data-filter]')) {
       button.addEventListener('click',()=>this.filter(button.dataset.filter || button.dataset.metric));

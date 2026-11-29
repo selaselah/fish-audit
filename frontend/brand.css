@@ -120,9 +120,9 @@
 .page-tools-list .walk-launch,.page-tools-list a { display:flex; position:static; justify-content:flex-start; align-items:center; gap:10px; width:100%; min-height:44px;
   padding:8px 11px; border:0; border-radius:5px; background:transparent; color:var(--ink); font:550 .88rem/1.5 var(--font-ui); text-decoration:none; box-shadow:none; }
 .page-tools-list :is(.walk-launch,a):is(:hover,:focus-visible) { background:var(--soft); color:var(--accent-hover); }
-#desk-debug { margin-top:3px; padding-top:4px; border-top:1px solid var(--line); }
+#desk-debug { margin-bottom:3px; padding-bottom:4px; border-bottom:1px solid var(--line); }
 #desk-debug small { display:block; padding:4px 11px 0; font:500 .75rem/1.5 var(--font-ui); color:var(--muted); }
-body.walk-docked > .page-tools { inset-inline-end:calc(var(--walk-rail-width) + 14px); }
+body.walk-docked .page-tools { inset-inline-end:calc(var(--walk-rail-width) + 14px); }
 html:has(body > .page-tools:not([hidden])) { scroll-padding-bottom:calc(68px + env(safe-area-inset-bottom)); }
 body:has(> .page-tools:not([hidden])) { padding-bottom:calc(68px + env(safe-area-inset-bottom)); }
 dialog button.walk-launch { position:static; display:inline-flex; width:auto; white-space:nowrap; margin-inline-start:auto; flex-shrink:0; border-color:var(--line); box-shadow:none; }

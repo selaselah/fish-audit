@@ -47,6 +47,23 @@ if (!restoreWorkspaceLink()) {
   window.addEventListener('pageshow',queueSection); queueSection();
   const picker=document.getElementById('workspaces');
   const workspace=new URLSearchParams(location.search).get('workspace');
+  if (!workspace) {
+    const menu=document.getElementById('page-tools');
+    let checking=false;
+    async function localActions() {
+      if (!menu.open || checking) return;
+      checking=true;
+      try {
+        const response=await fetch('/api/session',{cache:'no-store'});
+        if (response.ok) {
+          const session=await response.json();
+          document.getElementById('desk-debug').hidden=session.mode!=='local';
+          menu.removeEventListener('toggle',localActions);
+        }
+      } catch {} finally {checking=false;}
+    }
+    menu.addEventListener('toggle',localActions);
+  }
   if (/^[a-f0-9]{32}$/.test(workspace)) {
     for (const a of document.querySelectorAll('[data-workspace-entry]')) a.href='/app#w/'+workspace+'/'+a.dataset.workspaceEntry;
   }

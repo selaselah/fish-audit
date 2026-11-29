@@ -174,21 +174,43 @@
           </nav>
           <div class="visually-hidden"><h2 id="queue-title">任务台账</h2><span id="queue-count"></span></div>
           <div class="desk-actions"><label class="search-field"><i aria-hidden="true" class="ui-glyph ic-search"></i><span class="visually-hidden">搜索任务、提交人或编号</span><input type="search" id="case-search" maxlength="100" placeholder="搜索任务、提交人或编号" aria-keyshortcuts="/"><kbd aria-hidden="true">/</kbd></label>
-            <details class="desk-filters" id="desk-filters"><summary><i aria-hidden="true" class="ui-glyph ic-sliders2"></i>筛选<span id="filter-count" hidden></span></summary>
-              <div class="selects"><label>审核对象<select id="desk-object"><option value="payment">付款申请</option><option value="legacy">历史资料底稿</option></select></label><label>核对范围<select id="desk-profile" aria-label="核对范围"><option value="">全部范围</option><option value="cn-procurement-full-settlement/v1">采购与付款</option><option value="cn-contract-performance/v1">分期付款</option><option value="cn-travel-reimbursement/v1">差旅报销</option><option value="cn-bank-contract-payment/v1">付款回单核对</option></select></label>
-              <div id="desk-views" class="desk-views" role="group" aria-label="任务视图">
-                <button type="button" data-desk-view="list" aria-pressed="true">台账</button>
-                <button type="button" data-desk-view="board" aria-pressed="false">按 AI 建议分组</button>
-              </div>
-              <label id="desk-density-label" class="density-choice" hidden><span>显示卡片详情</span><input id="desk-density" type="checkbox" role="switch"></label><button type="button" id="reset-filters">重置筛选</button></div>
-            </details></div>
+          </div>
         </div>
-        <div id="verdict-filter" hidden></div>
+        <div id="task-list-head" class="ledger-header ledger-row" role="group" aria-label="任务列，排序与筛选" tabindex="-1">
+          <details class="ledger-column" data-column="title" name="desk-columns">
+            <summary id="desk-title-head"><span>任务名称</span></summary>
+            <div class="column-panel">
+              <label>名称包含<input type="search" id="desk-title" maxlength="100" autocomplete="off"></label>
+              <label>审核对象<select id="desk-object"><option value="payment">付款申请</option><option value="legacy">历史资料底稿</option></select></label>
+              <label>核对范围<select id="desk-profile"><option value="">全部范围</option><option value="cn-procurement-full-settlement/v1">采购与付款</option><option value="cn-contract-performance/v1">分期付款</option><option value="cn-travel-reimbursement/v1">差旅报销</option><option value="cn-bank-contract-payment/v1">付款回单核对</option></select></label>
+            </div>
+          </details>
+          <details class="ledger-column" data-column="status" name="desk-columns">
+            <summary id="desk-status-head"><span>审核状态</span></summary><div class="column-panel">
+              <label>审核状态<select id="desk-status"><option value="all">全部状态</option><option value="processing">处理中</option><option value="pending_review">待复核</option><option value="returned">已驳回</option><option value="approved">已通过</option></select></label>
+            </div>
+          </details>
+          <details class="ledger-column" data-column="verdict" name="desk-columns">
+            <summary id="desk-verdict-head"><span>AI 建议</span></summary><div class="column-panel">
+              <label>AI 建议<select id="desk-verdict"><option value="">全部建议</option><option value="reject">建议不通过</option><option value="review">需要人工校验</option><option value="pass">建议通过</option><option value="pending">尚无建议</option></select></label>
+            </div>
+          </details>
+          <details class="ledger-column" data-column="time" name="desk-columns">
+            <summary id="desk-time-head"><span>更新时间</span></summary><div class="column-panel">
+              <label>时间字段<select id="desk-sort"><option value="updated">更新时间</option><option value="created">提交时间</option></select></label>
+              <form id="desk-dates"><label>起始日期<input type="date" id="desk-from"></label><label>截止日期<input type="date" id="desk-to"></label>
+                <button type="submit">应用日期范围</button></form>
+            </div>
+          </details>
+          <details class="ledger-column column-display" id="desk-display" name="desk-columns">
+            <summary aria-label="台账显示设置" title="台账显示设置"><i aria-hidden="true" class="ui-glyph ic-sliders2"></i></summary>
+            <div class="column-panel"><div id="desk-views" class="desk-views" role="group" aria-label="任务视图">
+              <button type="button" data-desk-view="list" aria-pressed="true">台账</button><button type="button" data-desk-view="board" aria-pressed="false">按 AI 建议分组</button></div>
+              <label id="desk-density-label" class="density-choice" hidden><span>显示卡片详情</span><input id="desk-density" type="checkbox" role="switch"></label>
+            </div>
+          </details>
+        </div>
         <p class="visually-hidden" id="desk-announcement" role="status"></p>
-        <div id="task-list-head" class="ledger-header ledger-row">
-          <span>任务名称</span><span>审核状态</span><span>AI 建议</span>
-          <select id="desk-sort" aria-label="任务排序，从新到旧"><option value="updated">最近更新</option><option value="created">最近提交</option></select>
-        </div>
         <div id="case-list"></div>
         <div class="pager" id="desk-pager"></div>
       </section>
@@ -406,8 +428,9 @@
   </dialog>
   <details class="page-tools" id="page-tools" hidden>
     <summary id="page-tools-toggle" aria-label="页面工具" title="页面工具"><span aria-hidden="true">•••</span></summary>
-    <div class="page-tools-list"><div id="page-tools-feedback"></div>
+    <div class="page-tools-list">
       <div id="desk-debug" hidden><small>本机调试</small><a id="new-case" href="#apply"><i class="ui-glyph ic-plus-lg" aria-hidden="true"></i>模拟新建付款申请</a></div>
+      <div id="page-tools-feedback"></div>
     </div>
   </details>
   <noscript>请启用 JavaScript 以使用审核工作台。</noscript>

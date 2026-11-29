@@ -169,7 +169,7 @@ export async function checkPaymentChat(ctx,id,live) {
       q('#page-tools-toggle')+'.getBoundingClientRect().left>='+q('#chat-compose')+'.getBoundingClientRect().right'),'feedback leaves the last message and compose field readable');
     if ([320,390,1440].includes(width)) {
       await openPageTools(ctx);
-      if (width<=390) assert.equal(await evaluate(q('#new-case')+'.getClientRects().length'),0);
+      assert.ok(await evaluate(q('#new-case')+'.getClientRects().length'),'debug is reachable from the same menu as feedback');
       await openFeedback(ctx);
       await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','feedback in the current payment');
       await input.click(q('#walk-close'));

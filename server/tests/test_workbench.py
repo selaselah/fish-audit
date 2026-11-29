@@ -2,11 +2,76 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from config import CaseError
 from storage import Store
 from workbench import inbox, project, search_evidence
 
 
 class SearchProjection(unittest.TestCase):
+    def test_ledger_column_order_and_combined_filters(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = Store(Path(folder))
+            before = "2026-11-28T15:59:59.999+00:00"
+            start = "2026-11-28T16:00:00.000+00:00"
+            end = "2026-11-29T15:59:59.999+00:00"
+            after = "2026-11-29T16:00:00.000+00:00"
+            rows = []
+            for i in range(18):
+                cid = f"case-{i:02}"
+                title = ["Invoice Z","invoice a_10%","Batch B"][i % 3]
+                store.create(cid,title,[],cid,cid,submitter_name="演练组",payment_request={"payer":"合成单位"})
+                state = ["queued","ready","closed","closed"][i % 4]
+                verdict = ["review",None,"pass","reject"][i % 4]
+                created = [before,start,end,after][i % 4]
+                updated = [start,after,before,end][i % 4]
+                with store.connect(True) as db:
+                    owner = "owner" if i<17 else "other"
+                    db.execute("UPDATE cases SET submitter=?,status=?,created=?,updated=?,rev=1 WHERE id=?",
+                               (owner,state,created,updated,cid))
+                    if verdict:
+                        db.execute("INSERT INTO case_stats VALUES(?,?,0,0,0)",(cid,verdict))
+                    if state=="closed":
+                        db.execute("INSERT INTO reports VALUES(?,1,?,'fixture','{}')",(cid,updated))
+                        db.execute("""INSERT INTO signoffs(case_id,rev,decision,reviewer,note,time)
+                                      VALUES(?,1,?,'演练员','走查',?)""",(cid,"return" if i%4==2 else "approve",updated))
+                if i<17:
+                    rows.append(dict(id=cid,title=title.lower(),status=i%4,verdict=verdict,created=created,updated=updated))
+
+            def query(**params):
+                return inbox(store,"local","owner",dict(object="payment",**params))
+
+            ranks = {"reject":1,"review":2,"pass":3}
+            for key in ("title","status","verdict","created","updated"):
+                for direction in ("asc","desc"):
+                    with self.subTest(key=key,direction=direction):
+                        ranked = rows if key!="verdict" else [r for r in rows if r["verdict"]]
+                        order = sorted(ranked,key=lambda r:ranks[r[key]] if key=="verdict" else r[key],reverse=direction=="desc")
+                        if key=="verdict":
+                            order.extend(r for r in rows if not r["verdict"])
+                        pages = [query(sort=key,dir=direction,page=n) for n in (1,2)]
+                        actual = [r["id"] for page in pages for r in page["cases"]]
+                        self.assertEqual(actual,[r["id"] for r in order])
+                        self.assertEqual([len(p["cases"]) for p in pages],[12,5])
+
+            day = {"from":"2026-11-29","to":"2026-11-29"}
+            for field in ("created","updated"):
+                matching = {r["id"] for r in rows if r[field] in (start,end)}
+                self.assertEqual({r["id"] for r in query(time=field,**day)["cases"]},matching)
+            filters = dict(q="演练组",title="_10%",status="pending_review",verdict="pending",time="created",**day)
+            selected = query(**filters)
+            self.assertEqual([r["id"] for r in selected["cases"]],["case-01","case-13"])
+            board=query(view="board",**filters)
+            self.assertEqual(board["total"],selected["total"])
+            self.assertEqual(board["lanes"]["pending"]["cases"],selected["cases"])
+            self.assertEqual(sum(lane["total"] for lane in board["lanes"].values()),2)
+            self.assertEqual(query(title="演练组")["total"],0)
+            self.assertEqual(inbox(store,"unrelated",None,filters)["total"],0)
+            for invalid in ({"sort":"unknown"},{"dir":"unknown"},{"time":"signed"},{"from":"2026-02-30"},
+                            {"to":"20261129"},{"from":"2026-11-30","to":"2026-11-29"}):
+                with self.subTest(invalid=invalid), self.assertRaises(CaseError) as error:
+                    query(**invalid)
+                self.assertEqual(error.exception.status,400)
+
     def test_workflow_queues_partition_cases_by_current_human_decision(self):
         cases = [
             ("queued","queued",None,None,"processing"), ("running","running",None,None,"processing"),

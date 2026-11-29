@@ -125,18 +125,20 @@ async function checkReceiptSelection(evaluate) {
 }
 export async function checkNavigation({root,call,evaluate,wait},cid) {
   await call('Page.navigate',{url:root+'/app'});
-  await wait(q('.audit-card')+' && !'+q('#desk')+'.hidden','visible board');
-  await evaluate(q('#desk-filters summary')+'.click()');
+  await wait(q('[data-case-id]')+' && !'+q('#desk')+'.hidden','payment desk');
+  await evaluate(q('#desk-display summary')+'.click()');
+  await evaluate(q('[data-desk-view=board]')+'.click()');
+  await wait(q('.audit-card')+' && !'+q('#desk-density-label')+'.hidden','visible board and density setting');
   assert.equal(await evaluate(q('#case-list')+'.dataset.density'),'compact');
   await evaluate(q('#desk-density')+'.click()');
   assert.equal(await evaluate(q('#case-list')+'.dataset.density'),'expanded');
   await call('Page.reload');await wait(q('.audit-card')+' && '+q('#case-list')+'.dataset.density==="expanded"','remembered board density');
-  await evaluate(q('#desk-filters summary')+'.click();'+q('#desk-density')+'.click();'+q('#desk-filters summary')+'.click()');
+  await evaluate(q('#desk-display summary')+'.click();'+q('#desk-density')+'.click();'+q('#desk-display summary')+'.click()');
   async function search(query) {
     await evaluate(q('#quick-query')+'.value='+JSON.stringify(query)+';'+q('#quick-query')+'.dispatchEvent(new Event("input"))');
   }
   await key(call,'k',2); await wait(q('#quick-dialog')+'.open','command palette');
-  await search('进度');await key(call,'Enter');await wait('state.filter==="active"','processing queue');
+  await search('进度');await key(call,'Enter');await wait('state.filter==="processing"','processing queue');
   await call('Page.navigate',{url:root+'/workpaper/'+cid+'?rev=9'});
   await wait(q('.performance-overview')+' && state.bundle.rev===9','watermarked historical evidence');
   for (const width of [1440,390,320]) {

@@ -3,6 +3,7 @@
 import json
 import sqlite3
 import unicodedata
+from datetime import date
 
 from config import CaseError, PROFILES
 
@@ -85,8 +86,12 @@ def page_info(total, requested, size):
 def inbox(store, workspace, owner, params):
     group = params.get("status", "all")
     query = params.get("q", "").strip()
+    title = params.get("title", "").strip()
     profile = params.get("profile", "")
     order = params.get("sort", "updated")
+    direction = params.get("dir", "desc" if order in ("updated","created") else "asc")
+    time_field = params.get("time", "created" if order=="created" else "updated")
+    start, end = params.get("from",""), params.get("to","")
     view = params.get("view","list")
     verdict = params.get("verdict","")
     subject = params.get("object","all")
@@ -96,9 +101,18 @@ def inbox(store, workspace, owner, params):
               "attention":"c.status='ready' AND c.verdict IN ('reject','review')",
               "in_review":"c.status='in_review'", "closed":"c.status='closed'", "failed":"c.status='failed'"}
     groups.update({key: f"c.workflow_status='{key}'" for key in WORKFLOW_STATES})
-    if (subject not in ("all","payment","legacy") or group not in groups or (profile and profile not in PROFILES) or len(query) > 100 or order not in ("updated","created")
-            or view not in ("list","board") or verdict and (verdict not in lanes or view=="board")):
+    orders = {"updated":"c.updated", "created":"c.created", "title":"c.title COLLATE NOCASE",
+              "status":"CASE c.workflow_status WHEN 'processing' THEN 1 WHEN 'pending_review' THEN 2 WHEN 'returned' THEN 3 ELSE 4 END",
+              "verdict":"CASE c.verdict WHEN 'reject' THEN 1 WHEN 'review' THEN 2 WHEN 'pass' THEN 3 ELSE 4 END"}
+    if (subject not in ("all","payment","legacy") or group not in groups or (profile and profile not in PROFILES)
+            or max(len(query),len(title)) > 100 or order not in orders or direction not in ("asc","desc")
+            or time_field not in ("updated","created") or view not in ("list","board") or verdict and verdict not in lanes):
         raise CaseError("台账筛选条件无效。", 400)
+    try:
+        if any(date.fromisoformat(value).isoformat()!=value for value in (start,end) if value) or start and end and start>end:
+            raise ValueError()
+    except ValueError:
+        raise CaseError("请选择有效的起止日期。", 400)
     conditions, args = ["c.workspace=?"], [workspace]
     if subject!="all":
         conditions.append("c.payment_request IS NOT NULL" if subject=="payment" else "c.payment_request IS NULL")
@@ -112,6 +126,13 @@ def inbox(store, workspace, owner, params):
     if query:
         conditions.append("instr(lower(c.title||' '||coalesce(c.submitter_name,'')||' '||c.id),lower(?))>0")
         args.append(query)
+    if title:
+        conditions.append("instr(lower(c.title),lower(?))>0")
+        args.append(title)
+    for value,operator in ((start,">="),(end,"<=")):
+        if value:
+            conditions.append(f"date(c.{time_field},'+8 hours'){operator}?")
+            args.append(value)
     if verdict:
         conditions.append(lanes[verdict])
     source = f""" FROM (SELECT c.*, t.verdict,t.issues,t.risks,t.missing,s.decision,
@@ -125,7 +146,8 @@ def inbox(store, workspace, owner, params):
                 json_array_length(c.payment_request,'$.recipients') AS recipient_count,
                 (SELECT count(*) FROM docs WHERE case_id=c.id) AS files"""
     scoped = source + " AND ("+groups[group]+")"
-    ordered = f" ORDER BY c.{order} DESC,c.id LIMIT ? OFFSET ?"
+    pending_last = "(c.verdict IS NULL), " if order=="verdict" else ""
+    ordered = f" ORDER BY {pending_last}{orders[order]} {direction},c.id LIMIT ? OFFSET ?"
     with store.connect() as db:
         db.execute("BEGIN")
         measures = ",".join(f"count(*) FILTER (WHERE {expr}) AS [{key}]" for key, expr in groups.items())

@@ -35,7 +35,7 @@ export async function checkPaymentRequest(ctx,id) {
   assert.equal(await evaluate(q('header #desk-banner h1')+'.textContent'),'付款审核工作台');
   assert.ok(await evaluate(q('#workspace-home')+'.innerText.trim()==="" && '+q('#workspace-home img')+'.naturalWidth>0 && '+q('#workspace-home')+'.ariaLabel.includes("首页")'));
   const sorting=q('#task-list-head #desk-sort');
-  assert.ok(await evaluate(sorting+' && !'+q('#desk-filters')+'.contains('+sorting+')'));
+  assert.ok(await evaluate(q('[data-column=time]')+'.contains('+sorting+') && !'+q('#desk-filters')));
   await evaluate(sorting+'.value="created";'+sorting+'.dispatchEvent(new Event("change",{bubbles:true}))');
   const recent=(await (await fetch(root+'/api/inbox?object=payment&sort=created')).json()).cases.map(item=>item.id);
   const visibleIds='[...document.querySelectorAll("#case-list [data-case-id]")].map(a=>a.dataset.caseId)';
@@ -60,13 +60,15 @@ export async function checkPaymentRequest(ctx,id) {
   }
   await evaluate('location.hash="desk?object=legacy&queue=pending_review"');
   await wait(q('#desk-object')+'.value==="legacy" && '+q('#queue-pending-review')+'.ariaPressed==="true"','old-workpaper bookmark');
-  await click(q('#desk-filters summary'));
-  await click(q('#reset-filters'));
-  await wait(q('#desk-object')+'.value==="payment" && '+q('#queue-all')+'.ariaPressed==="true"','return to all payment applications');
+  await click(q('#desk-title-head'));
+  await click(q('[data-column=title] .column-clear'));
+  await wait(q('#desk-object')+'.value==="payment" && '+q('#queue-pending-review')+'.ariaPressed==="true"','clearing the title column keeps the other filters');
+  await click(q('#queue-all'));
+  await wait(q('#queue-all')+'.ariaPressed==="true"','return to all payment applications');
   assert.equal(await evaluate(q('#queue-count')+'.textContent'),counts.all.toLocaleString('zh-CN')+' 项');
   for(const width of widths) {
     await size(ctx,width);
-    assert.ok(await evaluate('(()=>{const title=document.createRange();title.selectNodeContents('+q('#desk-banner h1')+');return title.getClientRects().length===1 && '+sorting+'.getBoundingClientRect().width>0})()'),'single-line page title and visible sort at '+width);
+    assert.ok(await evaluate('(()=>{const title=document.createRange();title.selectNodeContents('+q('#desk-banner h1')+');return title.getClientRects().length===1 && [...document.querySelectorAll("[data-column] summary")].filter(el=>el.getBoundingClientRect().width>0).length===4})()'),'single-line page title and four visible column menus at '+width);
     assert.ok(await evaluate(`(()=>{
       const strip=document.querySelector('#desk-metrics'), toggle=document.querySelector('#page-tools-toggle');
       const r=toggle.getBoundingClientRect();
@@ -88,6 +90,31 @@ export async function checkPaymentRequest(ctx,id) {
     if (width===1440 || width===390) await accessibility(ctx,'付款审核工作台 '+width);
   }
   await size(ctx,1440);
+  const change=async (selector,value,event='change')=>evaluate(q(selector)+'.value='+JSON.stringify(value)+';'+q(selector)+'.dispatchEvent(new Event('+JSON.stringify(event)+',{bubbles:true}))');
+  for (const column of ['title','status','verdict','time']) {
+    for (const direction of ['asc','desc']) {
+      await click(q('#desk-'+column+'-head'));
+      await click(q('[data-column='+column+'] [data-direction='+direction+']'));
+      const params=new URLSearchParams({object:'payment',sort:column==='time'?'updated':column,dir:direction});
+      const ids=(await (await fetch(root+'/api/inbox?'+params)).json()).cases.map(c=>c.id);
+      await wait(q('[data-column='+column+']')+'.dataset.order==='+JSON.stringify(direction)+' && JSON.stringify('+visibleIds+')==='+JSON.stringify(JSON.stringify(ids)),'column order '+column+' '+direction);
+    }
+  }
+  const row=(await (await fetch(root+'/api/inbox?object=payment&q='+id)).json()).cases[0];
+  const day=new Date(row.created).toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'});
+  await click(q('#desk-title-head'));await change('#desk-title',row.title,'input');
+  await wait(q('[data-column=title]')+'.dataset.filtered==="true"','literal title filter');
+  await click(q('#desk-status-head'));await change('#desk-status',row.workflow_status);
+  await click(q('#desk-verdict-head'));await change('#desk-verdict',row.verdict || 'pending');
+  await click(q('#desk-time-head'));await change('#desk-sort','created');
+  await change('#desk-from',day,'input');await change('#desk-to',day,'input');await click(q('#desk-dates button'));
+  await click(q('#desk-title-head'));await click(q('[data-column=title] [data-direction=desc]'));
+  await call('Page.reload',{ignoreCache:true});
+  await wait('document.querySelectorAll("[data-column][data-filtered=true]").length===4 && '+q('#desk-sort')+'.value==="created" && '+q('[data-column=title]')+'.dataset.order==="desc" && '+visibleIds+'.includes('+JSON.stringify(id)+')','all four filters and the independent date field survive reload');
+  await click(q('#desk-status-head'));await click(q('[data-column=status] .column-clear'));
+  await wait('document.querySelectorAll("[data-column][data-filtered=true]").length===3 && '+q('#desk-status')+'.value==="all"','clearing one column keeps the other three');
+  await evaluate('location.hash="desk"');
+  await wait(q('#queue-count')+'.textContent==='+JSON.stringify(counts.all.toLocaleString('zh-CN')+' 项')+' && !document.querySelector("[data-filtered=true]")','all filters cleared at the desk entry');
   await openDebugIntake(ctx);
   assert.equal(await evaluate('document.querySelectorAll("#payment-payer").length'),1);
   await evaluate(q('#payment-total')+'.value="0.30";'+q('#add-payee')+'.click()');

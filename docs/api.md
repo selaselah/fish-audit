@@ -340,6 +340,8 @@ H05 还列有对应的成功回单、款项用途、交易状态及日期字段�
 
 本机服务的 `GET /api/walkthrough` 返回 `{"notes":[...]}`，按保存时间倒序排列。每条含 `id`、UTC 时间 `created`、意见 `text` 和页面定位 `context`。工作台可带 `queue=processing/pending_review/returned/approved`。资料处理面板使用 `dialog=checkpoint-dialog` 和所选控件的 `anchor`。在同一台机器上工作的 Codex 可直接读取这一清单。[本机走查清单](http://127.0.0.1:8000/api/walkthrough)
 
+在台账保存的意见可带 `sort`、`dir`、`time`、`from`、`to`、`q`、`title`、`profile`、`verdict` 和页码 `ledger_page`。任务速览另存 `screen=desk`、`dialog=case-preview` 和 `case_id`。打开定位链接时重新校验当前账号能访问的任务。
+
 业务人员在独立提单页记录意见时，`context.screen` 为 `apply`，`intake` 记录所选付款核对范围。回访链接恢复该企业、范围及所选控件。
 
 向同一地址 POST JSON 可保存意见。`id` 为前端生成的 32 位小写十六进制编号，`text` 为 1 至 2000 字。定位字段按页面校验，底稿记录关联案件、版次、原页等编号。首次写入返回 201，重试相同内容返回已有记录及 200，同一编号提交不同内容返回 409。走查记录与审计签收、原件和底稿版本分别存储。
@@ -562,7 +564,7 @@ H02 的 `inspection_coverage` 返回方式 `mode`、合同下限 `required`、�
 | 路径 | 内容 |
 | --- | --- |
 | `GET /` | 产品首页，浏览固定合成采购的合同、验收和回单，逐期查看付款条件。首页加载的字体、图像和演示均由同源提供。 |
-| `GET /app` | 工作台。本机审计员首次进入打开建议看板。企业模式根据会话进入登录页或所属工作区。 |
+| `GET /app` | 工作台。本机审计员首次进入打开付款台账，可从表头的显示设置改为按 AI 建议分组。企业模式根据会话进入登录页或所属工作区。 |
 | `GET /showcase/{filename}` | R7 分期采购公开 `contract.pdf`、`acceptance.pdf`、`transfer.pdf`。R9 签章公开 `signing-contract.pdf`。R11 设备检测公开 `inspection-contract.pdf`、`inspection-acceptance.pdf`。六份水印原件均有固定摘要。 |
 | `GET /workpaper/{id}`、`GET /w/{wid}/workpaper/{id}` | 校验版本及引文、发现参数，转入 `/app` 的相应底稿。旧的根路径片段书签和邀请链接在浏览器中转入相同工作区。 |
 
@@ -859,7 +861,9 @@ curl -F 'title=本月采购验收' -F 'files=@合同.docx' -F 'files=@发票.pdf
 
 | 路径 | 参数与返回 |
 | --- | --- |
-| `GET /inbox` | `q`、`profile`、`sort=updated/created`、`status=all/processing/pending_review/returned/approved`。默认 `view=list` 支持 `page` 和可选 `verdict=reject/review/pass/pending`，返回任务、队列计数、总数及页数。每笔任务的 `workflow_status` 为所属队列，`status` 保留具体执行状态。 |
+| `GET /inbox` | `q` 检索名称、提交人或任务编号，`title` 按任务名称做字面包含匹配。可组合 `object=all/payment/legacy`、`profile`、`status=all/processing/pending_review/returned/approved` 和 `verdict=reject/review/pass/pending`。默认 `view=list`，返回当前页的任务、队列计数、总数及页数。每笔任务的 `workflow_status` 为所属队列，`status` 保留具体执行状态。 |
+| `GET /inbox?sort=title&dir=asc` | `sort` 可选 `title/status/verdict/created/updated`，`dir` 可选 `asc/desc`。时间默认从晚到早，其余默认正序。AI 建议正序从建议不通过排到建议通过，尚无建议的任务始终排在末尾。先按所选字段排序，再按任务编号稳定分页。 |
+| `GET /inbox?time=created&from=2026-11-29&to=2026-11-29` | `from/to` 各自可省略，按北京时间包含起止日。`time=created/updated` 指定日期筛选字段，排序可以选另一列。日期格式错误、无效日期或起日迟于止日返回 400。 |
 | `GET /inbox?view=board` | 返回 `counts`、`total` 和四个 `lanes`。每组含完整命中数 `total` 和按所选顺序排在最前的至多三项 `cases`，来自同一数据库读事务。取某组的完整台账时沿用检索条件并设置 `view=list&verdict=组名`。 |
 | `GET /evidence` | `q`、`status=verified/pending/all`、`page`。返回本企业最新版本中命中的原文、证据编号、任务、文件、页码、核验状态及版本。需审计或管理权限 |
 
