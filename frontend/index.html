@@ -7,7 +7,7 @@
   <meta name="description" content="采购财会资料的核验、证据勾稽与付款底稿复核。">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
-  <title>Fish Audit · 审核工作台</title>
+  <title>审核工作台</title>
   <link rel="icon" href="/assets/fish-mark.png" type="image/png">
   <link rel="stylesheet" href="/brand.css">
   <link rel="stylesheet" href="/style.css">
@@ -131,7 +131,7 @@
   <header class="bar">
     <div class="wrap header-inner">
       <a class="skip" href="#content">跳到工作区</a>
-      <a class="brand fish-wordmark" id="workspace-home" href="/#workspaces" aria-label="Fish Audit 产品首页，选择工作台"><img src="/assets/fish-mark.png" width="36" height="36" alt="">Fish Audit</a>
+      <a class="workspace-mark" id="workspace-home" href="/#workspaces" aria-label="返回 Fish Audit 首页，选择工作台" title="返回首页，选择工作台"><img src="/assets/fish-mark.png" width="36" height="36" alt=""></a>
       <div class="desk-banner" id="desk-banner" tabindex="-1" hidden><h1>付款审核工作台</h1><span id="workspace-name"></span></div>
       <nav class="primary-nav" id="workspace-nav" aria-label="工作区操作" hidden>
         <a href="#apply" id="nav-apply" hidden>业务提单</a>
@@ -176,16 +176,19 @@
           <div class="desk-actions"><label class="search-field"><i aria-hidden="true" class="ui-glyph ic-search"></i><span class="visually-hidden">搜索任务、提交人或编号</span><input type="search" id="case-search" maxlength="100" placeholder="搜索任务、提交人或编号" aria-keyshortcuts="/"><kbd aria-hidden="true">/</kbd></label>
             <details class="desk-filters" id="desk-filters"><summary><i aria-hidden="true" class="ui-glyph ic-sliders2"></i>筛选<span id="filter-count" hidden></span></summary>
               <div class="selects"><label>审核对象<select id="desk-object"><option value="payment">付款申请</option><option value="legacy">历史资料底稿</option></select></label><label>核对范围<select id="desk-profile" aria-label="核对范围"><option value="">全部范围</option><option value="cn-procurement-full-settlement/v1">采购与付款</option><option value="cn-contract-performance/v1">分期付款</option><option value="cn-travel-reimbursement/v1">差旅报销</option><option value="cn-bank-contract-payment/v1">付款回单核对</option></select></label>
-              <label>排序<select id="desk-sort" aria-label="排序"><option value="updated">最近更新</option><option value="created">最近提交</option></select></label>
               <div id="desk-views" class="desk-views" role="group" aria-label="任务视图">
                 <button type="button" data-desk-view="list" aria-pressed="true">台账</button>
                 <button type="button" data-desk-view="board" aria-pressed="false">按 AI 建议分组</button>
               </div>
-              <label id="desk-density-label" class="density-choice" hidden><span>显示卡片详情</span><input id="desk-density" type="checkbox" role="switch"></label><button type="button" id="reset-filters">恢复默认</button></div>
+              <label id="desk-density-label" class="density-choice" hidden><span>显示卡片详情</span><input id="desk-density" type="checkbox" role="switch"></label><button type="button" id="reset-filters">重置筛选</button></div>
             </details></div>
         </div>
         <div id="verdict-filter" hidden></div>
         <p class="visually-hidden" id="desk-announcement" role="status"></p>
+        <div id="task-list-head" class="ledger-header ledger-row">
+          <span>任务名称</span><span>审核状态</span><span>AI 建议</span>
+          <select id="desk-sort" aria-label="任务排序，从新到旧"><option value="updated">最近更新</option><option value="created">最近提交</option></select>
+        </div>
         <div id="case-list"></div>
         <div class="pager" id="desk-pager"></div>
       </section>

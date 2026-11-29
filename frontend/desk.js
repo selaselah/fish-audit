@@ -181,7 +181,7 @@ const Desk = {
     list.replaceChildren(selector,board);
   },
   updateFilterBadge() {
-    const count = Number(Boolean($('#desk-profile').value)) + Number($('#desk-sort').value!=='updated') + Number($('#desk-object').value==='legacy');
+    const count = Number(Boolean($('#desk-profile').value)) + Number($('#desk-object').value==='legacy');
     $('#filter-count').hidden = count===0;
     $('#filter-count').textContent = String(count);
   },
@@ -305,6 +305,7 @@ const Desk = {
   },
   async load(epoch) {
     const route=Team.route().params;
+    $('#desk-sort').value=route.get('sort')==='created'?'created':'updated';
     const subject=route.get('object')==='legacy'?'legacy':'payment';
     const queue=route.get('queue');
     const filter=[...document.querySelectorAll('[data-metric]')].some(b=>b.dataset.metric===queue)?queue:'all';
@@ -350,6 +351,7 @@ const Desk = {
     }
     const focus=document.activeElement;
     const focused=['previewCase','caseId','laneChoice','moreLane'].find(k=>focus?.dataset[k]);
+    $('#task-list-head').dataset.view=view;
     if (view==='board') this.renderBoard(data); else renderList();
     if (focused && !focus.isConnected) {
       const restored=[...$('#case-list').querySelectorAll('a,button')].find(n=>n.dataset[focused]===focus.dataset[focused]);
@@ -404,7 +406,7 @@ const Desk = {
     };
     $('#desk-object').addEventListener('change',changeObject);
     $('#reset-filters').addEventListener('click',()=>{
-      $('#desk-profile').value=''; $('#desk-sort').value='updated'; $('#desk-object').value='payment'; changeObject();
+      $('#desk-profile').value=''; $('#desk-object').value='payment'; changeObject();
       options.open=false; options.querySelector('summary').focus();
     });
     document.addEventListener('pointerdown',event=>{if (options.open && !options.contains(event.target)) options.open=false;});
@@ -433,7 +435,13 @@ const Desk = {
     $('#case-search').addEventListener('input',()=>{
       clearTimeout(this.debounce); this.debounce=setTimeout(()=>{this.page=1;refresh();},200);
     });
-    for (const id of ['desk-sort','desk-profile']) $('#'+id).addEventListener('change',update);
+    $('#desk-profile').addEventListener('change',update);
+    $('#desk-sort').addEventListener('change',event=>{
+      const params=Team.route().params;
+      if (event.target.value==='created') params.set('sort','created'); else params.delete('sort');
+      history.replaceState(history.state,'',Team.hash('desk'+(params.size?'?'+params:'')));
+      this.page=1;refresh();
+    });
     for (const button of document.querySelectorAll('[data-metric],[data-filter]')) {
       button.addEventListener('click',()=>this.filter(button.dataset.filter || button.dataset.metric));
     }

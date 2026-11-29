@@ -196,11 +196,12 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     await mouse('#walk-save');await wait(q('#walk-status')+'.textContent.includes("已保存")','save the repinned note');
     assert.equal(await evaluate(q('#walk-text')+'.value'),'规则目录草稿','destination draft survives the other note');
     await press('#walk-close');
+    await evaluate(q('#desk-sort')+'.value="created";'+q('#desk-sort')+'.dispatchEvent(new Event("change"))');
     await mouse('#queue-returned');await wait(q('#queue-title')+'.textContent==="已驳回"','human return queue');
     await open();await press('#walk-pick');await mouse('#queue-returned');
     await type('演练 · 核对已驳回队列');await save();
     await mouse('#queue-all');await open();await press('#walk-saved');
-    await wait(q('#walk-history li a')+'?.href.includes("desk?queue=returned")','saved queue location');
+    await wait(q('#walk-history li a')+'?.href.includes("queue=returned") && '+q('#walk-history li a')+'.href.includes("sort=created")','saved queue and sort');
     await mouse('#walk-history li a');
     await wait(q('#queue-returned')+'?.matches(".walk-mark[aria-pressed=true]") && '+q('#queue-title')+'.textContent==="已驳回"','reopen the same workflow queue');
     await navigate('/workpaper/'+caseId+'?rev=1');await size(ctx,390);

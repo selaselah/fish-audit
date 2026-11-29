@@ -5,6 +5,62 @@ import {browserInput,inspect,openDebugIntake,openFeedback,openPageTools,size} fr
 import {checkFlatRows} from './payment-rows.mjs';
 
 const q=s=>'document.querySelector('+JSON.stringify(s)+')';
+export async function checkChatOriginals(ctx,id) {
+  const {root,call,evaluate,wait}=ctx, input=browserInput(ctx);
+  const base=root+'/api/cases/'+id, task=await (await fetch(base)).json();
+  assert.ok(task.title.startsWith('合成演练'));
+  const bundle=await (await fetch(base+'/reports/1')).json(), {report}=bundle;
+  const row=bundle.payment_rows[1], finding=report.findings.find(f=>row.checks.includes(f.id) && f.rule==='F03');
+  const fields=new Map(report.graph.facts.map(f=>[f.id,f]));
+  const pageIds=new Set(report.graph.nodes.filter(n=>n.type==='page').map(n=>n.id));
+  const cited=[...new Set(finding.evidence)].filter(ref=>row.facts.includes(ref) || pageIds.has(ref) && row.facts.some(id=>id.startsWith(ref+'/')));
+  const groups=Map.groupBy(cited,ref=>pageIds.has(ref)?ref:ref.slice(0,ref.lastIndexOf('/')));
+  const last=cited.find(ref=>fields.get(ref)?.field==='acceptance_result'), lastPage=last.slice(0,last.lastIndexOf('/'));
+  assert.ok(cited.length>2 && groups.size>=3 && cited.indexOf(last)>1);
+  const url=root+'/workpaper/'+id+'?rev=1&payrow='+row.key;
+  const check='#chat-result [data-chat-finding="'+finding.id+'"]', group=check+' .chat-originals';
+  for (const width of [1440,1024,820,768,390,320]) {
+    await size(ctx,width);
+    await call('Page.navigate',{url});await wait(q('#chat-result h3')+'?.textContent==="本行审核发现"','issued row');
+    assert.equal(await evaluate('document.title'),'付款审核底稿');
+    if (width<=1000) await input.click(q('#payment-chat-open'));
+    await input.click(q('#chat-result [data-status="'+finding.status+'"]'));
+    if (!await evaluate(q(check))) await input.click(q('#chat-result .chat-more'));
+    await input.click(q(check+' > summary'));
+    await wait(q(group)+'?.getClientRects().length','complete original index');
+    assert.match(await evaluate(q(group+' summary')+'.textContent'),new RegExp(groups.size+' 页 · '+cited.length+' 项'));
+    await input.click(q(group+' summary'));
+    await wait(q(group+' select')+'?.options.length==='+groups.size,'referenced pages');
+    for (const [index,[page,refs]] of [...groups].entries()) {
+      if (index) {
+        await evaluate(q(group+' [aria-label="下一引用页"]')+'.focus()');
+        await input.key('Enter');
+      }
+      await wait(q(group+' select')+'.value==='+JSON.stringify(page),'keyboard selects original page');
+      const displayed=await evaluate('[...document.querySelectorAll('+JSON.stringify(group+' [data-original-ref]')+')].map(a=>a.dataset.originalRef)');
+      assert.deepEqual(displayed,refs,'only the sources cited on this page, in their original order');
+    }
+    assert.equal(await evaluate(q(group+' select')+'.value'),lastPage);
+    await inspect(ctx,width,group,'payment-chat-originals');
+    await input.click(q(group+' [data-original-ref="'+last+'"]'));
+    await wait(q('#page-dialog')+'.open && '+q('.evidence-row.located')+'?.dataset.fact==='+JSON.stringify(last),'source opens at the cited acceptance line');
+    assert.equal(await evaluate(q('#reader-revision')+'.textContent'),'R1');
+    assert.ok(await evaluate('new URLSearchParams(location.hash.split("?")[1]).get("payrow")==='+JSON.stringify(row.key)));
+    if (width===390) {
+      await call('Page.reload',{ignoreCache:true});
+      await wait(q('#page-dialog')+'?.open && '+q('.evidence-row.located')+'?.dataset.fact==='+JSON.stringify(last),'reopen source from saved route');
+    }
+    const wholePage=cited.find(ref=>pageIds.has(ref));
+    if (width===1440 && wholePage) {
+      await input.key('Escape');
+      await evaluate(q(group+' select')+'.value='+JSON.stringify(wholePage)+';'+q(group+' select')+'.dispatchEvent(new Event("change"))');
+      await input.click(q(group+' [data-original-ref="'+wholePage+'"]'));
+      await wait(q('#attachment-preview')+'?.dataset.preview==='+JSON.stringify(wholePage)+' && '+q('.attachment-plane img')+'?.naturalWidth>0','the cited whole page opens inline');
+    }
+  }
+  console.log('PASS · R1 第 '+row.key+' 行，'+groups.size+' 页、'+cited.length+' 项引用全量核对、手机键盘切页、固定版次原行与刷新恢复');
+}
+
 export async function checkPaymentChatProgress(ctx) {
   const {root,call,evaluate,wait}=ctx,input=browserInput(ctx);
   assert.ok(!['8000','8010'].includes(new URL(root).port),'live submission uses a disposable local workspace');

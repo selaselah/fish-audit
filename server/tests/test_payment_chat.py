@@ -10,6 +10,7 @@ from urllib.error import HTTPError
 from unittest.mock import Mock, patch
 
 from main import create_app
+from payment_chat import selection
 from payment_request import PROFILE, normalize
 from storage import Store, encode
 
@@ -67,6 +68,44 @@ class PaymentChatTests(unittest.TestCase):
         for other in (self.base,self.base+"?payrow=2",url.replace("/1/chat","/2/chat")):
             self.assertEqual(self.client.get(other).json["turns"],[])
         self.assertEqual(self.client.get(self.base+"?payrow=99").status_code,404)
+
+    def test_named_and_recent_sources_survive_large_candidate_windows(self):
+        facts = [{"id":f"d01/p1/f{i}", "doc":"d01", "label":"验收结论", "field":"acceptance_result",
+                  "quote":"相同的识别引文", "status":"anchored", "source_line":{"number":i, "text":"原行 "+str(i)}}
+                 for i in range(1, 205)]
+        checks = [{"id":f"F03-{i}", "title":"付款依据", "detail":"验收情况待核", "status":"missing", "evidence":[f["id"]]}
+                  for i,f in enumerate(facts, 1)]
+        report = {"graph":{"facts":facts, "documents":[{"id":"d01", "ext":".pdf"}]}, "findings":checks, "result":{}}
+        history = [{"question":"上一条", "selection":{"kind":"evidence", "facts":["d01/p1/f203"], "findings":[]}}]
+        answer = {"answer":{"kind":"evidence", "refs":["d01/p1/f202"]}}
+        with patch("payment_chat.structured", return_value=(answer,self.trace)) as model:
+            saved = selection(report,None,history,"请打开字段 D01/P1/F202 的原行。")
+            payload = json.loads(model.call_args.args[2][0]["text"])
+        self.assertEqual(saved["facts"],["d01/p1/f202"])
+        self.assertEqual(len(payload["evidence"]),100)
+        self.assertEqual(payload["evidence"][0],["d01/p1/f202","验收结论","anchored","原行 202"])
+        self.assertIn("d01/p1/f203",[r[0] for r in payload["evidence"]])
+        self.assertEqual(len(payload["checks"]),180)
+        self.assertEqual(payload["checks"][0][0],"F03-202")
+        report["graph"]["documents"][0]["ext"] = ".jpg"
+        with patch("payment_chat.structured", return_value=(answer,self.trace)) as model:
+            selection(report,None,history,"给我 d01/p1/f202 的识别引文。")
+            self.assertEqual(json.loads(model.call_args.args[2][0]["text"])["evidence"][0][-1],"相同的识别引文")
+
+    def test_named_field_never_returns_an_unrelated_source_or_check(self):
+        report = self.store.report("synthetic",1)["report"]
+        for selected,question,row in [
+                ({"kind":"evidence","refs":["d02/p1/f1"]},"d01/p1/f1 的字段原文？",None),
+                ({"kind":"findings","refs":["F02-2"]},"d01/p1/f1 影响哪项检查？",None),
+                ({"kind":"summary"},"帮我看 d01/p1/f11。",None),
+                ({"kind":"evidence","refs":["d01/p1/f1"]},"请对照 d01/p1/f1 与 d02/p1/f1。",
+                 {"key":"1","checks":["F02-1"],"facts":["d01/p1/f1"]})]:
+            with self.subTest(selected=selected,question=question), patch("payment_chat.structured",return_value=({"answer":selected},self.trace)):
+                result = selection(report,row,[],question)
+                self.assertEqual((result["kind"],result["facts"],result["findings"]),("unsupported",[],[]))
+        with patch("payment_chat.structured",return_value=({"answer":{"kind":"findings","refs":["F02-2","F02-1"]}},self.trace)):
+            result = selection(report,None,[],"哪项检查引用 d01/p1/f1？")
+            self.assertEqual(result["findings"],["F02-1"])
 
     def test_invalid_model_references_and_duplicate_in_flight_questions(self):
         url=self.base+"?payrow=1"

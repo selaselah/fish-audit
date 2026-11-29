@@ -122,8 +122,7 @@ function peekButton(row,sequence) {
 function renderList() {
   const list = $('#case-list');
   const visible = state.cases;
-  const header = box('ledger-header ledger-row', ...['任务名称','审核状态','AI 建议', $('#desk-sort').value === 'updated' ? '最近更新' : '提交时间',''].map(label => el('span', label)));
-  list.replaceChildren(header);
+  list.replaceChildren();
   for (const row of visible) {
     const {title,training} = caseName(row);
     const metadata = el('span', [training ? '合成演练' : '',row.payer ? row.payer+' · ¥'+PaymentApplication.display(PaymentApplication.cents(row.payment_total))+' · '+row.recipient_count+' 行收款':profileName(row.profile)].filter(Boolean).join(' · '), 'small case-meta');

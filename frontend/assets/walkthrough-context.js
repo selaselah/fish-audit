@@ -108,6 +108,7 @@ function capturePosition(owner, element, pagePoint) {
     if (screen==='contracts' && owner?.id==='contract-upload-dialog') context.dialog=owner.id;
     if (screen==='desk' && document.getElementById('desk-object').value==='legacy') context.object='legacy';
     if (screen==='desk' && Object.hasOwn(deskQueues,state.filter)) context.queue=state.filter;
+    if (screen==='desk' && document.getElementById('desk-sort').value==='created') context.sort='created';
     if (screen==='apply' || screen==='desk' && owner?.id==='upload-dialog') {
       const profile=IntakeProfiles.find(p=>p.id===document.getElementById('upload-profile').value);
       if (profile) context.intake=profile.key;
@@ -397,6 +398,7 @@ export function returnUrl(c, workspace) {
     if (c.screen==='contracts' && c.dialog==='contract-upload-dialog') filters.set('new','1');
     if (c.screen==='desk' && Object.hasOwn(deskQueues,c.queue)) filters.set('queue',c.queue);
     if (c.screen==='desk' && c.object==='legacy') filters.set('object','legacy');
+    if (c.screen==='desk' && c.sort==='created') filters.set('sort','created');
     return base+c.screen+(filters.size?'?'+filters:'');
   }
   const query = new URLSearchParams(knownParams(new URLSearchParams(c.params), [...caseKeys,'preview']));

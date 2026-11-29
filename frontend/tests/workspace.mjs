@@ -111,8 +111,9 @@ function caseArgument(name) {
 const paymentCase = caseArgument('--payment-case');
 const paymentRequest = caseArgument('--payment-request');
 const chatCase = caseArgument('--payment-chat');
+const chatOriginals = caseArgument('--payment-chat-originals');
 const contractAccounts = caseArgument('--payment-contract-accounts');
-const receiptRows = chatCase || caseArgument('--payment-rows') || caseArgument('--payment-receipt-rows');
+const receiptRows = chatCase || chatOriginals || caseArgument('--payment-rows') || caseArgument('--payment-receipt-rows');
 const supplementCase = caseArgument('--supplement-case');
 const peerCase = caseArgument('--peer-case');
 const fieldCase = caseArgument('--field-case');
@@ -390,6 +391,9 @@ try {
     await checkNavigation({root,call,evaluate,wait},navCase);
   } else if (contractAccounts) {
     await checkContractAccountRows({root,call,evaluate,wait},contractAccounts);
+  } else if (chatOriginals) {
+    const {checkChatOriginals}=await import('./payment-chat.mjs');
+    await checkChatOriginals({root,call,evaluate,wait},chatOriginals);
   } else if (chatCase) {
     const {checkPaymentChat}=await import('./payment-chat.mjs');
     await checkPaymentChat({root,call,evaluate,wait},chatCase,process.argv.includes('--live'));
@@ -2307,7 +2311,7 @@ try {
     await wait('!!document.querySelector(".case-link")','seeded workbench');
     for (const width of [1440,1024,820,768,390,320]) {
       await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<600});
-      const layout = await evaluate('({width:innerWidth,content:document.documentElement.scrollWidth,brand:document.querySelector(".brand").getBoundingClientRect().right,rail:document.querySelector(".bar").getBoundingClientRect().right})');
+      const layout = await evaluate('({width:innerWidth,content:document.documentElement.scrollWidth,brand:document.querySelector("#workspace-home").getBoundingClientRect().right,rail:document.querySelector(".bar").getBoundingClientRect().right})');
       assert.ok(layout.content<=layout.width+1 && layout.brand<=layout.rail+1,'workbench layout at '+width);
     }
     await evaluate('const search=document.querySelector("#case-search");search.value="收款账户变更与超付";search.dispatchEvent(new Event("input"))');

@@ -6,7 +6,16 @@ const PaymentChat = (() => {
 
   function paperLink(ctx,text,params,cls='chat-link') {
     const query=new URLSearchParams({rev:String(ctx.rev),...(ctx.row?{payrow:ctx.row.key}:{}),...params});
-    const a=Team.paperLink(text,ctx.id,cls,query);
+    const a=Team.paperLink(text,ctx.id,cls,query,params.fact?target=>{
+      const route=Team.route(), fact=ctx.index.facts.get(params.fact);
+      if (!fact || current!==ctx || route.id!==(Team.current?.id || null) || route.page!=='case/'+ctx.id ||
+          state.bundle?.sha256!==ctx.bundle.sha256 || (PaymentRows.scope()?.key || '')!==(ctx.row?.key || '')) return false;
+      if ($('#payment-chat-drawer').open) closeDrawer();
+      if (location.hash!==target) history.pushState(history.state,'',target);
+      state.openedCitation=target;
+      openPage(fact.doc,fact.page,fact.id);
+      return true;
+    }:undefined);
     a.addEventListener('click',e=>{
       if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && $('#payment-chat-drawer').open) $('#payment-chat-drawer').close();
     });
@@ -40,14 +49,76 @@ const PaymentChat = (() => {
     more.append(el('summary','其余 '+(sources.length-2)+' 条提单来源'),...sources.slice(2));
     return [...sources.slice(0,2),more];
   }
+  function sourceLine(ctx,fact) {
+    if (!fact || MandateOriginals.images.has(ctx.index.documents.get(fact.doc)?.ext)) return null;
+    const line=fact.source_line;
+    return Number.isSafeInteger(line?.number) && line.number>0 && line.text?line:null;
+  }
+  function originalPages(ctx,finding) {
+    const pages=new Map();
+    for (const ref of new Set(finding.evidence)) {
+      const fact=ctx.index.facts.get(ref);
+      const pageRef=fact?fact.doc+'/p'+fact.page:ref;
+      if (!fact && ctx.index.nodes.get(ref)?.type!=='page') continue;
+      if (ctx.row && (fact?!ctx.rowFacts.has(ref):!ctx.row.facts.some(id=>id.startsWith(pageRef+'/')))) continue;
+      const doc=fact?.doc || pageRef.split('/')[0], number=fact?.page || Number(pageRef.slice(doc.length+2));
+      const manifest=ctx.index.documents.get(doc);
+      if (!Number.isSafeInteger(number) || number<1 || !manifest || number>manifest.pages) continue;
+      if (!pages.has(pageRef)) pages.set(pageRef,{ref:pageRef,doc,name:manifest.name,number,sources:[]});
+      pages.get(pageRef).sources.push({ref,fact});
+    }
+    return [...pages.values()];
+  }
+  function originalLink(ctx,page,{ref,fact},includePage) {
+    const params=fact?{fact:ref}:{walktab:'evidence',preview:page.ref};
+    const link=paperLink(ctx,'',params,'chat-source chat-original-link');
+    link.dataset.originalRef=ref;
+    const label=fact?.label || fact?.field || '查看整页', line=sourceLine(ctx,fact);
+    const position=line?'第 '+line.number+' 行':'';
+    const locator=[includePage?page.name+' · 第 '+page.number+' 页':'',position].filter(Boolean).join(' · ');
+    const status=fact?.status && (fact.status!=='anchored' || !line)?statusName(fact.status):'';
+    link.append(el('span',label),el('small',[locator,status].filter(Boolean).join(' · ')));
+    if (!includePage) link.append(el('span',page.name+' · 第 '+page.number+' 页','visually-hidden'));
+    link.title=ref;
+    return link;
+  }
   function citations(ctx,f) {
-    const allowed=ctx.row && new Set(ctx.row.facts);
-    const originals=f.evidence.filter(ref=>!allowed || allowed.has(ref)).map(ref=>ctx.index.facts.get(ref)).filter(Boolean).slice(0,2).map(fact=>{
-      const a=paperLink(ctx,(fact.label || fact.field)+' · 第 '+fact.page+' 页',{fact:fact.id},'chat-source');
-      a.prepend(glyph('file-earmark-text'));a.title=(fact.name || '')+' · '+(fact.source_line?.text || fact.quote);
-      return a;
+    const sources=submittedSources(ctx,f), pages=originalPages(ctx,f);
+    const count=pages.reduce((sum,page)=>sum+page.sources.length,0);
+    if (count<=2) return [...sources,...pages.flatMap(page=>page.sources.map(s=>originalLink(ctx,page,s,true)))];
+    const group=lazyFold('原件依据',()=>{
+      const list=el('ul','','chat-original-list');
+      const show=page=>list.replaceChildren(...page.sources.map(source=>{
+        const li=el('li');li.append(originalLink(ctx,page,source,false));return li;
+      }));
+      const label=page=>{
+        const duplicate=pages.some(other=>other.doc!==page.doc && other.name===page.name);
+        return page.name+(duplicate?' ('+page.doc+')':'')+' · 第 '+page.number+' 页';
+      };
+      show(pages[0]);
+      if (pages.length===1) return [el('small',label(pages[0]),'chat-original-page'),list];
+      const select=el('select');select.setAttribute('aria-label','选择引用的原件页');
+      for (const page of pages) select.append(new Option(label(page),page.ref));
+      function step(offset,name) {
+        const button=action(offset<0?'‹':'›',()=>change(select.selectedIndex+offset),'chat-page-step');
+        button.setAttribute('aria-label',name);button.title=name;
+        return button;
+      }
+      const previous=step(-1,'上一引用页'), next=step(1,'下一引用页');
+      const status=el('span','','visually-hidden');status.setAttribute('role','status');
+      function change(index) {
+        const active=document.activeElement;
+        select.selectedIndex=index;show(pages[index]);status.textContent=label(pages[index]);
+        previous.disabled=index===0;next.disabled=index===pages.length-1;
+        if ((active===previous || active===next) && active.disabled) select.focus({preventScroll:true});
+      }
+      previous.disabled=true;
+      select.onchange=()=>change(select.selectedIndex);
+      return [box('chat-source-pager',select,previous,next,status),list];
     });
-    return [...submittedSources(ctx,f),...originals];
+    group.className='chat-originals';
+    group.querySelector('summary').append(el('small',pages.length+' 页 · '+count+' 项'));
+    return [...sources,group];
   }
   function checkDisclosure(ctx,f) {
     const fold=el('details','','chat-disclosure'), header=el('summary','','chat-check');
@@ -144,10 +215,12 @@ const PaymentChat = (() => {
       }
     } else if (answer.kind==='evidence') {
       for (const ref of answer.facts) {
-        const f=ctx.index.facts.get(ref);if (!f || ctx.row && !ctx.row.facts.includes(ref)) continue;
+        const f=ctx.index.facts.get(ref);if (!f || ctx.row && !ctx.rowFacts.has(ref)) continue;
+        const line=sourceLine(ctx,f), page={name:ctx.index.documents.get(f.doc)?.name || f.name,number:f.page};
         const item=box('chat-answer-check',el('strong',f.label),el('small',statusName(f.status),'chat-proof-state'));
-        item.append(el('blockquote',f.field.includes('account')?'账号见原页':f.source_line?.text || f.quote),
-          paperLink(ctx,f.name+' · 第 '+f.page+' 页',{fact:f.id},'chat-source'));card.append(item);
+        item.append(el('small',line?'原页文字':'识别引文','chat-quote-kind'),
+          el('blockquote',f.field.includes('account')?'账号见原页':line?.text || f.quote),
+          originalLink(ctx,page,{ref:f.id,fact:f},true));card.append(item);
       }
     } else card.append(el('p','这版底稿中没有足以回答这个问题的依据。'));
     return card;
@@ -308,6 +381,7 @@ const PaymentChat = (() => {
     $('#chat-turns').replaceChildren();$('#chat-prompts').replaceChildren();$('#chat-older').hidden=true;notice('');
     if (bundle) {
       ctx.index=graphIndex(bundle.report.graph);
+      ctx.rowFacts=row && new Set(row.facts);
       const allowed=row && new Set([...row.checks,...row.terms || []]);
       ctx.findings=new Map(bundle.report.findings.filter(f=>!allowed || allowed.has(f.id)).map(f=>[f.id,f]));
       $('#chat-result').replaceChildren(el('small','审核助手 · R'+rev,'chat-byline'),resultCard(ctx));

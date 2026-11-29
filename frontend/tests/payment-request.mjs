@@ -33,6 +33,17 @@ export async function checkPaymentRequest(ctx,id) {
   await wait(q('#queue-all strong')+'?.textContent.match(/^[0-9]/)','payment inbox');
   await wait(q('#queue-all')+'.classList.contains("walk-mark") && document.activeElement.id==="queue-all"','existing walkthrough returns to all payments');
   assert.equal(await evaluate(q('header #desk-banner h1')+'.textContent'),'付款审核工作台');
+  assert.ok(await evaluate(q('#workspace-home')+'.innerText.trim()==="" && '+q('#workspace-home img')+'.naturalWidth>0 && '+q('#workspace-home')+'.ariaLabel.includes("首页")'));
+  const sorting=q('#task-list-head #desk-sort');
+  assert.ok(await evaluate(sorting+' && !'+q('#desk-filters')+'.contains('+sorting+')'));
+  await evaluate(sorting+'.value="created";'+sorting+'.dispatchEvent(new Event("change",{bubbles:true}))');
+  const recent=(await (await fetch(root+'/api/inbox?object=payment&sort=created')).json()).cases.map(item=>item.id);
+  const visibleIds='[...document.querySelectorAll("#case-list [data-case-id]")].map(a=>a.dataset.caseId)';
+  await wait('JSON.stringify('+visibleIds+')==='+JSON.stringify(JSON.stringify(recent)),'rows follow submission order');
+  await call('Page.reload',{ignoreCache:true});
+  await wait(sorting+'?.value==="created" && JSON.stringify('+visibleIds+')==='+JSON.stringify(JSON.stringify(recent)),'sort and rows survive reload');
+  await evaluate(sorting+'.value="updated";'+sorting+'.dispatchEvent(new Event("change",{bubbles:true}))');
+  assert.equal(await evaluate('document.title'),'付款审核工作台');
   assert.ok(await evaluate(q('#payment-subnav')+'.hidden && !'+q('#connection')+'.hidden && '+q('#queue-all')+'.closest(".board").contains('+q('#case-list')+')'));
   assert.equal(await evaluate(q('#desk-views [data-desk-view=list]')+'.ariaPressed'),'true');
   assert.equal(await evaluate(q('#new-case')+'.getClientRects().length'),0);
@@ -55,6 +66,7 @@ export async function checkPaymentRequest(ctx,id) {
   assert.equal(await evaluate(q('#queue-count')+'.textContent'),counts.all.toLocaleString('zh-CN')+' 项');
   for(const width of widths) {
     await size(ctx,width);
+    assert.ok(await evaluate('(()=>{const title=document.createRange();title.selectNodeContents('+q('#desk-banner h1')+');return title.getClientRects().length===1 && '+sorting+'.getBoundingClientRect().width>0})()'),'single-line page title and visible sort at '+width);
     assert.ok(await evaluate(`(()=>{
       const strip=document.querySelector('#desk-metrics'), toggle=document.querySelector('#page-tools-toggle');
       const r=toggle.getBoundingClientRect();

@@ -12,7 +12,7 @@ const Team = {
   },
   hash(page) { return '#' + (this.current ? 'w/' + this.current.id + '/' : '') + page; },
   workspaceEntry() { return /^#(desk|contracts)$/.exec(location.hash)?.[1]; },
-  paperLink(label, caseId, className, params) {
+  paperLink(label, caseId, className, params, openInPlace) {
     const suffix = params ? '?'+params : '';
     const path = (this.current ? '/w/'+this.current.id : '')+'/workpaper/'+caseId+suffix;
     const target = this.hash('case/'+caseId+suffix);
@@ -21,6 +21,7 @@ const Team = {
       if (anchor.target && anchor.target !== '_self') return;
       if (event.button===0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
         event.preventDefault();
+        if (openInPlace?.(target)) return;
         if (location.hash===target) { state.openedCitation=null; refresh(); }
         else location.hash = target;
       }
@@ -37,6 +38,9 @@ const Team = {
   syncNav(view,paymentView) {
     const signed = this.session.user;
     const guest = !signed && this.session.mode === 'saas';
+    const titles={desk:'付款审核工作台',case:'付款审核底稿',contracts:'合同审核',contract:'合同审核详情',
+      apply:'新建付款申请',library:'证据检索',rules:'规则依据',team:'企业成员',account:'企业工作区'};
+    document.title=titles[view] || '审核工作台';
     $('#workspace-home').href = this.current ? '/?workspace='+this.current.id+'#workspaces' : '/#workspaces';
     $('#nav-apply').hidden = this.current?.role !== 'employee' || ['contract','contracts'].includes(view);
     $('#nav-apply').href = this.hash('apply');

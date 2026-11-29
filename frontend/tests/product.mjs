@@ -290,7 +290,7 @@ export async function checkProduct({root,call,evaluate,wait}) {
   assert.equal(await evaluate('location.pathname'),'/app');
   await call('Page.navigate',{url:root+'/#rules'});
   await wait('location.pathname==="/app" && !document.querySelector("#rules").hidden','legacy rules bookmark');
-  await evaluate(select('.fish-wordmark')+'.click()');
+  await evaluate(select('#workspace-home')+'.click()');
   await wait('location.pathname==="/" && !!document.querySelector("#hero-title")','return to product site');
   await checkPublicInspection({root,call,evaluate,wait});
   await checkPublicCompare({root,call,evaluate,wait});
@@ -312,10 +312,10 @@ export async function checkReviewDesign({root,call,evaluate,wait}, caseId) {
   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'/',code:'Slash'});
   assert.equal(await evaluate('document.activeElement.id'),'case-search');
   await call('Input.dispatchKeyEvent',{type:'keyUp',key:'/',code:'Slash'});
-  await evaluate('document.querySelector("#desk-filters summary").click();document.querySelector("#desk-sort").value="created";document.querySelector("#desk-sort").dispatchEvent(new Event("change"))');
-  assert.equal(await evaluate('document.querySelector("#filter-count").innerText'),'1');
-  await evaluate('document.querySelector("#reset-filters").click()');
-  assert.ok(await evaluate('document.querySelector("#filter-count").hidden && !document.querySelector("#desk-filters").open && document.querySelector("#desk-sort").value==="updated"'));
+  await evaluate('document.querySelector("#desk-sort").value="created";document.querySelector("#desk-sort").dispatchEvent(new Event("change"))');
+  assert.ok(await evaluate('document.querySelector("#filter-count").hidden && location.hash.includes("sort=created")'));
+  await evaluate('document.querySelector("#desk-filters summary").click();document.querySelector("#reset-filters").click()');
+  assert.ok(await evaluate('document.querySelector("#filter-count").hidden && !document.querySelector("#desk-filters").open && document.querySelector("#desk-sort").value==="created"'));
   await evaluate('document.querySelector("#desk-object").value="legacy";document.querySelector("#desk-object").dispatchEvent(new Event("change"))');
   await evaluate('document.querySelector("#desk-filters summary").click();document.querySelector("[data-desk-view=board]").click();document.querySelector("#desk-filters summary").click()');
   await evaluate('document.querySelector("#case-search").value="合成演练";document.querySelector("#case-search").dispatchEvent(new Event("input"))');
@@ -324,7 +324,7 @@ export async function checkReviewDesign({root,call,evaluate,wait}, caseId) {
   assert.ok(await evaluate('[...document.querySelectorAll(".case-link")].every(a=>a.getAttribute("aria-label")?.startsWith("合成演练 · "))'));
   await evaluate('document.activeElement.blur()');
   await evaluate('Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{}))).then(()=>true)');
-  const board=await (await fetch(root+'/api/inbox?view=board&object=legacy&q='+encodeURIComponent('合成演练'))).json();
+  const board=await (await fetch(root+'/api/inbox?view=board&object=legacy&sort=created&q='+encodeURIComponent('合成演练'))).json();
   await wait('performance.getEntriesByType("resource").some(r=>{const u=new URL(r.name);return u.pathname==="/api/inbox" && u.searchParams.get("q")==="合成演练" && u.searchParams.get("view")==="board"}) && !!document.querySelector(".verdict-board")','filtered board has finished loading');
   const buckets=Object.entries(board.lanes).filter(([id,lane])=>id!=='pending' || lane.total);
   for (const [id,lane] of buckets) {
@@ -356,7 +356,7 @@ export async function checkReviewDesign({root,call,evaluate,wait}, caseId) {
   await evaluate('document.querySelector("#queue-all").click()');
   await wait('document.querySelector("#queue-count").textContent==='+JSON.stringify(board.total.toLocaleString('zh-CN')+' 项')+' && document.querySelector("#verdict-filter").hidden','all tasks clears the recommendation while keeping the search');
   await call('Page.reload');
-  await wait('!!document.querySelector(".ledger-header") && document.querySelector("[data-desk-view=list]").getAttribute("aria-pressed")==="true"','preferred view on reload');
+  await wait('!!document.querySelector("#task-list-head[data-view=list]") && document.querySelector("[data-desk-view=list]").getAttribute("aria-pressed")==="true"','preferred view on reload');
   await evaluate('document.querySelector("#desk-filters summary").click();document.querySelector("[data-desk-view=board]").click();document.querySelector("#desk-filters summary").click()');
   await wait('!!document.querySelector(".verdict-board")','restore grouped view');
   await call('Page.reload');await wait('!!document.querySelector(".verdict-board")','explicit board preference survives reload');

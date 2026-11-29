@@ -54,6 +54,7 @@ def check_context(value):
     if screen == "desk":
         patterns["object"] = r"legacy|payment"
         patterns["queue"] = r"processing|pending_review|returned|approved"
+        patterns["sort"] = r"created"
     if screen == "contract":
         patterns["contract_id"] = r"[a-f0-9]{32}"
         if "contract_id" not in value:
