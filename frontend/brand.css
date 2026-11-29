@@ -100,13 +100,31 @@
 .ic-card-checklist::before { content: "\f224"; }
 .ic-paperclip::before { content: "\f4b3"; }
 .walk-launch {
-  position:fixed; inset:auto max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) auto;
-  z-index:35; display:inline-flex; justify-content:center; align-items:center; gap:6px;
+  display:inline-flex; justify-content:center; align-items:center; gap:6px;
   min-height:44px; padding:4px 12px; border:1px solid var(--field-line); border-radius:8px;
   color:var(--secondary); background:var(--surface); box-shadow:0 2px 8px #20243114;
   font:550 .8rem/1.4 var(--font-ui); cursor:pointer;
 }
 .walk-launch:hover,.walk-launch:focus-visible { color:var(--accent-hover); border-color:var(--accent); }
+.page-tools { position:fixed; z-index:35; inset:auto max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) auto; margin:0; }
+.page-tools[hidden],.page-tools:not([open]) .page-tools-list { display:none; }
+.page-tools > summary { display:grid; place-items:center; width:46px; height:46px; padding:0; list-style:none; cursor:pointer;
+  color:#fff; background:var(--ink); border:1px solid var(--ink); border-radius:50%; box-shadow:0 3px 12px #18263d2a; }
+.page-tools > summary::-webkit-details-marker { display:none; }
+.page-tools > summary span { font:600 15px/1 var(--font-ui); letter-spacing:2px; padding-left:2px; }
+.page-tools:has(.walk-launch[data-picking]) > summary { width:auto; padding-inline:14px; background:var(--accent); }
+.page-tools:has(.walk-launch[data-picking]) > summary span { font-size:.85rem; letter-spacing:0; padding:0; }
+.page-tools > summary:hover,.page-tools[open] > summary { background:var(--accent-hover); border-color:var(--accent-hover); }
+.page-tools-list { position:absolute; inset:auto 0 calc(100% + 8px) auto; width:max-content; min-width:170px; max-width:calc(100vw - 36px);
+  padding:5px; background:var(--surface); border:1px solid var(--line); border-radius:9px; box-shadow:0 8px 24px #1d2d4724; }
+.page-tools-list .walk-launch,.page-tools-list a { display:flex; position:static; justify-content:flex-start; align-items:center; gap:10px; width:100%; min-height:44px;
+  padding:8px 11px; border:0; border-radius:5px; background:transparent; color:var(--ink); font:550 .88rem/1.5 var(--font-ui); text-decoration:none; box-shadow:none; }
+.page-tools-list :is(.walk-launch,a):is(:hover,:focus-visible) { background:var(--soft); color:var(--accent-hover); }
+#desk-debug { margin-top:3px; padding-top:4px; border-top:1px solid var(--line); }
+#desk-debug small { display:block; padding:4px 11px 0; font:500 .75rem/1.5 var(--font-ui); color:var(--muted); }
+body.walk-docked > .page-tools { inset-inline-end:calc(var(--walk-rail-width) + 14px); }
+html:has(body > .page-tools:not([hidden])) { scroll-padding-bottom:calc(68px + env(safe-area-inset-bottom)); }
+body:has(> .page-tools:not([hidden])) { padding-bottom:calc(68px + env(safe-area-inset-bottom)); }
 dialog button.walk-launch { position:static; display:inline-flex; width:auto; white-space:nowrap; margin-inline-start:auto; flex-shrink:0; border-color:var(--line); box-shadow:none; }
 .walk-mark,.walk-selected { outline:3px solid var(--accent)!important; outline-offset:2px; }
 .ic-eye::before { content: "\f341"; }

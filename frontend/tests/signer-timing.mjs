@@ -76,8 +76,9 @@ export async function checkSignerTiming(ctx, id, revision) {
     if (id && width<650) {
       await evaluate('scrollTo({top:0,behavior:"instant"})');
       await wait(q(bar)+'===null','walkthrough tools leave the other workpaper sections free');
-      const topBar=await evaluate('(()=>{const r='+q('body > #walk-launch')+'.getBoundingClientRect();return [r.left,r.right-innerWidth]})()');
-      assert.ok(topBar.every(n=>Math.abs(n)<=1));
+      await wait(q('#page-tools-toggle')+'?.getClientRects().length','page tools in the workpaper');
+      const margins=await evaluate('(()=>{const r='+q('#page-tools-toggle')+'.getBoundingClientRect();return [innerWidth-r.right,innerHeight-r.bottom]})()');
+      assert.ok(margins.every(n=>n>=0 && n<=24));
       await evaluate(q(panel)+'.scrollIntoView({block:"center",behavior:"instant"})');
       await wait(q(bar+' > #walk-launch')+'!=null','mobile feedback and current original');
       const edges=await evaluate('(()=>{const r='+q(bar)+'.getBoundingClientRect();return [r.left,r.right-innerWidth,r.bottom-innerHeight]})()');

@@ -70,7 +70,6 @@
   margin-inline-end:var(--walk-rail-width);
 }
 .walk-docked .site-header { inset-inline-end:var(--walk-rail-width); }
-.walk-docked > #walk-launch { inset-inline-end:calc(var(--walk-rail-width) + 14px); }
 .walk-docked dialog:modal {
   inset-inline:12px calc(var(--walk-rail-width) + 12px); margin-inline:auto;
   max-width:calc(100% - var(--walk-rail-width) - 24px);

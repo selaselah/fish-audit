@@ -131,11 +131,10 @@
   <header class="bar">
     <div class="wrap header-inner">
       <a class="skip" href="#content">跳到工作区</a>
-      <a class="brand fish-wordmark" href="/" aria-label="Fish Audit 产品首页"><img src="/assets/fish-mark.png" width="36" height="36" alt="">Fish Audit</a>
-      <nav class="primary-nav" aria-label="主导航">
-        <a href="#desk" id="nav-desk">付款审核</a>
+      <a class="brand fish-wordmark" id="workspace-home" href="/#workspaces" aria-label="Fish Audit 产品首页，选择工作台"><img src="/assets/fish-mark.png" width="36" height="36" alt="">Fish Audit</a>
+      <div class="desk-banner" id="desk-banner" tabindex="-1" hidden><h1>付款审核工作台</h1><span id="workspace-name"></span></div>
+      <nav class="primary-nav" id="workspace-nav" aria-label="工作区操作" hidden>
         <a href="#apply" id="nav-apply" hidden>业务提单</a>
-        <a href="#contracts" id="nav-contracts">合同审核</a>
         <a href="#team" id="nav-team" hidden>企业成员</a>
       </nav>
       <div class="rail-footer">
@@ -144,17 +143,13 @@
         <a class="account-link" id="nav-account" href="#account">企业登录</a>
       </div>
     </div>
-    <div class="wrap desk-banner" id="desk-banner" hidden>
-      <div><h1>付款审核工作台</h1><span id="workspace-name"></span></div>
-      <div class="desk-utilities"><span id="desk-feedback"></span><details id="desk-debug" hidden><summary>调试</summary><a href="#apply" id="new-case">模拟新建付款申请</a></details></div>
-    </div>
   </header>
   <main class="wrap" id="content" tabindex="-1">
     <nav class="payment-subnav" id="payment-subnav" aria-label="付款审核工具" hidden>
       <a href="#desk" id="payment-ledger-link">付款台账</a>
       <a href="#library" id="nav-library">证据检索</a>
       <a href="#rules" id="nav-rules">规则依据</a>
-      <span id="payment-mobile-tools"><span id="payment-mobile-feedback"></span><button id="payment-chat-open" type="button" aria-haspopup="dialog" aria-controls="payment-chat-drawer" hidden>AI 助手</button></span>
+      <span id="payment-mobile-tools"><button id="payment-chat-open" type="button" aria-haspopup="dialog" aria-controls="payment-chat-drawer" hidden>AI 助手</button></span>
     </nav>
     <section id="account" hidden>
       <div class="heading"><h1 id="account-title">企业工作区</h1></div>
@@ -242,7 +237,6 @@
           <header class="chat-head">
             <span class="chat-mark" aria-hidden="true">AI</span>
             <div><h2 id="payment-chat-title">付款审核助手</h2><div class="chat-context"><p id="chat-scope"></p><button id="chat-result-jump" class="text-button" type="button" hidden>查看审核卡</button></div></div>
-            <span id="chat-feedback"></span>
             <button type="button" id="chat-dismiss" class="icon-button" aria-label="关闭付款审核助手"><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button>
           </header>
           <div class="chat-scroll" role="region" aria-label="审核对话" tabindex="0">
@@ -407,6 +401,12 @@
       </form>
     </div>
   </dialog>
+  <details class="page-tools" id="page-tools" hidden>
+    <summary id="page-tools-toggle" aria-label="页面工具" title="页面工具"><span aria-hidden="true">•••</span></summary>
+    <div class="page-tools-list"><div id="page-tools-feedback"></div>
+      <div id="desk-debug" hidden><small>本机调试</small><a id="new-case" href="#apply"><i class="ui-glyph ic-plus-lg" aria-hidden="true"></i>模拟新建付款申请</a></div>
+    </div>
+  </details>
   <noscript>请启用 JavaScript 以使用审核工作台。</noscript>
 </body>
 </html>

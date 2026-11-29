@@ -18,10 +18,6 @@
 .paper-procedure-details > summary { min-height:44px; align-content:center; font-weight:570; color:var(--accent-hover); }
 .findings-queue .queue-step,.findings-queue .performance-jump { min-height:44px; }
 .findings-queue .queue-step { width:44px; }
-@media (max-width:650px) {
-  html:has(body > #walk-launch):has(#case:not([hidden])) { scroll-padding-bottom:calc(64px + env(safe-area-inset-bottom)); }
-  body:has(> #walk-launch):has(#case:not([hidden])) { padding-bottom:calc(64px + env(safe-area-inset-bottom)); }
-}
 .queue-sources { grid-column:1/-1; min-width:0; border-top:1px solid var(--line); padding-top:12px; }
 .queue-sources h3 { margin:0 0 8px; font-size:1rem; font-weight:650; line-height:1.4; }
 .queue-sources h3 small { margin-left:10px; color:var(--secondary); font-size:.8rem; font-weight:500; }

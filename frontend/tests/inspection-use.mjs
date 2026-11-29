@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {browserInput,inspect,size} from './review-screen.mjs';
+import {browserInput,inspect,openFeedback,size} from './review-screen.mjs';
 import {checkApprovalChange} from './approval-changes.mjs';
 
 export async function checkInspectionUse(ctx,cid) {
@@ -138,7 +138,7 @@ export async function checkInspectionUse(ctx,cid) {
     const cardNote=term?'建议把合同点名的人和审批单列的人并排呈现。':time?'希望这两个时刻同时注明各自来自哪张单据。':row.field?'建议在审批日期旁显示银行扣款日。':'建议付款检查并排显示这句用途限制和实际审批依据。';
     const pageNote=term?'希望在这条共同签批约定旁能看到本期审批单。':time?'建议从银行回单的这一行直接跳到签批原件。':'希望从原件这一行也能回看付款审批。';
     async function compose(text,pick) {
-      await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','compose on site');
+      await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','compose on site');
       await evaluate(q('#walk-text')+'.value='+JSON.stringify(text)+';'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
       if (pick) {
         await click('#walk-pick');await browserInput(ctx).tap(q(pick));
@@ -148,8 +148,8 @@ export async function checkInspectionUse(ctx,cid) {
       await click('#walk-save');await wait('!'+q('#walk-dialog')+'.open','persist feedback');
     }
     const notebook=async()=>{
-      await go(root+'/app#desk');await wait(visible('#desk')+' && '+visible('#desk-feedback > #walk-launch'),'workbench');
-      await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','notebook');
+      await go(root+'/app#desk');await wait(visible('#desk')+' && '+visible('#page-tools-toggle'),'workbench');
+      await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','notebook');
       await click('#walk-saved');await wait(visible('#walk-history li a'),'saved links');
     };
     await compose(cardNote,control);await click(control);await located();await compose(pageNote);

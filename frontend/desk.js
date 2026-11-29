@@ -395,9 +395,6 @@ const Desk = {
       returned:'exclamation-diamond',approved:'shield-check'};
     for (const button of document.querySelectorAll('[data-metric]')) button.querySelector('span').prepend(glyph(icons[button.dataset.metric]));
     const options=$('#desk-filters');
-    const debug=$('#desk-debug');
-    document.addEventListener('pointerdown',event=>{if (debug.open && !debug.contains(event.target)) debug.open=false;});
-    debug.addEventListener('keydown',event=>{if (event.key==='Escape') {debug.open=false;debug.querySelector('summary').focus();}});
     const update=()=>{this.page=1; this.updateFilterBadge(); refresh();};
     const changeObject=()=>{
       const params=Team.route().params;

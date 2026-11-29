@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {accessibility,browserInput,size} from './review-screen.mjs';
+import {accessibility,browserInput,openFeedback,size} from './review-screen.mjs';
 
 const q=s=>'document.querySelector('+JSON.stringify(s)+')';
 export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
@@ -25,11 +25,11 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
   await wait(picker+'?.value==='+JSON.stringify(ref)+' && '+q('.payment-original-scroll img')+'?.naturalWidth>0 && '+q('#tabs [data-tab=graph]')+'?.ariaPressed==="true"','same original page and graph after refresh');
   if (disposable) {
     assert.ok(!['8000','8010'].includes(new URL(root).port),'save feedback only in isolated workspaces');
-    await input.click(q('#walk-launch'));
+    await openFeedback(ctx);
     await wait(q('#walk-dialog')+'.open && !'+q('#walk-save')+'.disabled','record the page beside the graph');
     await evaluate(q('#walk-text')+'.value="演练走查 · 同屏原页";'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
     await input.click(q('#walk-save'));await wait('!'+q('#walk-dialog')+'.open','save a graph-tab original');
-    await input.click(q('#tabs [data-tab=report]'));await input.click(q('#walk-launch'));
+    await input.click(q('#tabs [data-tab=report]'));await openFeedback(ctx);
     await wait(q('#walk-dialog')+'.open && !'+q('#walk-saved')+'.disabled','open saved notes');await input.click(q('#walk-saved'));
     const link=q('#walk-history a[href*="walkat=payment-original"]');
     await wait(link+'?.getClientRects().length','graph-tab note in history');await input.click(link);

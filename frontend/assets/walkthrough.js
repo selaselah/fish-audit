@@ -23,6 +23,10 @@ content.innerHTML = `<header class="walk-head"><h2 id="walk-title">产品走查<
 dialog.append(content); document.body.append(dialog);
 const q = sel => content.querySelector(sel);
 const launcher = document.getElementById('walk-launch');
+function focusLauncher() {
+  const menu=launcher.closest('#page-tools');
+  (menu && !menu.open?menu.querySelector('summary'):launcher).focus({preventScroll:true});
+}
 const text = q('#walk-text');
 const saveButton=q('#walk-save'), shortcut=document.createElement('kbd');
 const mac=/Mac/i.test(navigator.userAgentData?.platform || navigator.platform);
@@ -164,7 +168,7 @@ function closeRecorder() {
   showDraftPoint(pointPage(owner),null);
   if (docked) {
     draft(); if (pick) endPick(null,false);
-    leaveRail(); markSelection(null); launcher.focus({preventScroll:true});
+    leaveRail(); markSelection(null); focusLauncher();
   } else if (dialog.open) dialog.close();
 }
 q('#walk-dock').onclick=()=>{
@@ -300,12 +304,22 @@ function revealSelectedSource() {
   }
 }
 window.visualViewport?.addEventListener('resize',revealSelectedSource);
+function showPicking(active) {
+  const toggle=document.getElementById('page-tools-toggle'), label=active?'取消点选':'页面工具';
+  toggle.setAttribute('aria-label',label); toggle.title=label;
+  toggle.querySelector('span').textContent=active?label:'•••';
+  if (active) {
+    launcher.dataset.picking='true'; launcher.querySelector('span').textContent=label;
+  } else {
+    launcher.removeAttribute('data-picking'); resetButton();
+  }
+}
 function endPick(el, reopen=true, pagePoint=null) {
   if (!pick) return;
   const old=pick; pick=null;
   old.controller.abort(); old.mark?.classList.remove('walk-mark');
   if (old.page) {q('#walk-point').textContent='标记原图';saveButton.disabled=!book || busy;}
-  launcher.removeAttribute('data-picking'); resetButton(); q('#walk-pick').textContent='点选控件'; status('');
+  showPicking(false); q('#walk-pick').textContent='点选控件'; status('');
   if (el || pagePoint) {
     const position=renderedPosition();
     if (position && (!pagePoint || (old.page===pointPage(owner) && samePointPage(old.page,{...position,page_point:pagePoint})))) {
@@ -332,7 +346,7 @@ q('#walk-point').onclick=()=>{
   pick={controller,page:view};
   q('#walk-point').textContent='取消标记'; saveButton.disabled=true;
   if (!docked) dialog.close();
-  launcher.dataset.picking='true'; launcher.querySelector('span').textContent='取消点选';
+  showPicking(true);
   pickPoint(view,samePointPage(view,context)?context.page_point:null,controller.signal,p=>endPick(null,true,p));
 };
 function choosePosition() {
@@ -342,11 +356,11 @@ function choosePosition() {
   if (!docked) dialog.close();
   const controller=new AbortController();
   pick={controller,mark:null};
-  launcher.dataset.picking='true'; launcher.querySelector('span').textContent='取消点选';
+  showPicking(true);
   if (docked) {q('#walk-pick').textContent='取消点选'; status('点选页面中的控件，按 Esc 取消。');}
   const options={capture:true,signal:controller.signal};
   const select=target=>{
-    if (!(target instanceof Element) || target.closest('#walk-launch,#walk-dialog,#walk-rail')) return null;
+    if (!(target instanceof Element) || target.closest('#page-tools,#walk-launch,#walk-dialog,#walk-rail')) return null;
     return target.closest('button,a,input,select,textarea,label,summary,[data-case-field],[role=tab],[role=switch],h1,h2,h3,h4,[data-warranty-order],[data-warranty-note],[data-board-note],[data-board-row],[data-party-reading],#board-unavailable,.quality-order,.warranty-certificate,[data-finding]') || target;
   };
   document.addEventListener('pointerover',e=>{
@@ -390,7 +404,7 @@ dialog.addEventListener('close',()=>{
   const active=document.activeElement;
   if ((!active || active===document.body || active===owner || dialog.contains(active)) &&
       (!owner || owner.open) && launcher.closest('dialog[open]')===(owner || null))
-    launcher.focus({preventScroll:true});
+    focusLauncher();
 });
 content.addEventListener('keydown',e=>{
   if (e.key==='Escape') {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {browserInput,inspect,size} from './review-screen.mjs';
+import {browserInput,inspect,openFeedback,size} from './review-screen.mjs';
 
 export async function checkRevisionComparison(ctx,cid) {
   const {root,call,evaluate,wait}=ctx, api=root+'/api/cases/'+cid;
@@ -56,7 +56,7 @@ export async function checkRevisionComparison(ctx,cid) {
       })()`);
       assert.equal(bar.left,0);assert.equal(bar.width,width);assert.ok(Math.abs(bar.bottom)<=1);
       assert.equal(bar.targets.length,2);assert.ok(bar.targets.every(([height,reachable])=>height>=44 && reachable));
-    } else await wait(visible('body > #walk-launch'),'wide-screen feedback launcher');
+    } else await wait(visible('#page-tools-toggle'),'wide-screen feedback launcher');
     if (row.shared_approval_lines && [390,1440].includes(width)) {
       const folds='[...document.querySelectorAll("#revision-comparison .revision-approval-fold")]';
       const head='#revision-comparison [data-side=later] .revision-approval-fold > summary';
@@ -196,7 +196,7 @@ export async function checkRevisionComparison(ctx,cid) {
       const target='#revision-comparison [data-side='+side+'] '+(approval?'a[id$="-date-decision"]':'.revision-sources a');
       const anchor=await evaluate(q(target)+'.id');
       await expand(target);
-      await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','recorder');
+      await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','recorder');
       await evaluate(q('#walk-text')+'.value='+JSON.stringify(note)+';'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
       await click('#walk-pick');await input.click(q(target));
       await wait(q('#walk-dialog')+'.open && '+q(target)+'.classList.contains("walk-selected")','source selected in the comparison');
@@ -205,8 +205,8 @@ export async function checkRevisionComparison(ctx,cid) {
       assert.ok((await evaluate(q('#walk-location')+'.textContent')).startsWith('R'+edition+' · '));
       if (side==='later') await inspect(ctx,390,'#walk-dialog','revision-feedback');
       await click('#walk-save');await wait('!'+q('#walk-dialog')+'.open','opinion written');
-      await navigate(root+'/app#desk');await wait(visible('#case-list')+' && '+visible('#walk-launch'),'queue');
-      await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','open review history');
+      await navigate(root+'/app#desk');await wait(visible('#case-list')+' && '+visible('#page-tools-toggle'),'queue');
+      await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','open review history');
       const history='#walk-history li a[href*="walkat='+anchor+'"]';
       await click('#walk-saved');await wait(visible(history),'saved opinion');
       assert.ok((await evaluate(q(history)+'.textContent')).includes('履约对照 R'+prior+' / R'+rev));
@@ -227,7 +227,7 @@ export async function checkRevisionComparison(ctx,cid) {
   }
   await size(ctx,390);await wait(visible('.revision-actions > #walk-launch'),'comparison footer');
   await input.click(q('.revision-actions > a'));
-  await wait(visible('#revision-launch a')+' && '+visible('body > #walk-launch'),'collapse comparison and return feedback to the workpaper');
+  await wait(visible('#revision-launch a')+' && '+visible('#page-tools-toggle'),'collapse comparison and return feedback to the workpaper');
   await navigate(paper+'&view=revision-comparison&prior='+prior+'&entry=new-H05-99999');
   await wait(q('.revision-body')+'?.textContent.includes("没有所选位置")','unknown entry stays unresolved');
   assert.equal(await evaluate(q('.revision-side')),null);

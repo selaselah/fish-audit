@@ -11,6 +11,7 @@ const Team = {
     return match ? {id:match[1], page:match[2] || 'desk',params} : {id:null,page:raw || 'desk',params};
   },
   hash(page) { return '#' + (this.current ? 'w/' + this.current.id + '/' : '') + page; },
+  workspaceEntry() { return /^#(desk|contracts)$/.exec(location.hash)?.[1]; },
   paperLink(label, caseId, className, params) {
     const suffix = params ? '?'+params : '';
     const path = (this.current ? '/w/'+this.current.id : '')+'/workpaper/'+caseId+suffix;
@@ -36,27 +37,24 @@ const Team = {
   syncNav(view,paymentView) {
     const signed = this.session.user;
     const guest = !signed && this.session.mode === 'saas';
-    $('#nav-desk').hidden = guest;
-    $('#nav-apply').hidden = this.current?.role !== 'employee';
+    $('#workspace-home').href = this.current ? '/?workspace='+this.current.id+'#workspaces' : '/#workspaces';
+    $('#nav-apply').hidden = this.current?.role !== 'employee' || ['contract','contracts'].includes(view);
     $('#nav-apply').href = this.hash('apply');
-    $('#nav-contracts').hidden = guest;
-    $('#nav-contracts').href = this.hash('contracts');
     $('#payment-subnav').hidden = !paymentView || view==='desk';
     $('#desk-banner').hidden = view!=='desk';
-    $('#desk-debug').hidden = this.session.mode!=='local' || !!this.current;
-    if (view!=='desk' || $('#desk-debug').hidden) $('#desk-debug').open=false;
+    $('#desk-debug').hidden = this.session.mode!=='local' || !!this.current || !paymentView;
     $('#payment-ledger-link').hidden = guest;
     $('#payment-ledger-link').href = this.hash('desk');
     $('#connection').hidden = !paymentView;
     $('#nav-account').textContent = this.current?.name || signed?.name || '企业登录';
     $('#nav-team').hidden = this.current?.role !== 'admin';
+    $('#workspace-nav').hidden = $('#nav-team').hidden && $('#nav-apply').hidden;
     $('#nav-library').hidden = this.current?.role === 'employee' || (!signed && this.session.mode === 'saas');
     $('#nav-library').href = this.hash('library');
     const name = this.current?.name || '本机工作区';
     $('#workspace-name').textContent = name;
     $('#library-scope').textContent = name;
     $('#nav-team').href = this.hash('team');
-    $('#nav-desk').href = this.hash('desk');
     $('#nav-rules').href = this.hash('rules');
     for (const back of document.querySelectorAll('.back')) back.href = guest ? '#account' : this.hash('desk');
     $('#rules .back').textContent = guest ? '返回企业登录' : '返回工作台';
@@ -97,7 +95,7 @@ const Team = {
     const panel = $('#account-panel'); panel.replaceChildren();
     const session = this.session;
     const intake=invite ? null : requestedIntakeProfile();
-    const route=this.route(), applying=!route.id && route.page==='apply';
+    const route=this.route(), applying=!route.id && route.page==='apply', entry=this.workspaceEntry();
     $('#account-title').textContent = invite ? '加入企业' : '企业工作区';
     if (session.user) {
       const user = session.user;
@@ -109,12 +107,15 @@ const Team = {
           const data = await post('/api/workspaces/join',{invite}); await this.load(); this.go(data.selected);
         }); current.append(form);
       }
-      const choosing=(intake || applying) && session.mode==='saas' && !this.current && session.workspaces.length>1;
-      const list = box('panel',el('h2',choosing?'选择本次审计所属企业':'我的企业'));
+      const multiple=session.mode==='saas' && !this.current && session.workspaces.length>1;
+      const choosing=multiple && (intake || applying), choosingEntry=multiple && entry && !choosing;
+      const page=applying?'apply'+(route.params.size?'?'+route.params:''):entry || 'desk';
+      const actionLabel=choosing?'在此新建':choosingEntry?(entry==='contracts'?'进入合同审核':'进入付款审核'):'进入工作区';
+      const list = box('panel',el('h2',choosing?'选择本次审计所属企业':choosingEntry?'选择工作区':'我的企业'));
       if (choosing) list.append(el('p',intake?.label || '新建付款申请','small'));
       for (const space of session.workspaces) list.append(box('line panel-head',
         box('',el('strong',space.name),el('small',this.roles[space.role],'small')),
-        link(choosing?'在此新建':'进入工作区','#w/'+space.id+'/'+(applying?'apply'+(route.params.size?'?'+route.params:''):'desk'),'button')));
+        link(actionLabel,'#w/'+space.id+'/'+page,'button')));
       if (!session.workspaces.length) list.append(el('p','可创建企业或打开管理员发给你的邀请链接。'));
       const form = el('form'); this.field(form,'企业名称','name');
       this.submit(form,'创建企业',async data => {
@@ -146,8 +147,8 @@ const Team = {
       const wanted = this.returnTo;
       this.returnTo = null;
       if (wanted && info.workspaces.some(w=>wanted.startsWith('#w/'+w.id+'/'))) location.hash = wanted;
-      else if (next && !((intake || applying) && info.mode==='saas' && info.workspaces.length>1)) this.go(next);
-      else if (applying) await refresh();
+      else if (next && !((intake || applying || entry) && info.mode==='saas' && info.workspaces.length>1)) this.go(next);
+      else if (applying || entry) await refresh();
       else { location.hash = 'account'; await refresh(); }
     });
     form.append(action(registering?'已有账号，去登录':(invite?'创建账号并接受邀请':'创建企业账号'),()=>{

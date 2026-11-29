@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {browserInput,inspect,size} from './review-screen.mjs';
+import {browserInput,inspect,openFeedback,size} from './review-screen.mjs';
 
 export async function checkApprovalChange(ctx,task,report,rev,item) {
   const {root,call,evaluate,wait}=ctx,c=item.approval_change,id=item.id;
@@ -72,7 +72,7 @@ export async function checkApprovalChange(ctx,task,report,rev,item) {
     assert.deepEqual(await notes(),[]);
     const text='想在这条变更约定旁直接看到审批单当时列的是谁。',lineText='希望在这个签章日期旁标出与审批日期相差几天。';
     const fill=value=>evaluate(q('#walk-text')+'.value='+JSON.stringify(value)+';'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
-    await size(ctx,1440);await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-dock')+'.disabled','desk recorder');
+    await size(ctx,1440);await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-dock')+'.disabled','desk recorder');
     await click('#walk-dock');await wait(q('#performance-index #walk-rail')+'?.matches(":popover-open")','record alongside the workpaper');
     await click('#walk-pick');await pointer.click(q(button(changed)));await wait(q(button(changed))+'.classList.contains("walk-selected")','amended clause');
     await fill(text);await pointer.click(q(button(last)));await located(last);
@@ -86,7 +86,7 @@ export async function checkApprovalChange(ctx,task,report,rev,item) {
     assert.equal(field.anchor,button(changed).slice(1));assert.deepEqual(field.params,{view:'payment-checks',stage:id});
     assert.deepEqual([page.raw_ref,page.line,page.doc,page.rev],[last,row(last).line,row(last).doc,rev]);
     async function book() {
-      await go(root+'/app#desk');await wait(visible('#desk-feedback > #walk-launch')+' && '+visible('#desk'),'workbench');await click('#walk-launch');
+      await go(root+'/app#desk');await wait(visible('#page-tools-toggle')+' && '+visible('#desk'),'workbench');await openFeedback(ctx);
       await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','notes');await click('#walk-saved');await wait(visible('#walk-history li a'),'history');
     }
     await book();await evaluate('Object.defineProperty(navigator.clipboard,"writeText",{configurable:true,value:async t=>{window.copied=t}});true');

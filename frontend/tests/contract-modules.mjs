@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
-import {browserInput,inspect,openDeskTool,size} from './review-screen.mjs';
+import {browserInput,inspect,openDeskTool,openFeedback,size} from './review-screen.mjs';
 
 const q=s=>'document.querySelector('+JSON.stringify(s)+')';
 
@@ -8,11 +8,20 @@ export async function checkContractModules(ctx,wid) {
   const {root,call,evaluate,wait}=ctx, {click}=browserInput(ctx);
   assert.ok(!['8000','8010'].includes(new URL(root).port),'manual decisions use a disposable instance');
   const base=wid?'/api/w/'+wid:'/api';
+  async function chooseWorkspace(entry,page) {
+    assert.equal(await evaluate(q('header nav a:is([href="#desk"],[href$="/desk"],[href="#contracts"],[href$="/contracts"])')),null);
+    await click(q('#workspace-home'));
+    await wait(q('#workspaces')+'?.open','product home workspace choices');
+    const target=q('#home-'+entry);
+    assert.equal(await evaluate(target+'.hash'),(wid?'#w/'+wid+'/':'#')+page);
+    await click(target);
+    await wait(q('#'+page)+' && !'+q('#'+page)+'.hidden','chosen workspace');
+  }
   const payments=()=>evaluate('fetch('+JSON.stringify(base+'/inbox?object=payment')+').then(r=>r.json()).then(d=>d.total)');
   const before=await payments();
   await evaluate('performance.clearResourceTimings()');
   await size(ctx,1440);
-  await click(q('#nav-contracts'));
+  await chooseWorkspace('contracts','contracts');
   await wait(q('#contract-list h2')+'?.textContent==="尚未登记合同"','separate empty manual ledger');
   assert.ok(await evaluate(q('#payment-subnav')+'.hidden && '+q('#connection')+'.hidden && '+q('#desk')+'.hidden && '+q('#case')+'.hidden'));
   await click(q('#contract-new'));
@@ -40,7 +49,7 @@ export async function checkContractModules(ctx,wid) {
   if (!wid) await evaluate(sign+'.elements.reviewer.value="演练审核员"');
   await evaluate('document.dispatchEvent(new Event("visibilitychange"))');
   await wait(sign+'.elements.note.value==="请与双方核对验收标准。"','review draft survives refresh');
-  await click(q('#walk-launch'));
+  await openFeedback(ctx);
   await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','feedback on this manual contract');
   await evaluate(q('#walk-text')+'.value="合成走查 · 合同签收按钮";'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
   await click(q('#walk-save'));
@@ -53,7 +62,8 @@ export async function checkContractModules(ctx,wid) {
   await wait(q('.contract-signed')+'?.innerText.includes("请与双方核对验收标准。")','human opinion recorded');
   await click(q('#contract-back'));
   await wait(q('.contract-register .tag')+'?.textContent==="已退回"','signed contract is in its own ledger');
-  await click(q('#nav-desk'));await wait(q('#payment-subnav')+'.hidden && !'+q('#desk')+'.hidden','payment task entry');
+  await chooseWorkspace('payment','desk');
+  assert.ok(await evaluate(q('#payment-subnav')+'.hidden'));
   assert.equal(await payments(),before);
   assert.equal(await evaluate('!![...document.querySelectorAll("#case-list a")].find(a=>a.textContent.includes("独立合同"))'),false);
   await openDeskTool(ctx,'证据检索');await wait('!'+q('#library')+'.hidden && !'+q('#payment-subnav')+'.hidden','workspace evidence search');
@@ -61,7 +71,7 @@ export async function checkContractModules(ctx,wid) {
   await call('Page.navigate',{url:record});
   await wait(q('.contract-signed')+'?.textContent.includes("验收标准")','permanent contract location');
   assert.equal(await evaluate('performance.getEntriesByType("resource").some(e=>new URL(e.name).pathname==="/api/health")'),false);
-  await click(q('#nav-desk'));
+  await chooseWorkspace('payment','desk');
   await wait('!'+q('#connection')+'.hidden && ["模型密钥待配置","服务在线","服务已连接"].includes('+q('#connection')+'.textContent)','payment health after entering from contract');
   if (wid) {
     await call('Page.navigate',{url:record});

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {browserInput,inspect,size} from './review-screen.mjs';
+import {browserInput,inspect,openFeedback,size} from './review-screen.mjs';
 
 export async function checkPaymentQuality(ctx,cid) {
   const {root,call,evaluate,wait}=ctx, isolated=process.env.AUDIT_ISOLATED_QUALITY_ORIGIN;
@@ -93,13 +93,13 @@ export async function checkPaymentQuality(ctx,cid) {
     await go(fixed+'&view=acceptance-limits');
     const button='#limits-'+h02.id+'-inspection_basis';
     await wait(visible(button),'acceptance control');
-    await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','record a note on the acceptance finding');
+    await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','record a note on the acceptance finding');
     await evaluate(q('#walk-text')+'.value="想在这项验收核对上加一个补件入口。";'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
     await click('#walk-save');await wait('!'+q('#walk-dialog')+'.open','store a note on the visible acceptance comparison');
     const [generalLimit]=(await json('/api/walkthrough')).notes;
     assert.equal(generalLimit.context.anchor,'limits-'+h02.id);
     assert.deepEqual(generalLimit.context.params,{view:'acceptance-limits'});
-    await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','record a note on an individual limit');
+    await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','record a note on an individual limit');
     const opinion='请核对这份验收单采用的限值。';
     await evaluate(q('#walk-text')+'.value='+JSON.stringify(opinion)+';'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
     await click('#walk-pick');await browserInput(ctx).tap(q(button));
@@ -115,7 +115,7 @@ export async function checkPaymentQuality(ctx,cid) {
         body:JSON.stringify({id:'c'.repeat(32),text:opinion,context})});assert.equal(res.status,status);
     }
     await go(root+'/app#desk');await wait(visible('#desk'),'desk before opening the limits note');
-    await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','notebook');
+    await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','notebook');
     await click('#walk-saved');await wait(visible('#walk-history li a'),'recorded limit note');
     await click('#walk-history li a');await wait(q(button)+'?.classList.contains("walk-mark") && '+visible(button),'return to the recorded inspection limit');
     await original(h02.id,'inspection_basis');
@@ -123,7 +123,7 @@ export async function checkPaymentQuality(ctx,cid) {
   }
   async function recordPrecisionFeedback(card,n) {
     const target=card+'-'+noteKey(n);
-    await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','note on the precision control');
+    await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','note on the precision control');
     await evaluate(q('#walk-text')+'.value="请补未取整的检测记录。";'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
     await click('#walk-pick');await browserInput(ctx).tap(q(target));
     await wait(q('#walk-dialog')+'.open && '+q(target)+'.classList.contains("walk-selected")','precision note selected');
@@ -135,7 +135,7 @@ export async function checkPaymentQuality(ctx,cid) {
     await go(root+path);await wait(q(target)+'?.classList.contains("walk-mark") && '+visible(target),'precision control pin restored');
     await precisionPage(card,n,false);
     await inspect(ctx,390,'#page-dialog','precision-original');
-    await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','note on original precision line');
+    await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','note on original precision line');
     await evaluate(q('#walk-text')+'.value="核对这一行的舍入说明。";'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
     await click('#walk-save');await wait('!'+q('#walk-dialog')+'.open','save original precision source');
     const [entry]=(await json('/api/walkthrough')).notes;
@@ -155,7 +155,7 @@ export async function checkPaymentQuality(ctx,cid) {
     const item=h02 || partial, n=(item.quality_comparison?.reading_notes || item.reading_caveats)[0];
     const card='#limits-'+item.id, draft=card+' .quality-draft', target=card+'-'+noteKey(n);
     await go(fixed+'&view=acceptance-limits');await wait(visible(draft),'draft on the current paper');
-    await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','note on the supplement action');
+    await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','note on the supplement action');
     await evaluate(q('#walk-text')+'.value="希望保留补件所据的行号。";'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
     await click('#walk-pick');await browserInput(ctx).tap(q(draft));await wait(q('#walk-dialog')+'.open','selected draft action');
     await click('#walk-save');await wait('!'+q('#walk-dialog')+'.open','saved durable direction');
@@ -301,14 +301,14 @@ export async function checkPaymentQuality(ctx,cid) {
     const last=quality.at(-1), fid=last.id, target='#quality-'+fid+'-measured_result';
     await open(id);await size(ctx,390);
     if (id!==fid) await evaluate('(()=>{const s='+q('.scope-check-select')+';s.value='+JSON.stringify(fid)+';s.dispatchEvent(new Event("change"));})()');
-    await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','start a note');
+    await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','start a note');
     const general='希望这笔付款的审批记录也能在此核对。';
     await evaluate(q('#walk-text')+'.value='+JSON.stringify(general)+';'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
     await click('#walk-save');await wait('!'+q('#walk-dialog')+'.open','save a note without selecting a control');
     const [ordinary]=(await json('/api/walkthrough')).notes;
     assert.deepEqual(ordinary.context.params,{view:'payment-checks',stage:fid});
     assert.equal(ordinary.context.anchor,'quality-'+fid);assert.equal(ordinary.text,general);
-    await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','start a field note');
+    await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','start a field note');
     const opinion='希望在终验实测旁也显示检验依据。';
     await evaluate(q('#walk-text')+'.value='+JSON.stringify(opinion)+';'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
     await click('#walk-pick');await browserInput(ctx).tap(q(target));
@@ -330,8 +330,8 @@ export async function checkPaymentQuality(ctx,cid) {
     }
     assert.equal((await json('/api/walkthrough')).notes.length,2);
     await go(root+'/app#desk');
-    await wait(visible('#desk')+' && '+visible('#desk-feedback > #walk-launch'),'desk recorder after removing the open workpaper dialog');
-    await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','notebook');
+    await wait(visible('#desk')+' && '+visible('#page-tools-toggle'),'desk recorder after removing the open workpaper dialog');
+    await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','notebook');
     await click('#walk-saved');await wait(visible('#walk-history li a'),'saved version and original');
     await evaluate('Object.defineProperty(navigator.clipboard,"writeText",{configurable:true,value:async text=>{window.qualityHandoff=text}});true');
     await browserInput(ctx).tap(q('#walk-copy'));await wait('typeof window.qualityHandoff==="string"','copy to Codex');

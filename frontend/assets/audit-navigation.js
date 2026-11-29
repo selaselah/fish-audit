@@ -86,7 +86,7 @@
       }
     }
     if (visible($('#contract-new'))) add('工作区','登记合同','plus-lg',()=>ContractReviews.openIntake());
-    for (const [key,icon] of [['desk','card-checklist'],['apply','plus-lg'],['contracts','journal-text'],['library','search'],['rules','journal-text'],['team','clipboard-check'],['account','shield-check']]) {
+    for (const [key,icon] of [['apply','plus-lg'],['library','search'],['rules','journal-text'],['team','clipboard-check'],['account','shield-check']]) {
       const anchor=$('#nav-'+key);
       const deskTool=inDesk && !anchor.hidden && anchor.closest('#payment-subnav');
       if (visible(anchor) || deskTool) add('导航',anchor.textContent.trim(),icon,()=>{

@@ -60,7 +60,6 @@
   main.wrap:has(#case:not([hidden]) .combined) { padding-top:0; }
   main:has(#case:not([hidden]) .combined) .payment-subnav { margin-bottom:5px; }
   body:has(#case:not([hidden]) .combined) .connection[data-offline=false] { width:9px; overflow:hidden; gap:0; font-size:0; }
-  body:has(#case:not([hidden]) .combined) > #walk-launch { left:12px; right:auto; }
   #case:has(.combined) > .back { display:none; }
   #case:has(.combined) > .heading { margin:2px 0 10px; }
   .combined #payment-sheet,.combined #payment-original,.combined #payment-outcome { padding:10px; }

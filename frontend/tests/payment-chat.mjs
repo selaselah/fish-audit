@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
-import {browserInput,inspect,openDebugIntake,size} from './review-screen.mjs';
+import {browserInput,inspect,openDebugIntake,openFeedback,openPageTools,size} from './review-screen.mjs';
 import {checkFlatRows} from './payment-rows.mjs';
 
 const q=s=>'document.querySelector('+JSON.stringify(s)+')';
@@ -12,7 +12,7 @@ export async function checkPaymentChatProgress(ctx) {
   const payment=JSON.parse(await readFile(join(dir,'付款申请.json'),'utf8'));
   await size(ctx,1440);await call('Page.navigate',{url:root+'/app#desk'});
   await openDebugIntake(ctx);
-  await input.click(q('#walk-launch'));
+  await openFeedback(ctx);
   await wait(q('#walk-dialog')+'.open && !'+q('#walk-save')+'.disabled','feedback on the separate business form');
   const note='合成走查 · 核对业务提单页的录入位置';
   await evaluate(q('#walk-text')+'.value='+JSON.stringify(note)+';'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
@@ -58,6 +58,14 @@ export async function checkPaymentChat(ctx,id,live) {
     }
     const composer=await evaluate('(()=>{const b=document.querySelector("#chat-send"),r=b.getBoundingClientRect();return r.bottom<=innerHeight && document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===b})()');
     assert.ok(composer,'composer stays on screen and clear of feedback at '+width);
+    if ([320,390,1440].includes(width)) {
+      await openPageTools(ctx);
+      if (width<=390) assert.equal(await evaluate(q('#new-case')+'.getClientRects().length'),0);
+      await openFeedback(ctx);
+      await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','feedback in the current payment');
+      await input.click(q('#walk-close'));
+      await wait('document.activeElement.id==="page-tools-toggle" && !'+q('#page-tools')+'.open','focus returns to page tools');
+    }
     await inspect(ctx,width,width<=1000?'#payment-chat-drawer':'#payment-chat','payment-chat');
     if (width<=1000) {
       await input.key('Escape');await wait('!'+q('#payment-chat-drawer')+'.open && document.activeElement.id==="payment-chat-open"','return to payment after chat');

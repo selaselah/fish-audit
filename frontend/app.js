@@ -1681,7 +1681,7 @@ async function refresh() {
       if (!session.user) Team.returnTo = location.hash;
       view = 'account';
     } else if (!route.id && session.mode === 'saas' && view !== 'account' && (view !== 'rules' || session.user)) {
-      const chooseCompany=(view==='apply' || view==='desk' && requestedIntakeProfile()) && session.workspaces.length>1;
+      const chooseCompany=(view==='apply' || Team.workspaceEntry() || view==='desk' && requestedIntakeProfile()) && session.workspaces.length>1;
       if (session.workspaces.length && !chooseCompany) {
         const query=route.params.toString();
         location.replace(Team.hash('w/'+session.workspaces[0].id+'/'+route.page)+(query?'?'+query:''));
@@ -1696,9 +1696,9 @@ async function refresh() {
     Team.syncNav(view,paymentView);
     if (!connection.hidden && (enteringPayment || connection.dataset.offline==='true')) checkConnection();
     for (const id of ['desk','apply','rules','case','account','team','library','contracts','contract']) $('#'+id).hidden = id !== view;
-    for (const id of ['desk','apply','rules','team','account','library','contracts']) {
+    for (const id of ['apply','rules','team','account','library']) {
       const nav = $('#nav-' + id);
-      if (id===view || id==='desk' && paymentView || id==='contracts' && view==='contract') nav.setAttribute('aria-current','page');
+      if (id===view) nav.setAttribute('aria-current','page');
       else nav.removeAttribute('aria-current');
     }
     const form=$('#upload-form'), host=view==='apply'?$('#apply'):$('#upload-dialog');

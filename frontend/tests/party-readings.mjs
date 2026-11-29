@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
-import {browserInput,inspect,size} from './review-screen.mjs';
+import {browserInput,inspect,openFeedback,size} from './review-screen.mjs';
 
 export async function checkPartyReadings(ctx,cid) {
   const {root,call,evaluate,wait}=ctx, api='/api/cases/'+cid;
@@ -62,7 +62,7 @@ export async function checkPartyReadings(ctx,cid) {
   assert.equal(root,process.env.AUDIT_ISOLATED_PARTY_ORIGIN);assert.ok(!['8000','8010'].includes(new URL(root).port));
   assert.deepEqual((await json('/api/walkthrough')).notes,[]);assert.equal(r.state,'pending');assert.equal(rev,task.rev);
   const text='建议突出栏名里漏抄的“应”字，方便核对两条读数。';
-  await size(ctx,390);await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','site recorder');
+  await size(ctx,390);await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','site recorder');
   await evaluate(q('#walk-text')+'.value='+JSON.stringify(text)+';'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
   await click('#walk-pick');await browserInput(ctx).tap(q(compare));
   await wait(q('#walk-dialog')+'?.open && '+q(compare)+'.classList.contains("walk-selected")','pin the reading control');
@@ -79,8 +79,8 @@ export async function checkPartyReadings(ctx,cid) {
       body:JSON.stringify({id:'3'.repeat(32),text,context:{...c,...changes}})});assert.equal(res.status,status);
   }
   async function returnToPin() {
-    await go(root+'/app#desk');await wait(visible('#desk-feedback > #walk-launch')+' && '+visible('#desk'),'desk');
-    await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','saved walkthrough');
+    await go(root+'/app#desk');await wait(visible('#page-tools-toggle')+' && '+visible('#desk'),'desk');
+    await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','saved walkthrough');
     await click('#walk-saved');const link='#walk-history a[href*="walkat='+card.slice(1)+'"]';
     await wait(visible(link),'link to source at saved revision');
     await evaluate('Object.defineProperty(navigator.clipboard,"writeText",{configurable:true,value:async t=>{window.copiedNotes=t}});true');

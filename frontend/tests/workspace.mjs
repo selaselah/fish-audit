@@ -2355,6 +2355,13 @@ try {
     await wait('location.hash.endsWith("/desk") && location.hash!=='+JSON.stringify(first),'second enterprise');
     await evaluate('document.querySelector("#nav-account").click()');
     await wait('document.querySelectorAll("#account-panel .line a").length===2','two companies');
+    await call('Page.navigate',{url:root+'/#workspaces'});
+    await wait('document.querySelector("#workspaces")?.open','public workspace choices');
+    await evaluate('document.querySelector("#home-contracts").click()');
+    await wait('document.querySelectorAll("#account-panel .line a").length===2 && document.querySelector("#account-panel .line a").textContent==="进入合同审核"','choose a company for the legal workspace');
+    const legal=first.replace('/desk','/contracts');
+    await evaluate('document.querySelector('+JSON.stringify('#account-panel a[href="'+legal+'"]')+').click()');
+    await wait('location.hash==='+JSON.stringify(legal)+' && !document.querySelector("#contracts").hidden','open the selected company contract ledger');
     await call('Page.navigate',{url:root+'/app#apply?scope=travel'});
     const firstIntake=first.replace('/desk','/apply?scope=travel');
     const choose='document.querySelector('+JSON.stringify('#account-panel a[href="'+firstIntake+'"]')+')';
@@ -2388,7 +2395,7 @@ try {
       await evaluate('for (const [i,row] of '+JSON.stringify(allocations)+'.entries()) for (const [key,value] of Object.entries(row)) document.querySelectorAll("#payment-rows tr")[i].querySelector("[data-field="+key+"]").value=value;document.querySelector("#upload-form").requestSubmit()');
       await wait('location.hash.includes("/case/") && !!document.querySelector("#progress-panel progress")','submitted');
       const activePath = await evaluate('Team.cases()+"/"+state.detail.id');
-      await evaluate('document.querySelector("#nav-desk").click()');
+      await evaluate('document.querySelector("#payment-ledger-link").click()');
       await wait('!document.querySelector("#desk").hidden && !!document.querySelector("[data-preview-case]")','active task queue');
       await evaluate('performance.clearResourceTimings();document.querySelector("[data-preview-case]").click()');
       await wait('document.querySelector("#case-preview").open && !!document.querySelector("#preview-body progress")','active job in preview');
@@ -2416,7 +2423,7 @@ try {
       assert.ok(!/本版原件|待核发现|知识图谱|证据检索|企业成员/.test(employeeCommands));
       await evaluate('document.querySelector("#quick-close").click()');
       const detail = await evaluate('location.hash');
-      await evaluate('document.querySelector("#nav-desk").click()');
+      await evaluate('document.querySelector("#payment-ledger-link").click()');
       await wait('!document.querySelector("#desk").hidden && !!document.querySelector("[data-preview-case]")','employee task queue');
       await evaluate('performance.clearResourceTimings();document.querySelector("[data-preview-case]").click()');
       await wait('document.querySelector("#case-preview").open && !!document.querySelector(".preview-open")','employee task preview');

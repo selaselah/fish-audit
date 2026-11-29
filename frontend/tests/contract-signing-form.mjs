@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {browserInput,inspect,size} from './review-screen.mjs';
+import {browserInput,inspect,openFeedback,size} from './review-screen.mjs';
 
 export async function checkContractSigningForm(ctx,cid) {
   const {root,call,evaluate,wait}=ctx;
@@ -51,7 +51,7 @@ export async function checkContractSigningForm(ctx,cid) {
     assert.deepEqual(marks,filed.map(([l,t,r,b])=>[l,t,r-l,b-t].map(v=>1000*v)));
   }
   async function save(text,target,{docked=false,mobile=false,acceptancePin=false}={}) {
-    await click('#walk-launch');
+    await openFeedback(ctx);
     await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','open recorder');
     if (docked) {
       await input.click(q('#walk-dock'));
@@ -81,8 +81,8 @@ export async function checkContractSigningForm(ctx,cid) {
   }
   async function reopenNote(text,description,copy=false) {
     await go(root+'/app#desk');
-    await wait(active('#desk')+' && '+active('#walk-launch'),'open the notebook from the workspace');
-    await click('#walk-launch'); await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','open notes');
+    await wait(active('#desk')+' && '+active('#page-tools-toggle'),'open the notebook from the workspace');
+    await openFeedback(ctx); await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','open notes');
     await click('#walk-saved');
     const link='[...document.querySelectorAll("#walk-history li")].find(li=>li.querySelector("p")?.textContent==='+JSON.stringify(text)+')?.querySelector("a")';
     await wait(link+'?.getClientRects().length','locate the saved note');

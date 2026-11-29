@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {browserInput,inspect,size} from './review-screen.mjs';
+import {browserInput,inspect,openFeedback,size} from './review-screen.mjs';
 
 const q=s=>'document.querySelector('+JSON.stringify(s)+')';
 const tab=key=>q('#payment-row-nav [role=tab][data-row-key='+JSON.stringify(key)+']');
@@ -226,13 +226,13 @@ export async function checkRowFeedback(ctx,cid,wid) {
   const prefix=wid?'/w/'+wid:'';
   await call('Page.navigate',{url:root+prefix+'/workpaper/'+cid+'?rev=1&payrow=2'});
   await wait(activeTab+'?.dataset.rowKey==="2"','selected row in disposable workspace');
-  await click(q('#walk-launch'));await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','row recorder opened');
+  await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','row recorder opened');
   await click(q('#walk-pick'));await click(q('#file-progress'));
   await wait(q('#walk-location')+'.textContent.includes("付款行 2")','pinned row in recorder');
   await evaluate(q('#walk-text')+'.value="合成走查 · 运输方的付款行";'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
   await click(q('#walk-save'));await wait('!'+q('#walk-dialog')+'.open','row note saved');
   await click(tab('1'));
-  await click(q('#walk-launch'));
+  await openFeedback(ctx);
   await wait(q('#walk-dialog')+'.open && '+q('#walk-saved')+'.getClientRects().length && !'+q('#walk-saved')+'.disabled','saved row notes available');
   await click(q('#walk-saved'));
   const back=q('#walk-history a[href*="payrow=2"]');
@@ -247,11 +247,11 @@ export async function checkRowFeedback(ctx,cid,wid) {
   await click(tab(''));
   await click(q('#payment-recipient-2 .row-evidence-button'));
   await wait(q('#payment-row-dialog #walk-launch')+'?.getClientRects().length','recorder in the second row details');
-  await click(q('#walk-launch'));await wait(q('#walk-dialog')+'.open && '+q('#walk-location')+'.textContent.includes("付款行 2")','row details location');
+  await openFeedback(ctx);await wait(q('#walk-dialog')+'.open && '+q('#walk-location')+'.textContent.includes("付款行 2")','row details location');
   await evaluate(q('#walk-text')+'.value="合成走查 · 第二行明细与依据";'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
   await click(q('#walk-save'));await wait('!'+q('#walk-dialog')+'.open','save row details feedback');
   await click(q('#payment-row-dialog [data-close]'));await click(tab('1'));
-  await click(q('#walk-launch'));await wait(q('#walk-dialog')+'.open && !'+q('#walk-saved')+'.disabled','reopen history');await click(q('#walk-saved'));
+  await openFeedback(ctx);await wait(q('#walk-dialog')+'.open && !'+q('#walk-saved')+'.disabled','reopen history');await click(q('#walk-saved'));
   const rowDetails=q('#walk-history a[href*="walkat=payment-row-proof"]');
   await wait(rowDetails+'?.getClientRects().length','row details in the feedback list');await click(rowDetails);
   await wait(q('#payment-row-dialog')+'?.open && '+activeTab+'.dataset.rowKey==="2" && '+q('#payment-row-dialog-title')+'.textContent.includes("演练运输方")','same row details reopened');
@@ -263,11 +263,11 @@ export async function checkRowFeedback(ctx,cid,wid) {
   await wait(field+'?.getClientRects().length','field offered on original');
   await click(field);
   await wait(q('.attachment-caption')+'.textContent.includes("TEST-17")','original field selected');
-  await click(q('#walk-launch'));
+  await openFeedback(ctx);
   await wait(q('#walk-dialog')+'.open && !'+q('#walk-save')+'.disabled','record the selected inline field');
   await evaluate(q('#walk-text')+'.value="合成走查 · 保留当前附件字段";'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
   await click(q('#walk-save'));await wait('!'+q('#walk-dialog')+'.open','inline feedback saved');
-  await click(q('#tabs [data-tab=report]'));await click(q('#walk-launch'));
+  await click(q('#tabs [data-tab=report]'));await openFeedback(ctx);
   await wait(q('#walk-dialog')+'.open && !'+q('#walk-saved')+'.disabled','reopen the recorder');
   await click(q('#walk-saved'));
   const preview=q('#walk-history a[href*="preview="]');

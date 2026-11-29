@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {browserInput,inspect,size} from './review-screen.mjs';
+import {browserInput,inspect,openFeedback,size} from './review-screen.mjs';
 
 export async function checkBoardDecision(ctx,cid) {
   const {root,call,evaluate,wait}=ctx;
@@ -82,14 +82,14 @@ export async function checkBoardDecision(ctx,cid) {
     assert.ok(note?.location);
     assert.deepEqual((await json('/api/walkthrough')).notes,[]);
     await size(ctx,390);
-    await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','open recorder');
+    await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','open recorder');
     await evaluate(q('#walk-text')+'.value="希望在审批决定旁也能看到这条另行表决的批注。";'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
     await click('#walk-pick');await click(target);
     await wait(q('#walk-dialog')+'.open && '+q(target)+'.classList.contains("walk-selected")','pick the board comment link');
     await inspect(ctx,390,'#walk-dialog','board-feedback');
     await click('#walk-save');await wait('!'+q('#walk-dialog')+'.open','saved');
-    await go(root+'/app#desk');await wait(visible('#case-list')+' && '+visible('#walk-launch'),'desk');
-    await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','review history');
+    await go(root+'/app#desk');await wait(visible('#case-list')+' && '+visible('#page-tools-toggle'),'desk');
+    await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','review history');
     await click('#walk-saved');await wait(visible('#walk-history li a'),'saved note');
     const label=await evaluate(q('#walk-history li a')+'.textContent');
     const filename=report.graph.documents.find(d=>d.id===record.doc).name;
@@ -100,7 +100,7 @@ export async function checkBoardDecision(ctx,cid) {
     assert.deepEqual(saved.context.params,feedback.c.params);assert.equal(saved.context.anchor,feedback.c.anchor);
     await click(target);await wait(q('#page-dialog')+'.open && '+q('#page-dialog .located')+'?.dataset.fact==='+JSON.stringify(note.location.facts[0]),'saved note to decision row');
     await evaluate(q('#page-dialog')+'.close()');
-    await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','recorder for the comment text');
+    await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','recorder for the comment text');
     await evaluate(q('#walk-text')+'.value="希望能在正文旁展开这条批注。";'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
     await click('#walk-pick');await click('[data-board-note] blockquote');
     await wait(q('[data-board-note]')+'.classList.contains("walk-selected")','point to the original comment text');
@@ -108,7 +108,7 @@ export async function checkBoardDecision(ctx,cid) {
     const notes=(await json('/api/walkthrough')).notes;
     assert.equal(notes.length,2);assert.equal(notes[0].context.anchor,await evaluate(q('[data-board-note]')+'.id'));
     assert.ok(notes[0].context.target.includes(filename) && notes[0].context.target.includes('原批注'));
-    await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','review both recorded opinions');
+    await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','review both recorded opinions');
     await click('#walk-saved');await wait(visible('#walk-copy'),'copy list');
     await evaluate('Object.defineProperty(navigator.clipboard,"writeText",{configurable:true,value:async content=>{window.boardClipboard=content}});true');
     await browserInput(ctx).tap(q('#walk-copy'));

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {browserInput,inspect,openDeskTool,size} from './review-screen.mjs';
+import {browserInput,inspect,openDeskTool,openFeedback,size} from './review-screen.mjs';
 
 export async function checkWalkthrough(ctx,caseId,scratch) {
   const {root,call,evaluate,wait}=ctx;
@@ -10,8 +10,7 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
   const navigate=url=>call('Page.navigate',{url:root+url});
   const type=msg=>evaluate(q('#walk-text')+'.value='+JSON.stringify(msg)+';'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
   async function open() {
-    await wait(q('#walk-launch')+'?.getClientRects().length','walkthrough launcher');
-    await press('#walk-launch');
+    await openFeedback(ctx);
     await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','ready to write');
   }
   async function history(count) {
@@ -30,7 +29,7 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
   if (caseId) {
     await size(ctx,320);
     await call('Network.enable');await call('Network.setBlockedURLs',{urls:['*/api/session']});
-    await press('#walk-launch');
+    await openFeedback(ctx);
     await wait(q('#walk-retry')+'?.getClientRects().length','initial connection can be retried in place');
     await type('重试前的草稿');
     assert.ok(await evaluate(q('#walk-dialog')+'.getBoundingClientRect().right<=innerWidth'));
@@ -157,8 +156,12 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     await mouse('#walk-select');await mouse('#walk-copy');
     assert.ok((await evaluate('window.walkTestCopy')).includes(entries[1].text),'leave selection to export the complete list');
     await press(historyLink);await wait(q('#upload-dialog')+'?.open && '+q('#upload-profile')+'.value==="cn-bank-contract-payment/v1"','return to the chosen intake');
-    await mouse('#upload-dialog [data-close]');await wait('!'+q('#upload-dialog')+'.open && '+q('#desk-feedback > #walk-launch'),'back at the workbench');
+    await mouse('#upload-dialog [data-close]');await wait('!'+q('#upload-dialog')+'.open && '+q('#page-tools-feedback > #walk-launch'),'back at the workbench');
     await size(ctx,1440);await open();await dock();
+    await mouse('#walk-pick');
+    await wait(q('#page-tools-toggle')+'.getAttribute("aria-label")==="取消点选"','cancel picking from page tools');
+    await mouse('#page-tools-toggle');
+    await wait(q('#walk-rail')+'?.matches(":popover-open") && '+q('#page-tools-toggle')+'.getAttribute("aria-label")==="页面工具"','cancelling returns to the same recorder');
     await type('请在台账里显示原件数量。');
     await evaluate(q('#walk-text')+'.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",isComposing:true,bubbles:true,cancelable:true}));true');
     assert.ok(await evaluate(q('#walk-rail')+'.matches(":popover-open")'),'dismissing a Chinese input candidate leaves the side panel open');
@@ -180,7 +183,7 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     await dock();await browserInput(ctx).key('Escape');
     await wait('!document.body.classList.contains("walk-docked")','Escape closes the focused recorder');
     await open();assert.equal(await evaluate(q('#walk-text')+'.value'),'规则目录草稿');
-    await dock();await mouse('#nav-desk');await wait('!'+q('#desk')+'.hidden','change the intended location');
+    await dock();await mouse('#payment-ledger-link');await wait('!'+q('#desk')+'.hidden','change the intended location');
     await mouse('#walk-pick');await mouse('#queue-all');
     assert.ok(await evaluate(q('#walk-text')+'.value==="规则目录草稿"'),'picking a queue keeps the draft');
     await mouse('#walk-close');await open();
@@ -188,7 +191,7 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     assert.match(await evaluate(q('#walk-location')+'.textContent'),/审核工作台.*全部审核任务/);
     await press('#walk-close');await openDeskTool(ctx,'规则依据');await wait('!'+q('#rules')+'.hidden','return to rules');await open();
     assert.equal(await evaluate(q('#walk-text')+'.value'),'','repinned draft follows the intended desk control');
-    await type('规则依据还有一条意见');await dock();await mouse('#nav-desk');
+    await type('规则依据还有一条意见');await dock();await mouse('#payment-ledger-link');
     await wait('!'+q('#desk')+'.hidden','desk has its own unsaved draft');await mouse('#walk-pick');await mouse('#queue-all');
     await mouse('#walk-save');await wait(q('#walk-status')+'.textContent.includes("已保存")','save the repinned note');
     assert.equal(await evaluate(q('#walk-text')+'.value'),'规则目录草稿','destination draft survives the other note');
@@ -242,7 +245,7 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     await evaluate(q('#walk-compose')+'.addEventListener("click",()=>{window.walkPeer=window.open("/app#account","weekend-walkthrough-peer")},{once:true});true');
     await mouse('#walk-compose');
     await wait('window.walkPeer?.document.querySelector("#account-panel .plain")?.textContent==="退出登录"','second tab uses the same sign-in');
-    await evaluate('walkPeer.document.querySelector("#walk-launch").click()');
+    await evaluate('walkPeer.document.querySelector("#page-tools-toggle").click();walkPeer.document.querySelector("#walk-launch").click()');
     await wait('walkPeer.document.querySelector("#walk-dialog")?.open && !walkPeer.document.querySelector("#walk-save").disabled','recorder in second tab');
     await mouse('#account-panel .plain');
     await wait('location.hash==="#account" && !document.body.classList.contains("walk-docked") && !'+q('#walk-text')+'.value','same-route logout clears the previous account');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {inspect,size} from './review-screen.mjs';
+import {inspect,openFeedback,size} from './review-screen.mjs';
 
 async function checkWrittenDates(ctx,report,rev,phase,bank,card) {
   const {root,call,evaluate,wait}=ctx, cert=phase.warranty_check.certificate;
@@ -120,7 +120,7 @@ async function checkCertificate(ctx,report,rev,phase,bank) {
   if (process.env.AUDIT_ISOLATED_WARRANTY_ORIGIN && note?.location) {
     await size(ctx,390);
     assert.deepEqual((await (await fetch(root+'/api/walkthrough')).json()).notes,[]);
-    await click('#walk-launch');
+    await openFeedback(ctx);
     await wait(query('#walk-dialog')+'?.open && !'+query('#walk-save')+'.disabled','write in the active workpaper');
     const opinion='请在这条批注旁保留维修工单入口。';
     await evaluate(query('#walk-text')+'.value='+JSON.stringify(opinion)+';'+query('#walk-text')+'.dispatchEvent(new Event("input"))');
@@ -131,8 +131,8 @@ async function checkCertificate(ctx,report,rev,phase,bank) {
     await click('#walk-save');
     await wait('!'+query('#walk-dialog')+'.open','opinion saved');
     await call('Page.navigate',{url:root+'/app#desk'});
-    await wait(visible('#case-list')+' && '+visible('#walk-launch'),'queue feedback');
-    await click('#walk-launch'); await wait(query('#walk-dialog')+'?.open && !'+query('#walk-saved')+'.disabled','feedback history');
+    await wait(visible('#case-list')+' && '+visible('#page-tools-toggle'),'queue feedback');
+    await openFeedback(ctx); await wait(query('#walk-dialog')+'?.open && !'+query('#walk-saved')+'.disabled','feedback history');
     await click('#walk-saved'); await wait(visible('#walk-history li a'),'saved comment');
     assert.equal(await evaluate(query('#walk-history li p')+'.textContent'),opinion);
     await click('#walk-history li a');
@@ -143,7 +143,7 @@ async function checkCertificate(ctx,report,rev,phase,bank) {
     const pair=bank?.warranty_payment.comparison;
     if (pair) {
       const target=card+' .warranty-date-source[data-source="'+pair.bank.ref+'"]';
-      await click('#walk-launch');await wait(query('#walk-dialog')+'?.open && !'+query('#walk-save')+'.disabled','new opinion');
+      await openFeedback(ctx);await wait(query('#walk-dialog')+'?.open && !'+query('#walk-save')+'.disabled','new opinion');
       await evaluate(query('#walk-text')+'.value="请在回单日期旁保留付款原行。";'+query('#walk-text')+'.dispatchEvent(new Event("input"))');
       await click('#walk-pick');await click(target+' time');
       await wait(query('#walk-location')+'.textContent.includes("银行回单")','selected the bank date');
@@ -151,8 +151,8 @@ async function checkCertificate(ctx,report,rev,phase,bank) {
       await inspect(ctx,390,'#walk-dialog','warranty-date-walkthrough');
       await click('#walk-save');await wait('!'+query('#walk-dialog')+'.open','saved the bank-date opinion');
       await wait('!document.querySelector(".walk-selected")','recorded control released');
-      await call('Page.navigate',{url:root+'/app#desk'});await wait(visible('#walk-launch')+' && '+visible('#case-list'),'queue');
-      await click('#walk-launch');await wait(query('#walk-dialog')+'?.open && !'+query('#walk-saved')+'.disabled','open recorded opinions');
+      await call('Page.navigate',{url:root+'/app#desk'});await wait(visible('#page-tools-toggle')+' && '+visible('#case-list'),'queue');
+      await openFeedback(ctx);await wait(query('#walk-dialog')+'?.open && !'+query('#walk-saved')+'.disabled','open recorded opinions');
       await click('#walk-saved');await wait('document.querySelectorAll("#walk-history li a").length===2','two opinions');
       await click('#walk-history li a');await wait(query(target)+'?.classList.contains("walk-mark")','saved link reopened selected receipt');
       const notes=(await (await fetch(root+'/api/walkthrough')).json()).notes;

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {browserInput,inspect,size} from './review-screen.mjs';
+import {browserInput,inspect,openFeedback,size} from './review-screen.mjs';
 
 export async function checkInstallmentCount(ctx,cid) {
   const {root,call,evaluate,wait}=ctx, doc='/api/cases/'+cid;
@@ -56,7 +56,7 @@ export async function checkInstallmentCount(ctx,cid) {
     assert.deepEqual((await json('/api/walkthrough')).notes,[]);
     const fieldText='分期总述与明细的合计希望能同时看到。',lineText='在本行保留模型摘录和合同原文。';
     const fill=v=>evaluate(q('#walk-text')+'.value='+JSON.stringify(v)+';'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
-    await go(stage);await wait(visible(selector),'open the plan to leave feedback');await click('#walk-launch');await wait(visible('#walk-dock'),'recorder');
+    await go(stage);await wait(visible(selector),'open the plan to leave feedback');await openFeedback(ctx);await wait(visible('#walk-dock'),'recorder');
     await click('#walk-dock');await wait(q('#performance-index #walk-rail')+'?.matches(":popover-open")','side-by-side recording');
     await click('#walk-pick');await pointer.click(q(selector));await wait(q(selector)+'.classList.contains("walk-selected")','select filed count');
     await fill(fieldText);await pointer.click(q(selector));await located();await wait(q('#page-dialog #walk-rail')+'?.matches(":popover-open")','follow into contract');
@@ -69,8 +69,8 @@ export async function checkInstallmentCount(ctx,cid) {
     assert.deepEqual([field.anchor,field.params,field.rev],[selector.slice(1),{view:'payment-checks',stage:plan.id},rev]);
     assert.deepEqual([page.doc,page.page,page.line,page.raw_ref,page.rev],[r.doc,1,r.line,ref,rev]);
     async function notebook() {
-      await go(root+'/app#desk');await wait(visible('#desk')+' && '+visible('#desk-feedback > #walk-launch'),'workbench');
-      await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','notebook');
+      await go(root+'/app#desk');await wait(visible('#desk')+' && '+visible('#page-tools-toggle'),'workbench');
+      await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','notebook');
       await click('#walk-saved');await wait(visible('#walk-history a'),'notes list');
     }
     await notebook();await click('#walk-history a[href*="walkat=installment-count-"]');await wait(q(selector)+'?.classList.contains("walk-mark")','original H03 control');

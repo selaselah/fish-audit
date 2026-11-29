@@ -45,19 +45,25 @@ if (!restoreWorkspaceLink()) {
   const queueSection=()=>{ if (!navigationFrame) navigationFrame=requestAnimationFrame(markSection); };
   window.addEventListener('scroll',queueSection,{passive:true}); window.addEventListener('resize',queueSection);
   window.addEventListener('pageshow',queueSection); queueSection();
-  const menu = document.querySelector('.mobile-menu');
-  menu.addEventListener('click', event => {
-    if (event.target.closest('a')) menu.open = false;
-  });
-  document.addEventListener('click', event => {
-    if (menu.open && !menu.contains(event.target)) menu.open = false;
-  });
-  document.addEventListener('keydown', event => {
-    if (menu.open && event.key === 'Escape') {
-      menu.open = false;
-      menu.querySelector('summary').focus();
+  const picker=document.getElementById('workspaces');
+  const workspace=new URLSearchParams(location.search).get('workspace');
+  if (/^[a-f0-9]{32}$/.test(workspace)) {
+    for (const a of document.querySelectorAll('[data-workspace-entry]')) a.href='/app#w/'+workspace+'/'+a.dataset.workspaceEntry;
+  }
+  function showWorkspaceEntry() {
+    if (location.hash==='#workspaces') {
+      picker.open=true;picker.querySelector('summary').focus({preventScroll:true});
     }
-  });
+  }
+  showWorkspaceEntry();window.addEventListener('hashchange',showWorkspaceEntry);
+  for (const menu of [picker,document.querySelector('.mobile-menu')]) {
+    menu.addEventListener('click',event=>{if (event.target.closest('a')) menu.open=false;});
+    document.addEventListener('pointerdown',event=>{if (menu.open && !menu.contains(event.target)) menu.open=false;});
+    document.addEventListener('focusin',event=>{if (menu.open && !menu.contains(event.target)) menu.open=false;});
+    document.addEventListener('keydown',event=>{
+      if (menu.open && event.key==='Escape') {event.preventDefault();menu.open=false;menu.querySelector('summary').focus();}
+    });
+  }
   function enableTabs(tabs, changed) {
     function selectTab(tab, userAction=false) {
       for (const item of tabs) {

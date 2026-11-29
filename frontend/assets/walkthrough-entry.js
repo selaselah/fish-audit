@@ -5,14 +5,14 @@ launcher.id = 'walk-launch';
 launcher.title = '记录产品走查意见';
 launcher.setAttribute('aria-haspopup', 'dialog');
 launcher.innerHTML = '<i class="ui-glyph ic-journal-text" aria-hidden="true"></i><span>提意见</span>';
-const defaultHost = document.getElementById('product-feedback') || document.body;
+const pageTools=document.getElementById('page-tools'), toolsToggle=document.getElementById('page-tools-toggle');
+const defaultHost = document.getElementById('page-tools-feedback');
 defaultHost.append(launcher);
 
 let owner;
 const openModals = [];
 const narrow = matchMedia('(max-width:650px)');
 const comparison = document.getElementById('revision-comparison');
-const deskBanner=document.getElementById('desk-banner');
 const timingTools=document.createElement('div');
 timingTools.className='signer-mobile-tools'; timingTools.hidden=true;
 const openTiming=document.createElement('button'); openTiming.type='button';
@@ -50,13 +50,15 @@ function placeLauncher() {
     const label=schedule?(name || '当前记录')+'原件':'返回签认时序';
     if (openTiming.textContent!==label) openTiming.textContent=label;
   } else timingAction=null;
-  const chat=document.querySelector('#case:not([hidden]) #payment-review-desk.combined') && !document.getElementById('payment-chat')?.hidden;
-  const chatSlot=chat && document.getElementById(matchMedia('(max-width:1000px)').matches?'payment-mobile-feedback':'chat-feedback');
-  const deskSlot=deskBanner && !deskBanner.hidden && document.getElementById('desk-feedback');
-  const host = top || bar || tools || (inTiming?timingTools:chatSlot || deskSlot || defaultHost);
-  if (top === owner && launcher.isConnected && (top ? top.contains(launcher) : launcher.parentElement === host)) return;
+  const chatFooter=top?.id==='payment-chat-drawer' && top.querySelector('.chat-bottom');
+  const host = chatFooter?defaultHost:top || bar || tools || (inTiming?timingTools:defaultHost);
+  const menuParent=chatFooter || document.body;
+  if (pageTools.parentElement!==menuParent) menuParent.append(pageTools);
+  if (pageTools.hidden!==(host!==defaultHost)) pageTools.hidden=host!==defaultHost;
+  if (pageTools.hidden && pageTools.open) pageTools.open=false;
+  if (top === owner && launcher.isConnected && (host===top ? top.contains(launcher) : launcher.parentElement===host)) return;
   owner = top;
-  if (!top) host.append(launcher);
+  if (host!==top) host.append(launcher);
   else {
     const close = top.querySelector('[data-close], button[aria-label^="关闭"], button[value="close"]');
     if (close) (close.closest('form[method="dialog"]') || close).before(launcher);
@@ -64,32 +66,48 @@ function placeLauncher() {
   }
   launcher.dispatchEvent(new Event('walkthrough-owner-change'));
 }
+function trackDialog(panel) {
+  const i = openModals.indexOf(panel);
+  if (i >= 0 && !panel.open) openModals.splice(i, 1);
+  if (i < 0 && panel.open) openModals.push(panel);
+  placeLauncher();
+}
 document.addEventListener('toggle', event => {
   const panel = event.target;
   if (panel.matches?.('.paper-procedure-details')) {placeLauncher();return;}
-  if (!(panel instanceof HTMLDialogElement) || panel.id === 'walk-dialog') return;
-  const i = openModals.indexOf(panel);
-  if (i >= 0) openModals.splice(i, 1);
-  if (panel.open) openModals.push(panel);
-  placeLauncher();
+  if (panel instanceof HTMLDialogElement && panel.id !== 'walk-dialog') trackDialog(panel);
 }, true);
 for (const panel of document.querySelectorAll('dialog[open]')) openModals.push(panel);
+const chatDrawer=document.getElementById('payment-chat-drawer');
+// Move the tools into the modal before the next input. Native toggle events are queued for a later task.
+if (chatDrawer) new MutationObserver(()=>trackDialog(chatDrawer)).observe(chatDrawer,{attributes:true,attributeFilter:['open']});
 addEventListener('payment-chat-visibility',placeLauncher);
 placeLauncher();
 // Navigation can remove an open workpaper dialog without dispatching its close or toggle event.
 const placement = new MutationObserver(records => {
-  if (!launcher.isConnected || owner && !owner.isConnected || records.some(r=>r.target===deskBanner) ||
+  if (!launcher.isConnected || owner && !owner.isConnected ||
       narrow.matches && (document.getElementById('payment-proof') || document.getElementById('signer-timing') ||
         records.some(r=>r.target===comparison || r.type==='attributes'))) placeLauncher();
 });
 placement.observe(document.body,{childList:true,subtree:true});
-if (deskBanner) placement.observe(deskBanner,{attributes:true,attributeFilter:['hidden']});
 if (comparison) {
   placement.observe(comparison.closest('#case'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','data-out-of-stage']});
   narrow.addEventListener('change',placeLauncher);
 }
 
+function closeTools(returnFocus=false) {
+  if (!pageTools.open) return;
+  pageTools.open=false;
+  if (returnFocus) toolsToggle.focus({preventScroll:true});
+}
+document.addEventListener('pointerdown',event=>{if (!pageTools.contains(event.target)) closeTools();});
+document.addEventListener('focusin',event=>{if (!pageTools.contains(event.target)) closeTools();});
+pageTools.addEventListener('keydown',event=>{
+  if (event.key==='Escape' && pageTools.open) {event.preventDefault();event.stopPropagation();closeTools(true);}
+});
+addEventListener('hashchange',()=>closeTools());
 launcher.addEventListener('click', async () => {
+  closeTools(true);
   try {
     const recorder = await import('./walkthrough.js');
     await recorder.openRecorder(owner);
@@ -112,6 +130,8 @@ function returnToControl() {
   jumpRoute=route;
   const [path,query]=url.hash.split('?'), params=new URLSearchParams(query);
   let targetId=anchor==='case'?'case-title':anchor;
+  if (['nav-contracts','nav-desk'].includes(anchor)) targetId='workspace-home';
+  if (['desk-feedback','chat-feedback','payment-mobile-feedback','product-feedback'].includes(anchor)) targetId='page-tools-toggle';
   if (path==='#desk' || path.endsWith('/desk')) {
     if (['payment-subnav','payment-ledger-link'].includes(anchor)) targetId='queue-all';
     if (['nav-library','nav-rules'].includes(anchor)) targetId='quick-open';
@@ -149,12 +169,16 @@ function returnToControl() {
         comparison.dataset.rev!==params.get('rev') || comparison.dataset.prior!==params.get('prior') ||
         (params.has('entry') && comparison.dataset.entry!==params.get('entry')))) return false;
     let el = document.getElementById(targetId);
-    if (anchor==='new-case' && (path==='#desk' || path.endsWith('/desk')) && !document.getElementById('desk').hidden) {
+    if (anchor==='walk-launch' && pageTools.contains(el) && !pageTools.hidden && !marked && !pageTools.open) pageTools.open=true;
+    if (['new-case','desk-debug'].includes(anchor) && (path==='#desk' || path.endsWith('/desk')) && !document.getElementById('desk').hidden) {
       const debug=document.getElementById('desk-debug');
       if (debug.hidden) {
         const business=document.getElementById('nav-apply');
         el=business.hidden?document.getElementById('queue-all'):business;
-      } else if (!debug.open) debug.open=true;
+      } else {
+        if (!pageTools.open) pageTools.open=true;
+        el=document.getElementById('new-case');
+      }
     }
     if (anchor==='payment-row-proof') {
       const sheet=document.getElementById('payment-sheet');

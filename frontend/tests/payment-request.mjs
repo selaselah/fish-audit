@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {accessibility,browserInput,openDebugIntake,size} from './review-screen.mjs';
+import {accessibility,browserInput,openDebugIntake,openPageTools,size} from './review-screen.mjs';
 import {checkFlatRows} from './payment-rows.mjs';
 
 const q=selector=>'document.querySelector('+JSON.stringify(selector)+')';
@@ -49,12 +49,30 @@ export async function checkPaymentRequest(ctx,id) {
   }
   await evaluate('location.hash="desk?object=legacy&queue=pending_review"');
   await wait(q('#desk-object')+'.value==="legacy" && '+q('#queue-pending-review')+'.ariaPressed==="true"','old-workpaper bookmark');
-  await click(q('#nav-desk'));
+  await click(q('#desk-filters summary'));
+  await click(q('#reset-filters'));
   await wait(q('#desk-object')+'.value==="payment" && '+q('#queue-all')+'.ariaPressed==="true"','return to all payment applications');
   assert.equal(await evaluate(q('#queue-count')+'.textContent'),counts.all.toLocaleString('zh-CN')+' 项');
   for(const width of widths) {
     await size(ctx,width);
-    assert.ok(await evaluate('(()=>{const strip=document.querySelector("#desk-metrics"),button=document.querySelector("#desk-feedback #walk-launch");return strip.scrollWidth<=strip.clientWidth+1 && !!button && getComputedStyle(button).position==="static" && button.getBoundingClientRect().bottom<=strip.getBoundingClientRect().top+1})()'),'one queue with unobstructed rows at '+width);
+    assert.ok(await evaluate(`(()=>{
+      const strip=document.querySelector('#desk-metrics'), toggle=document.querySelector('#page-tools-toggle');
+      const r=toggle.getBoundingClientRect();
+      return strip.scrollWidth<=strip.clientWidth+1 && innerWidth-r.right<=24 && innerHeight-r.bottom<=24
+        && r.width>=44 && r.height>=44 && toggle.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    })()`),'page tools reachable in the lower right at '+width);
+    assert.equal(await evaluate(q('#walk-launch')+'.getClientRects().length'),0);
+    await openPageTools(ctx);
+    assert.ok(await evaluate(q('#walk-launch')+'.getClientRects().length && '+q('#new-case')+'.getClientRects().length'));
+    await browserInput(ctx).key('Escape');
+    assert.equal(await evaluate('document.activeElement.id'),'page-tools-toggle');
+    if (width<=390) {
+      await evaluate('window.scrollTo({top:document.scrollingElement.scrollHeight,behavior:"instant"})');
+      await click('[...document.querySelectorAll("#case-list [data-preview-case]")].at(-1)');
+      await wait(q('#case-preview')+'.open','last task opens beside the floating tools');
+      await click(q('#case-preview [data-close]'));
+      await evaluate('window.scrollTo({top:0,behavior:"instant"})');
+    }
     if (width===1440 || width===390) await accessibility(ctx,'付款审核工作台 '+width);
   }
   await size(ctx,1440);

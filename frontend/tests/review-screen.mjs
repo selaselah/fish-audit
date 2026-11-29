@@ -26,10 +26,19 @@ export function browserInput({call,evaluate}) {
   }
   return {key,pointAt,tap,click};
 }
+export async function openPageTools(ctx) {
+  await ctx.wait(q('#page-tools-toggle')+'?.getClientRects().length','visible page tools');
+  if (!await ctx.evaluate(q('#page-tools')+'.open')) await browserInput(ctx).click(q('#page-tools-toggle'));
+}
+export async function openFeedback(ctx) {
+  await ctx.wait(q('#walk-launch')+'?.isConnected','feedback action');
+  if (await ctx.evaluate(q('#page-tools')+'.contains('+q('#walk-launch')+')')) await openPageTools(ctx);
+  await browserInput(ctx).click(q('#walk-launch'));
+}
 export async function openDebugIntake(ctx) {
   const input=browserInput(ctx);
-  await ctx.wait(q('#desk-debug summary')+'?.getClientRects().length','local debug menu');
-  await input.click(q('#desk-debug summary'));
+  await openPageTools(ctx);
+  await ctx.wait(q('#new-case')+'?.getClientRects().length','local debug action');
   await input.click(q('#new-case'));
   await ctx.wait(q('#apply #upload-form')+' && '+q('#desk')+'.hidden','standalone payment intake');
 }

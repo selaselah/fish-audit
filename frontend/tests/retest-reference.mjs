@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {browserInput,inspect,size} from './review-screen.mjs';
+import {browserInput,inspect,openFeedback,size} from './review-screen.mjs';
 
 // Runs in the page. Each variation gets a fresh copy of the issued report and graph indexes.
 function bindingFailures(id) {
@@ -215,7 +215,7 @@ export async function checkRetestReference(ctx,cid) {
       await size(ctx,390);await wait(q('#walk-dialog')+'?.matches(":modal")','same pinned note after undocking');
     }
     async function write(text,pick) {
-      await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','start a note');
+      await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','start a note');
       await evaluate(q('#walk-text')+'.value='+JSON.stringify(text)+';'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
       if (pick) {
         await click('#walk-pick');await browserInput(ctx).tap(q(pick));
@@ -252,8 +252,8 @@ export async function checkRetestReference(ctx,cid) {
       const response=await fetch(root+'/api/walkthrough',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({id:'4'.repeat(32),text:opinion,context})});assert.equal(response.status,status);
     }
-    await go(root+'/app#desk');await wait(visible('#desk')+' && '+visible('#desk-feedback > #walk-launch'),'desk');
-    await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','open saved notes');
+    await go(root+'/app#desk');await wait(visible('#desk')+' && '+visible('#page-tools-toggle'),'desk');
+    await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','open saved notes');
     await click('#walk-saved');await wait(visible('#walk-history li a'),'recorded locations');
     await evaluate('Object.defineProperty(navigator.clipboard,"writeText",{configurable:true,value:async t=>{window.copiedWalkthrough=t}});true');
     await browserInput(ctx).tap(q('#walk-copy'));await wait('typeof window.copiedWalkthrough==="string"','copy to Codex');
