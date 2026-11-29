@@ -6,6 +6,8 @@
 
 周末走完一轮，打开「已记录」。整份清单可直接「复制给 Codex」。清单积累了不同时段的意见时，点「选择意见 → 按周末选」，选中日期即可带出北京时间那个周六和周日的意见，还可以逐条调整。复制和下载 Markdown 都保留所选意见的现场链接。本机走查也可以直接告诉 Codex「按本机这个周末的走查意见修改」。企业工作区里的清单仅自己可见。[按周末选择的手机实拍](walkthrough-weekend-mobile.webp)
 
+试走第二期验收款时，点「提意见 → 点选控件」，再点代收委托书上的「截止」，就能对第 12 行的截止日期留意见。终验页也可以直接选「附加限制 · 不含终验签认和付款审批」。两条意见各自记住底稿版本和原行，从清单点回可核对完整原页。[第二期代收期限](http://127.0.0.1:8000/workpaper/f8da31575e6142e197e5e6b9ca47db1f?rev=10&view=payment-checks&stage=H05-8) · [代收人签认终验](http://127.0.0.1:8000/workpaper/3b4c9da6c36943088d08a8e71cf5ad94?rev=11&view=acceptance-checks) · [桌面委托书核对](report-mandate-payment.webp) · [手机上评论终验权限](report-mandate-acceptance-feedback.webp)
+
 例如，第二期验收款里，合同指定演练林宁收报告，签收单写着演练许澄。点「提意见 → 点选控件」，再点「报告收件」一行右侧的「演练许澄」，即可写下“希望从这里查看是否另有代收授权”。保存后，清单链接会回到 R11 的《收件记录.pdf》第 1 页第 6 行。下一行的终验签认也写着演练许澄，点它会定位到《验收报告.pdf》第 15 行。[直接试走这笔付款](http://127.0.0.1:8000/workpaper/20dec240a26b47f2a58f2f91428a3fa6?rev=11&view=payment-checks&stage=H05-8) · [手机上写修改意见](report-receiver-feedback-mobile.webp) · [桌面姓名对照](report-receiver-comparison.webp)
 
 在水印案例的「验收款与报告签收」中点「提意见 → 点选控件」，选 9 月 24 日的「登记收件日」。编辑器会带上 R7、《收件记录.pdf》第 1 页第 9 行和原话。保存后从工作台的「已记录」点这条意见，可以回到同版签收单的这行。回单付款日、报告出具日和合同期款条件也各有自己的原件位置。[试走这笔验收款](http://127.0.0.1:8000/workpaper/518992a4f20a472f8aae5a27f890e257?rev=7&view=payment-checks&stage=H05-8) · [手机上给签收日期提意见](report-receipt-feedback-mobile.webp)

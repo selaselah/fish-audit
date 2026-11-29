@@ -47,9 +47,12 @@ const ReportSignerReview = (() => {
         refs.push(claim.scope_ref);
       }
       const differs=claim.actual!==claim.expected;
-      if (claim.state!==(differs?'different':'same') || differs && !['risk','issue'].includes(finding.status) ||
+      const mandate=role==='receipt' && claim.mandate && ReportReceiptMandate.bind(report,finding,ref,claim,original,cited,edge);
+      const terminalLimit=role==='acceptance' && claim.mandate_limit && ReportReceiptMandate.finalLimit(report,finding,ref,claim,original,cited,edge);
+      if (claim.mandate_limit && !terminalLimit || claim.mandate && !mandate || claim.state!==(differs?'different':'same') ||
+          differs && !mandate?.inside && !['risk','issue'].includes(finding.status) ||
           !edge(claim.clause_ref,claim.signed_ref,edgeTypes[role],refs)) return null;
-      rows.push({role,label,clause,actual,claim,differs});
+      rows.push({role,label,clause,actual,claim,differs,mandate,terminalLimit});
     }
     return rows;
   }
@@ -72,6 +75,10 @@ const ReportSignerReview = (() => {
     const title=different.length?different.map(r=>r.label).join('、')+'栏姓名不同':
       rows.length===1?rows[0].label+'栏姓名与合同相符':'两项姓名均与合同相符';
     const details=fold(title,table);details.className='report-signer-comparison';details.open=Boolean(different.length);
+    const grant=rows.find(r=>r.mandate)?.mandate;
+    const final=rows.find(r=>r.terminalLimit)?.terminalLimit;
+    if (grant) details.append(ReportReceiptMandate.panel(grant,sourceButton));
+    else if (final) details.append(ReportReceiptMandate.terminalPanel(final,sourceButton));
     return details;
   }
   return {bind,panel};

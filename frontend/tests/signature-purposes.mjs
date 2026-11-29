@@ -41,7 +41,10 @@ async function checkPriorityReview(ctx,task,report,path,rev) {
         await key('Escape');await wait('!'+q('#page-dialog')+'.open','return to overview');
       }
     }
-    if (i+1<queue.length) await click(next);
+    if (i+1<queue.length) {
+      if (!i) await evaluate(next+'.scrollIntoView({block:"end",behavior:"instant"})');
+      await click(next);
+    }
   }
   if (await evaluate('!!'+q('.paper-procedure-details #reader-view-contract-dates #contract-calendar'))) {
     await call('Page.navigate',{url:path+'&view=calendar'});
@@ -116,6 +119,19 @@ async function checkRevisionPair(ctx,report,path,rev,title) {
 async function checkReportReference(ctx,report,path) {
   const {call,evaluate,wait}=ctx, {click,key}=browserInput(ctx);
   const q=s=>'document.querySelector('+JSON.stringify(s)+')';
+  async function checkMandateField(selector,id) {
+    const control=q(selector), fact=report.graph.facts.find(v=>v.id===id), quote=JSON.stringify(fact.quote);
+    assert.equal(await evaluate(control+'.title'),fact.quote);
+    assert.ok((await evaluate(control+'.getAttribute("aria-description")')).includes('第 '+fact.page+' 页第 '+fact.source_line.number+' 行'));
+    await evaluate(control+'.focus()');await key('Enter');
+    await wait(q('#page-dialog[open] .located[data-fact="'+id+'"] blockquote')+'?.textContent==='+quote,'open mandate row '+id);
+    await key('Escape');await wait('!'+q('#page-dialog')+'.open','return from mandate');
+    await wait(q('#performance-index[open] #walk-launch')+'?.getBoundingClientRect().width>0','recorder returned from mandate');
+    await click(q('#walk-launch'));await wait(q('#walk-dialog[open]')+' && !'+q('#walk-save')+'.disabled','record feedback on mandate');
+    await click(q('#walk-pick'));await click(control);
+    await wait(q('#walk-excerpt blockquote')+'?.textContent==='+quote,'pin mandate row '+id);
+    await click(q('#walk-close'));
+  }
   const row=report.graph.signature_purposes.rows.find(r=>r.report_reference), ref=row.report_reference;
   const scope=ref.coverage, scopeLabels={sample:'样机台数待核',short:'报告台数不足',count_only:'台数相符 · 逐台记录待核',review:'检测口径待核'};
   const readings=scope?.readings, readingLabels={outside:'逐台读数超限',within:'所列读数符合限值',identity:'检测设备编号待核'};
@@ -153,6 +169,46 @@ async function checkReportReference(ctx,report,path) {
           await wait(q('#performance-index[open] #walk-launch')+'?.getBoundingClientRect().width>0','open feedback where names were compared');
           await click(q('#walk-launch'));await wait(q('#walk-dialog[open]')+' && !'+q('#walk-save')+'.disabled','feedback ready on named role');
           await click(q('#walk-pick'));await click(b);await wait(q('#walk-excerpt blockquote')+'?.textContent==='+JSON.stringify(quote),'feedback names original');await click(q('#walk-close'));
+        }
+      }
+      const grant=chronological?.receipt?.signers?.receipt?.mandate, box=pairTable+' .report-receipt-mandate';
+      assert.equal(await evaluate('!!'+q(box)),Boolean(grant));
+      if (grant) {
+        const status=await evaluate(q(box+' header span')+'.textContent');
+        if (grant.timing==='expired') assert.ok(status.includes('晚于截止 '+grant.days_from_end+' 天'));
+        if (grant.scope==='dispatch') assert.ok(status.includes('仅限递送'));
+        if (grant.timing==='inside' && grant.scope==='receipt' && grant.same_agent && grant.recorded_state==='有效') assert.equal(status,'签收日在期限内');
+        for (const field of ['grant_scope','grant_until','grant_conditions','granted_on']) {
+          if (field==='granted_on') await click(q(box+' details summary'));
+          await checkMandateField(box+' [data-mandate-field="'+field+'"]',grant.basis[field]);
+        }
+        await click(q(box+' details summary'));
+        for (const width of [1440,390,320]) {
+          await size(ctx,width);assert.ok(await evaluate(q(box)+'.scrollWidth<='+q(box)+'.clientWidth+1'));
+          await inspect(ctx,width,box,'report-receipt-mandate');
+        }
+        for (const change of ['delete p.signers.receipt.mandate.basis.grant_scope','p.signers.receipt.mandate.timing="invalid"',
+               'r.graph.edges=r.graph.edges.filter(e=>e.type!=="compares_report_receipt_mandate")']) {
+          assert.equal(await evaluate('(()=>{const r=structuredClone(state.bundle.report),f=r.findings.find(f=>f.id==='+JSON.stringify(f.id)+
+            '),ref=r.graph.signature_purposes.rows.find(v=>v.report_reference).report_reference,p=ref.receipt_record;'+change+
+            ';return ReportSignerReview.bind(r,f,ref)})()'),null);
+        }
+      }
+      const limit=f.rule==='H02' && roles.acceptance?.mandate_limit, finalBox=pairTable+' .report-final-mandate-limit';
+      assert.equal(await evaluate('!!'+q(finalBox)),Boolean(limit));
+      if (limit) {
+        for (const field of ['grant_conditions','grant_agent']) {
+          await checkMandateField(finalBox+' [data-final-mandate-field="'+field+'"]',limit.basis[field]);
+        }
+        for (const width of [1440,390,320]) {
+          await size(ctx,width);assert.ok(await evaluate(q(finalBox)+'.scrollWidth<='+q(finalBox)+'.clientWidth+1'));
+          await inspect(ctx,width,finalBox,'report-final-mandate');
+        }
+        for (const change of ['ref.receipt_record.signers.acceptance.mandate_limit.quote="可签认终验"',
+               'r.graph.edges=r.graph.edges.filter(e=>e.type!=="limits_report_receiver_acceptance")']) {
+          const invalid=await evaluate('(()=>{const r=structuredClone(state.bundle.report),f=r.findings.find(f=>f.id==='+JSON.stringify(f.id)+
+            '),ref=r.graph.signature_purposes.rows.find(v=>v.report_reference).report_reference;'+change+';return ReportSignerReview.bind(r,f,ref)})()');
+          assert.equal(invalid,null);
         }
       }
       for (const width of [1440,390,320]) {

@@ -70,6 +70,13 @@
 .report-signer-comparison thead th { color:var(--secondary); font-weight:500; }
 .report-signer-comparison th small { display:block; color:var(--attention); font-size:.76rem; }
 .report-signer-comparison td button { width:100%; min-height:44px; padding:4px; }
+.report-mandate-card { margin-top:8px; padding:10px; border:1px solid var(--line); border-radius:6px; }
+.report-mandate-card header { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:4px 10px; margin-bottom:6px; }
+.report-mandate-card header span { color:var(--secondary); font-size:.8rem; }
+.report-mandate-card header .mandate-difference { color:var(--attention); }
+.receipt-mandate-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; }
+.report-mandate-card button { min-width:0; min-height:44px; text-align:start; overflow-wrap:anywhere; }
+.report-mandate-card > button { width:100%; margin-top:4px; }
 .report-payment-chronology .report-date-terms { min-height:44px; padding:4px 0; background:transparent; border:0; text-align:start; }
 .purpose-report-line { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:7px; min-height:44px; padding:5px 2px; text-align:start; color:var(--accent-hover); border:0; background:transparent; }
 .purpose-report-line span { overflow-wrap:anywhere; }

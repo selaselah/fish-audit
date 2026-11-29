@@ -1,5 +1,13 @@
 # 本机审计接口
 
+## 检测报告的代收权限与终验签认
+
+自规则 `2026.11.29.10` 起，合同指定收件人与签收单所列姓名不同时，`report_reference.receipt_record.signers.receipt.mandate` 可记录一份采购方出具的书面委托。签收记录中的文件摘要须与检测报告原件相符，委托书上的合同号、采购方和所办报告须能逐行核对。存在附带条件、变更、多份待区分委托书或无法定位的文字时，保留人工核查。
+
+`scope` 区分签收（`receipt`）和递送（`dispatch`）。`timing` 按登记签收日及委托书上的出具、起始、截止日期计算，取值为 `inside`、`expired`、`before`、`issued_later` 或 `same_day`。`days_from_end` 是签收日减截止日的自然日数。只有受托人姓名相符、权限为签收、登记日在期限内部且委托书所载状态为“有效”，才给该笔签收提供书面依据。同日的先后次序、签章真伪及委托的实际效力均留待审阅。H05 的 `inspection_report_dates[].receipt.signers` 保存本期核对结果，图边 `compares_report_receipt_mandate` 将授权权限原行连到签收单收件人原行。
+
+自 `2026.11.29.11` 起，若同一受托人还出现在终验签认栏、合同另有具名终验人且委托书明文排除终验签认，`signers.acceptance.mandate_limit` 记录 `doc`、委托书 `number`、排除权限的原文 `quote` 和六个原行编号 `basis`。H02 列出合同指定人与实际签认人，并引用该项限制。图边 `limits_report_receiver_acceptance` 从委托书的附加限制指向验收单的签认栏。已出具的底稿按各自的规则版本重放。[四组水印核对](acceptance.md#报告代收委托与终验签认)
+
 ## 签收报告和签认终验的姓名核对
 
 规则 `2026.11.29.08` 起，`report_reference.receipt_record.signers` 可分别记录 `receipt` 和 `acceptance`。每项的 `expected`、`actual` 是合同指定姓名和对应单据栏目内的姓名，`state` 为 `same` 或 `different`。`clause_ref` 与 `signed_ref` 指向两处原行，终验记录另带 `scope_ref` 指向验收范围。人员约定有替代、资料有变更或缺少可核对的原行时，相应事项留待人工核查。

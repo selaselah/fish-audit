@@ -201,9 +201,12 @@ export function captureContext(owner, element, pagePoint) {
       }
     } else if (panel.classList.contains('report-signer-comparison')) {
       const purpose=SignaturePurposes.locate(report,panel.dataset.purposeAnchor),ref=purpose?.row.report_reference;
-      const name=ref && ReportSignerReview.bind(report,purpose.finding,ref)?.find(r=>r.role===control.closest('tr')?.dataset.signerRole);
+      const {mandateField,finalMandateField}=control.dataset;
+      const role=mandateField?'receipt':finalMandateField?'acceptance':control.closest('tr')?.dataset.signerRole;
+      const name=ref && ReportSignerReview.bind(report,purpose.finding,ref)?.find(r=>r.role===role);
       if (name) {
-        basis=[name.clause,name.actual].find(s=>id && s.fact===id);
+        const grantSource=mandateField?name.mandate?.sources?.[mandateField]:name.terminalLimit?.sources?.[finalMandateField];
+        basis=grantSource?.fact===id && id?grantSource:[name.clause,name.actual].find(s=>id && s.fact===id);
         if (raw && name.actual.ref===raw && name.actual.doc===control.dataset.doc) source=name.actual;
       }
     } else if (panel.classList.contains('report-payment-chronology')) {
