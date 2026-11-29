@@ -186,6 +186,18 @@ export function captureContext(owner, element, pagePoint) {
     }
   }
   const bankSource=element?.closest('[data-bank-role-source]');
+  const editionField=element?.closest('[data-edition-field]'), edition=editionField?.closest('[data-edition-finding]') ||
+    (!element && owner?.matches('#performance-index[open]') && owner.querySelector('.payment-edition-card'));
+  if (edition?.isConnected && context.tab==='report' && edition.dataset.caseId===context.case_id &&
+      edition.dataset.rev===String(context.rev) && state.bundle?.rev===context.rev && state.bundle.report.case_id===context.case_id) {
+    const report=state.bundle.report, finding=report.findings.find(f=>f.id===edition.dataset.editionFinding);
+    const proof=PaymentEditionReview.bind(report,finding), source=proof?.sources[editionField?.dataset.editionField];
+    if (source && editionField.dataset.source===source.fact.id) {
+      return {screen:'case',case_id:report.case_id,rev:context.rev,tab:'report',dialog:'page-dialog',doc:source.fact.doc,
+        page:source.fact.page,line:source.line,params:{fact:source.fact.id},target:source.doc.name};
+    }
+    if (proof && edition.closest('#performance-index[open]')) context.params={view:'payment-checks',stage:finding.id};
+  }
   const control=element?.closest('[data-inspection-basis],[data-inspection-line]');
   const panel=control?.closest('#performance-index[open] .purpose-report,#performance-index[open] .report-payment-chronology,#performance-index[open] .report-signer-comparison,.findings-queue .queue-sources');
   if (panel?.isConnected && context.tab==='report' && panel.dataset.rev===String(context.rev) && panel.dataset.caseId===context.case_id &&

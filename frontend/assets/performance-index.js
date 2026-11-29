@@ -783,8 +783,16 @@ const PerformanceIndex = (() => {
   function overview(findings,graph,rev) {
     const groupsHere=groups(findings);
     const guaranteePayments=findings.filter(f=>f.rule==='H05' && f.advance_guarantee);
-    const checkLabel=item=>guaranteePayments.length>1 && guaranteePayments.includes(item)?
-      checkName(item)+' · '+AdvanceGuarantee.receiptName(item,state.bundle.report):checkName(item);
+    const editions=new Map(findings.filter(f=>f.payment_change).map(item=>[item,PaymentEditionReview.bind(state.bundle.report,item)]));
+    const datedPayments=[...editions.values()].filter(p=>p?.isPayment && p.dates.paid_ref)
+      .sort((a,b)=>a.c.paid_on.localeCompare(b.c.paid_on));
+    const peers=item=>item.rule==='H05'?datedPayments.filter(p=>p.item.stage.clause_ref===item.stage?.clause_ref):[];
+    function checkLabel(item) {
+      if (guaranteePayments.length>1 && guaranteePayments.includes(item)) return checkName(item)+' · '+AdvanceGuarantee.receiptName(item,state.bundle.report);
+      const proof=editions.get(item);
+      if (proof?.dates.paid_ref && peers(item).length>1) return item.stage.name+' · '+proof.c.paid_on+' 实付';
+      return checkName(item);
+    }
     const summary=box('performance-statuses scope-cards'), dialog=el('dialog','','scope-dialog');
     dialog.id='performance-index'; dialog.setAttribute('aria-labelledby','scope-title');
     const title=el('h2'); title.id='scope-title';
@@ -834,6 +842,12 @@ const PerformanceIndex = (() => {
       detail.dataset.guarantee=String(Boolean(guarantee));
       detail.dataset.quality=String(Boolean(quality));
       detail.replaceChildren(box('scope-check-state',el('span',item.id,'mono'),tag(item.status)),heading);
+      const edition=editions.get(item);
+      if (edition) detail.append(PaymentEditionReview.panel(state.bundle.report,edition,rev,edition.dates.paid_ref?peers(item):[],other=>{
+        if (shown.includes(other)) select(other);
+        else {selected=other.id;filter(false);}
+        detail.querySelector('.edition-receipt[aria-pressed=true]')?.focus({preventScroll:true});
+      }));
       const purpose=SignaturePurposes.panel(state.bundle.report,item,rev);
       if (purpose) detail.append(purpose);
       if (item.acceptance_signing_requirements || item.stage && ['H04','H05'].includes(item.rule)) {
@@ -918,10 +932,10 @@ const PerformanceIndex = (() => {
         if (detailText) detail.append(fold('本项检查结论',el('p',detailText,'scope-reason')));
       } else if (!paired && detailText) {
         const reason=el('p',detailText,'scope-reason');
-        detail.append(detailText.length<=100 && !purpose && !receipts.length && !bankParties && !batch && !guarantee && !quality && !retest?reason:fold('阅读本项结论',reason));
+        detail.append(detailText.length<=100 && !edition && !purpose && !receipts.length && !bankParties && !batch && !guarantee && !quality && !retest?reason:fold('阅读本项结论',reason));
       }
       if (!paired && !eventDate) {
-        detail.append(purpose || register || roster || finalSignatures || mandateDates || bankParties || batch || guarantee || quality || retest || mandates.length || receipts.some(p=>p.record.kind)?lazyFold('其他字段引文',()=>[sources()]):sources());
+        detail.append(edition || purpose || register || roster || finalSignatures || mandateDates || bankParties || batch || guarantee || quality || retest || mandates.length || receipts.some(p=>p.record.kind)?lazyFold('其他字段引文',()=>[sources()]):sources());
       }
       detail.append(actions);
       detail.scrollTop=0;

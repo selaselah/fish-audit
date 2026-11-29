@@ -64,6 +64,23 @@
 .report-receipt-digests dt { font-size:.8rem; color:var(--secondary); }
 .report-receipt-digests dd { margin:2px 0 8px; font-size:.8rem; user-select:all; overflow-wrap:anywhere; }
 .report-signer-comparison { margin:6px 0; }
+.payment-edition-card { margin:8px 0; border:1px solid var(--line); border-radius:7px; padding:10px; }
+.payment-edition-head { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px 12px; margin-bottom:8px; }
+.payment-edition-head h4 { margin:0; font-size:.95rem; }
+.payment-edition-head strong { color:var(--secondary); font-size:.82rem; }
+.edition-dates,.edition-receipts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,100px),1fr)); gap:4px; margin-top:6px; }
+.edition-receipts { margin:4px 0 8px; }
+.edition-receipt,.edition-original { display:grid; min-width:0; min-height:44px; padding:6px 8px; text-align:start; align-content:center; overflow-wrap:anywhere; }
+.edition-receipt small,.edition-original small { color:var(--secondary); font-size:.74rem; }
+.edition-receipt strong,.edition-original strong { font-size:.86rem; font-variant-numeric:tabular-nums; }
+.edition-receipt[aria-pressed=true] { color:var(--accent-hover); background:var(--accent-soft); border-color:var(--accent-line); }
+.edition-date-order { margin:6px 0 0; font-size:.85rem; color:var(--ink); }
+.edition-original { position:relative; grid-template-columns:minmax(0,1fr) auto; gap:1px 6px; align-items:baseline; }
+.edition-original :is(small,strong) { grid-column:1; }
+.edition-original .ui-glyph { grid-column:2; grid-row:1 / span 2; align-self:center; color:var(--accent-hover); font-size:.75rem; }
+.payment-edition-card > .edition-original,.edition-more .edition-original { width:100%; }
+.edition-more { display:grid; gap:4px; }
+.payment-edition-card > details > summary { min-height:44px; align-content:center; color:var(--accent-hover); cursor:pointer; }
 .report-signer-comparison summary { min-height:44px; align-content:center; cursor:pointer; color:var(--accent-hover); font-weight:600; }
 .report-signer-comparison table { width:100%; table-layout:fixed; border-collapse:collapse; text-align:start; font-size:.85rem; }
 .report-signer-comparison th,.report-signer-comparison td { padding:4px 2px; border-bottom:1px solid var(--line); text-align:start; overflow-wrap:anywhere; }

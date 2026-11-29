@@ -207,6 +207,11 @@ const PhaseEvidence = (() => {
       }
       const row=box('proof-edition',el('span','实付依据'),button);
       row.dataset.paymentEdition=edition.applies;
+      const proof=PaymentEditionReview.bind(state.bundle.report,payment);
+      if (fact && proof?.sources[proof.main]?.fact.id===fact.id) {
+        PaymentEditionReview.mark(row,state.bundle.report,proof,state.bundle.rev);
+        button.dataset.editionField=proof.main;button.dataset.source=fact.id;
+      }
       if (edition.paid_on) {
         const when=el('time',edition.paid_on); when.dateTime=edition.paid_on; row.append(when);
       }

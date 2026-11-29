@@ -19,6 +19,7 @@ import {checkPublicBatchStandards} from './public-batch-standards.mjs';
 import {checkPerformanceIndex,checkPublicTopics} from './performance-index.mjs';
 import {checkAcceptanceRoster,checkAcceptancePdf} from './acceptance-roster.mjs';
 import {checkEvidenceCompare,checkMandateCompare,checkPhaseEvidence,checkPaymentChange} from './evidence-compare.mjs';
+import {checkPaymentEdition} from './payment-edition.mjs';
 import {checkPaymentOpinions} from './payment-opinions.mjs';
 import {checkRelease,checkPublicRelease} from './payment-release.mjs';
 import {checkWalkthrough} from './walkthrough.mjs';
@@ -167,6 +168,7 @@ const traceCase=caseArgument('--execution-trace-case');
 const periodCase=caseArgument('--guarantee-period-case');
 const advanceGuaranteeCase = caseArgument('--advance-guarantee-case');
 const paymentChangeCase = caseArgument('--payment-change-case');
+const paymentEditionCase = caseArgument('--payment-edition-case');
 const paymentOpinionCase = caseArgument('--payment-opinion-case');
 const releaseCase = caseArgument('--release-case');
 const qualityImageCase = caseArgument('--quality-image-case');
@@ -188,7 +190,7 @@ const acceptanceRoster=process.argv.includes('--acceptance-roster'), publicRoste
 const receiptPdf=caseArgument('--acceptance-pdf-case');
 const publicTest=publicRelease || publicAcceptanceOriginals || publicOriginals || publicAddendum || publicWarrantyRegister || publicPeriod || publicStandards || publicPurchase || publicRoster || publicProof || publicClock || publicTiming || publicBank || product || ruleCatalog || publicInspection || publicContractComments || publicWordComments || publicSuppliers || publicPdf || publicFolios;
 const scopeCase=caseArgument('--scope-case'), publicTopics=process.argv.includes('--public-audit-topics');
-const seeded = [purposeCase,registerCase,numberCase,formCase,partyCase,useCase,retestCase,qualityCase,boardCase,revisionCase,privateAcceptanceOriginals,privateWarrantyRegister,traceCase,periodCase,advanceGuaranteeCase,batchStandardCase,mandateOriginalCase,mandatePdfCase,batchCase,receiptPdf,acceptanceRoster,publicTopics,scopeCase,publicTest,proofCase,signerClock,signerTiming,originalCase,citedOriginal,bankAcceptance,previewQueue,contractCommentCase,commentCase,supplierCase,pdfCase,calendarCase,wordCase,folioCase,priorCase,trailCase,timingCase,trialCase,intakeScopes,entityCase,navCase,designCase,compareCase,mandateCase,mandateCalendarCase,bankPartyCase,warrantyCase,ticketCase,photoCase,signingCase,inspectionCase,phaseEvidenceCase,paymentChangeCase,paymentOpinionCase,releaseCase,sampleDesk,paymentCase,supplementCase,peerCase,fieldCase,installmentCase,replayCase,recoveringCase,
+const seeded = [purposeCase,registerCase,numberCase,formCase,partyCase,useCase,retestCase,qualityCase,boardCase,revisionCase,privateAcceptanceOriginals,privateWarrantyRegister,traceCase,periodCase,advanceGuaranteeCase,batchStandardCase,mandateOriginalCase,mandatePdfCase,batchCase,receiptPdf,acceptanceRoster,publicTopics,scopeCase,publicTest,proofCase,signerClock,signerTiming,originalCase,citedOriginal,bankAcceptance,previewQueue,contractCommentCase,commentCase,supplierCase,pdfCase,calendarCase,wordCase,folioCase,priorCase,trailCase,timingCase,trialCase,intakeScopes,entityCase,navCase,designCase,compareCase,mandateCase,mandateCalendarCase,bankPartyCase,warrantyCase,ticketCase,photoCase,signingCase,inspectionCase,phaseEvidenceCase,paymentChangeCase,paymentEditionCase,paymentOpinionCase,releaseCase,sampleDesk,paymentCase,supplementCase,peerCase,fieldCase,installmentCase,replayCase,recoveringCase,
                 privateOriginals,privateAddendum,reviewDecisionCase,invoiceConflict,invoiceSource,invoiceApproval,claimPairCase,invoiceCodeHistory,maskedInvoice,legacyMask,legacyTransfer,partialTransfer,visibilityCase,accountReview,performanceCase,qualityImageCase,reinspectionGap,brokenPayment,waitingCase,pointCase].some(Boolean);
 const legacyCase = legacyMask || legacyTransfer;
 const isolatedPaperOrigin=(registerCase && process.env.AUDIT_ISOLATED_REGISTER_ORIGIN) || (numberCase && process.env.AUDIT_ISOLATED_NUMBER_ORIGIN) || (formCase && process.env.AUDIT_ISOLATED_FORM_ORIGIN) || (partyCase && process.env.AUDIT_ISOLATED_PARTY_ORIGIN) || (useCase && process.env.AUDIT_ISOLATED_USE_ORIGIN) || (retestCase && process.env.AUDIT_ISOLATED_RETEST_ORIGIN) || (qualityCase && process.env.AUDIT_ISOLATED_QUALITY_ORIGIN) || (warrantyCase && process.env.AUDIT_ISOLATED_WARRANTY_ORIGIN) || (revisionCase && process.env.AUDIT_ISOLATED_COMPARISON_ORIGIN) || (boardCase && process.env.AUDIT_ISOLATED_BOARD_ORIGIN);
@@ -388,6 +390,8 @@ try {
     await checkBatchPhase({root,call,evaluate,wait},batchCase,process.env.AUDIT_BATCH_REV);
   } else if (phaseEvidenceCase) {
     await checkPhaseEvidence({root,call,evaluate,wait},phaseEvidenceCase);
+  } else if (paymentEditionCase) {
+    await checkPaymentEdition({root,call,evaluate,wait},paymentEditionCase,process.env.AUDIT_CHANGE_REV);
   } else if (paymentChangeCase) {
     await checkPaymentChange({root,call,evaluate,wait},paymentChangeCase,process.env.AUDIT_CHANGE_REV);
   } else if (paymentOpinionCase) {

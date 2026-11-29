@@ -2,9 +2,14 @@
 
 ## 在页面上记录走查意见
 
-在首页、任务台账、底稿或原件上点「提意见」即可写。想指出某个按钮或数字，点「点选控件」再点它。宽屏可点「并排走查」，操作网站时继续在右侧写。手机上会打开底部面板。[本机首页](http://127.0.0.1:8000/) · [走查接口](../api.md#产品走查意见)
+在首页、任务台账、底稿或原件上点「提意见」即可写。想指出某个按钮或数字，点「点选控件」再点它。也可以在扫描原页上用「标记原图」点出位置。宽屏可点「并排走查」，操作网站时继续在右侧写。手机上会打开底部面板。[本机首页](http://127.0.0.1:8000/) · [走查接口](../api.md#产品走查意见)
 
 周末走完一轮，打开「已记录」。整份清单可直接「复制给 Codex」。清单积累了不同时段的意见时，点「选择意见 → 按周末选」，选中日期即可带出北京时间那个周六和周日的意见，还可以逐条调整。复制和下载 Markdown 都保留所选意见的现场链接。本机走查也可以直接告诉 Codex「按本机这个周末的走查意见修改」。企业工作区里的清单仅自己可见。[按周末选择的手机实拍](walkthrough-weekend-mobile.webp)
+
+同一期验收款分两次付时，可在「分期与付款」里按回单日期和文件名切换。这份水印底稿里，9 月 21 日和 23 日两张回单的付款日期都在第 9 行。要反馈第二张，选「2026-09-23」，点「提意见 → 点选控件」，再点「本笔付款」。点「乙方盖章栏」则会把意见定位到补充协议第 16 行。从「已记录」返回时会打开当时选中的文件、底稿版本和原行。[试走第二张回单](http://127.0.0.1:8000/workpaper/f2ede7c11cd448b78a2063b6ffbcc23e?rev=12&view=payment-checks&stage=H05-9) · [桌面切换两张回单](payment-amendment-receipts.webp) · [手机上对盖章日期提意见](payment-amendment-feedback.webp)
+
+<details>
+<summary>其他原件和控件的走查示例</summary>
 
 试走第二期验收款时，点「提意见 → 点选控件」，再点代收委托书上的「截止」，就能对第 12 行的截止日期留意见。终验页也可以直接选「附加限制 · 不含终验签认和付款审批」。两条意见各自记住底稿版本和原行，从清单点回可核对完整原页。[第二期代收期限](http://127.0.0.1:8000/workpaper/f8da31575e6142e197e5e6b9ca47db1f?rev=10&view=payment-checks&stage=H05-8) · [代收人签认终验](http://127.0.0.1:8000/workpaper/3b4c9da6c36943088d08a8e71cf5ad94?rev=11&view=acceptance-checks) · [桌面委托书核对](report-mandate-payment.webp) · [手机上评论终验权限](report-mandate-acceptance-feedback.webp)
 
@@ -65,9 +70,6 @@
 在水印采购合同第 2 页，可以直接点用印单位末尾的「杭州分公司」，写「希望在这里对照合同抬头」。这笔底稿已出到 R6，下面的链接仍打开 R5 的原字。验收报告的另一个例子指向手机上的签认栏。回看时点「定位走查标记」即可重新找到它。[打开合同用印处](http://127.0.0.1:8000/app#case/30025f7db2dd44b195724079387031cd?rev=5&walktab=evidence&walkdoc=d01&walkpage=2&walkpoint=6342.2203.2c270bf7c0f1633ddb9a85f684aa7fa4074c9f878ffa6459abfef61ff6a60f5f) · [桌面并排截图](walkthrough-scan-point.webp) · [打开验收签认处](http://127.0.0.1:8000/app#case/c3975bbf83cc45df8106e6737fdd03c6?rev=3&walktab=evidence&walkdoc=d02&walkpage=1&walkpoint=3735.6015.820989f41d16482ddb121dce9a184af5789128473c5eaa3c046b32b8ce8e3949) · [手机截图](walkthrough-acceptance-point-mobile.webp)
 
 看验收质量时，可以直接点「终验实测」「验收单结论」「合同约定」或「检验依据」打开各自的原页。看着验收对照点「提意见」，即可就整项写意见。要说明哪个限值难懂，点「点选控件」再选该限值。保存的意见会带上案例、版次、字段及页行。从清单打开时，会重新展开这项验收发现。第二期回单使用同一组控件，并列出两份单据的日期。[打开验收对照](http://127.0.0.1:8000/workpaper/420d42bf7d1240de9045e24def29a20a?rev=8&view=acceptance-limits) · [手机验收页](inspection-limits-acceptance.webp) · [在检验依据上写意见](inspection-limits-feedback.webp) · [桌面第二期付款](inspection-limits-payment.webp)
-
-<details>
-<summary>其他原件和控件的走查示例</summary>
 
 走查两人会签时，可以点开合同第 19 行和审批单第 12 行，对照「顾明远、周茵」和「顾明远、林知行」。要对这一栏提意见，选「提意见 → 点选控件」后点名单。若另有补充协议，手机也能并排看到新旧名单，并从盖章日、审批日和审批单具名栏打开各自原行。[打开合同会签](http://127.0.0.1:8000/workpaper/e0e29a17670d44dd9941e21c694efbc7?rev=7&view=payment-checks&stage=H05-8) · [桌面截图](joint-approval-names.webp) · [打开补充协议会签](http://127.0.0.1:8000/workpaper/aab36e9a94034a58944d22c05d0b9ed1?rev=9&view=payment-checks&stage=H05-8) · [手机截图](joint-approval-change-mobile.webp)
 
