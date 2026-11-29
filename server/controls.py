@@ -1,4 +1,5 @@
 import re
+import payment_request
 from collections import defaultdict
 from datetime import date
 from calculations import CalculationEvidence, in_yuan, money
@@ -15,7 +16,7 @@ from model import FIELDS, SIGNALS, expert_candidates
 from payment_history import HISTORY_RULES, attach_history, check_history, payment_record
 from payment_checks import FORMAT as PAYMENT_CHECKS
 from payment_reference import FORMAT as PAYMENT_REFERENCE_FORMAT
-from performance import FORMAT as PERFORMANCE_FORMAT, RULES as PERFORMANCE_RULES, compute as check_performance
+from performance import FORMAT as PERFORMANCE_FORMAT, RULES as PERFORMANCE_RULES, applicable as performance_applies, compute as check_performance
 from policy import ACCOUNTING, MAPPING, SOURCES
 from reinspection import closed_steps
 from invoice_conditions import FORMAT as INVOICE_RECEIPT
@@ -66,6 +67,7 @@ CATALOG = {
     **PERFORMANCE_RULES,
     **TRANSFER_RULES,
     **HISTORY_RULES,
+    **payment_request.RULES,
     "E01": ("原件与证据覆盖", "每页均可辨读，关键字段具备可定位文字或人工核图记录。"),
     "P01": ("采购资料完整性", "单合同、一次全额验收结算范围内需要一份合同、一份发票和一份验收资料。"),
     "P02": ("合同编号关联", "沿各份资料的合同编号关系，验证三份资料是否指向同一合同。"),
@@ -117,7 +119,7 @@ def parsed_date(fact):
 
 def execute(graph, profile=PROFILE, payment_lookup=None):
     findings = []
-    performance = [] if profile==TRAVEL else check_performance(graph)
+    performance = check_performance(graph) if performance_applies(graph,profile) else []
     chain = closed_steps(performance)
     evidence = CalculationEvidence(graph)
     docs = audit_documents(graph)
@@ -173,6 +175,17 @@ def execute(graph, profile=PROFILE, payment_lookup=None):
                     findings[-1][key] = item[key]
         return findings
 
+    if profile==payment_request.PROFILE:
+        payment_request.check(graph,linked,record,FULL_TERMS,FULL_ACCEPTANCE)
+        contracts=kinds.get("contract",[])
+        if len(contracts)==1:
+            with_performance()
+        else:
+            record("F04","missing","请按每行收款依据核实合同签署、验收、适用期次或其他付款前提。",
+                   [payment_request.REQUEST],doc_ids)
+        if not kinds.get("invoice") and not withheld_invoices(graph):
+            return findings
+
     if profile == PERFORMANCE:
         return with_performance()
     if profile == BANK:
@@ -211,6 +224,10 @@ def execute(graph, profile=PROFILE, payment_lookup=None):
         else:
             check_invoice_history(graph,record)
 
+    if profile==payment_request.PROFILE:
+        if graph["payment_request"]["scope"]==TRAVEL and kinds.get("claim"):
+            check_travel(graph,linked,identities,values,record)
+        return findings
     if profile == TRAVEL:
         check_travel(graph, linked, identities, values, record)
         return findings

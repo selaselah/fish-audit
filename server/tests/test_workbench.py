@@ -7,6 +7,44 @@ from workbench import inbox, project, search_evidence
 
 
 class SearchProjection(unittest.TestCase):
+    def test_workflow_queues_partition_cases_by_current_human_decision(self):
+        cases = [
+            ("queued","queued",None,None,"processing"), ("running","running",None,None,"processing"),
+            ("interrupted","failed",None,"pass","processing"), ("unsigned","ready",None,"reject","pending_review"),
+            ("suggest_pass","ready",None,"pass","pending_review"),
+            ("referred","in_review","escalate","review","pending_review"),
+            ("old_archive","closed",None,"pass","pending_review"),
+            ("peer_return","closed","return","pass","returned"), ("override","closed","approve","reject","approved"),
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            store=Store(Path(folder))
+            for cid, status, decision, verdict, _ in cases:
+                store.create(cid,"采购 "+cid,[],cid,"digest-"+cid)
+                with store.connect(True) as db:
+                    db.execute("UPDATE cases SET rev=2,status=?,submitter='owner' WHERE id=?", (status,cid))
+                    for rev, signed in ((1,"approve"),(2,decision)):
+                        if signed:
+                            db.execute("INSERT INTO reports VALUES(?,?,'now','fixture','{}')", (cid,rev))
+                            db.execute("""INSERT INTO signoffs(case_id,rev,decision,reviewer,note,time)
+                                          VALUES(?,?,?,'演练员','演练','now')""", (cid,rev,signed))
+                    if verdict:
+                        db.execute("INSERT INTO case_stats VALUES(?,?,0,0,0)",(cid,verdict))
+            store.create("other","其他提交者",[],"other-key","other-digest")
+            params={"q":"采购"}
+            all_rows=inbox(store,"local","owner",params)
+            counts=all_rows["counts"]
+            expected={row[0]:row[-1] for row in cases}
+            self.assertEqual({c["id"]:c["workflow_status"] for c in all_rows["cases"]},expected)
+            self.assertEqual(counts["all"],sum(counts[key] for key in set(expected.values())))
+            for queue in set(expected.values()):
+                subset={cid for cid,group in expected.items() if group==queue}
+                rows=inbox(store,"local","owner",{"status":queue})
+                board=inbox(store,"local","owner",dict(params,status=queue,view="board"))
+                self.assertEqual({c["id"] for c in rows["cases"]},subset)
+                self.assertEqual((counts[queue],rows["total"],sum(lane["total"] for lane in board["lanes"].values())),
+                                 (len(subset),)*3)
+            self.assertEqual(inbox(store,"local","owner",dict(params,verdict="pass",status="returned"))["total"],1)
+
     def test_verdict_board_and_drilldown_use_all_matching_tasks_at_one_scope(self):
         with tempfile.TemporaryDirectory() as folder:
             store=Store(Path(folder))

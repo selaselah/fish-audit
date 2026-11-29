@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -30,6 +31,7 @@ from controls import CATALOG, VERSION
 from documents import digest
 from evidence import export_bundle
 from graph import compact
+import payment_request
 from jobs import Worker
 from invoice_history import InvoiceHistoryChanged, LegacyMaskedInvoice
 from field_sources import PaymentSourceError
@@ -107,6 +109,17 @@ def save_original(folder, doc, name, stream, remaining):
 
 def upload(store, workspace, user, parent=None):
     title = text_field(request.form.get("title"), "任务名称", 100)
+    intake = {}
+    for key, label, limit in (("submitter_name","提单人",50),("submitter_department","提单部门",80)):
+        if key in request.form:
+            value = text_field(request.form[key], label, limit)
+            if not value.isprintable() or len(request.form.getlist(key)) != 1:
+                raise CaseError(f"请填写一项有效的{label}。", 400)
+            if key == "submitter_name" and user:
+                if value != user["name"]:
+                    raise CaseError("提单人须与当前登录账号一致。", 400)
+            else:
+                intake[key] = value
     profile = request.form.get("profile", PROFILE)
     inherited, supplement = [], None
     if parent:
@@ -125,6 +138,19 @@ def upload(store, workspace, user, parent=None):
                       "note": text_field(note, "补件说明", 2000) if note else ""}
     if profile not in PROFILES:
         raise CaseError("请选择支持的审计范围。", 400)
+    instruction = None
+    if profile==payment_request.PROFILE or request.path.endswith("/payment-requests") or "payment_request" in request.form:
+        try:
+            if len(request.form.getlist("payment_request"))!=1:
+                raise ValueError("请提交一笔完整的付款申请。")
+            instruction=payment_request.normalize(json.loads(request.form["payment_request"]))
+        except (ValueError, RecursionError) as error:
+            raise CaseError(str(error) if not isinstance(error,(json.JSONDecodeError,RecursionError)) else "付款申请格式无效。", 400) from error
+        if parent and profile!=payment_request.PROFILE:
+            raise CaseError("历史资料补件沿用原底稿范围。新建付款申请可审核本次支付。",409)
+        if not intake.get("submitter_department") or not user and not intake.get("submitter_name"):
+            raise CaseError("请填写提单人和提单部门。",400)
+        profile=payment_request.PROFILE
     files = request.files.getlist("files")
     if not 1 <= len(files) + len(inherited) <= MAX_FILES:
         raise CaseError(f"每案可提交 1 至 {MAX_FILES} 份资料（含沿用原件）。", 400)
@@ -159,8 +185,13 @@ def upload(store, workspace, user, parent=None):
         identity = [title, docs] if profile == PROFILE else [title, docs, profile]
         if supplement:
             identity.append(supplement)
+        if intake:
+            identity.append(intake)
+        if instruction:
+            identity.append(instruction)
         fingerprint = digest(encode(identity).encode())
-        accepted = store.create(case_id, title, docs, key, fingerprint, profile, workspace, user, supplement)
+        accepted = store.create(case_id, title, docs, key, fingerprint, profile, workspace, user, supplement,
+                                payment_request=instruction, **intake)
         keep = accepted == case_id
         return accepted
     finally:
@@ -179,7 +210,7 @@ def json_body():
 
 def create_app(store, worker):
     app = Flask(__name__, static_folder=None)
-    app.config.update(MAX_CONTENT_LENGTH=MAX_CASE_BYTES + 256*1024, MAX_FORM_PARTS=MAX_FILES+4,
+    app.config.update(MAX_CONTENT_LENGTH=MAX_CASE_BYTES + 256*1024, MAX_FORM_PARTS=MAX_FILES+7,
                       TRUSTED_HOSTS=["127.0.0.1", "localhost", "[::1]"])
     app.json.ensure_ascii = False
 
@@ -459,6 +490,7 @@ def create_app(store, worker):
     def library():
         return jsonify(search_evidence(store, g.workspace, request.args))
 
+    @business.post("/payment-requests")
     @business.post("/cases")
     @business.post("/cases/<case_id>/supplements")
     def submit(case_id=None):

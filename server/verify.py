@@ -73,6 +73,9 @@ from rule_replay import check_receipt, replay_from_git, replay_installed
 from supplements import compare_return
 
 
+import payment_request
+
+
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -612,6 +615,9 @@ def verify(source, strict_rules=False, *, rule_checker=None, render_addenda=Fals
         journal = json.loads(bundle.read("journal.json"))
         case_id, revision = manifest["case_id"], manifest["revision"]
         require(case_id == report["case_id"] == journal["id"], "底稿归属不一致")
+        if report["policy"]["profile"]==payment_request.PROFILE or "payment_request" in journal or "payment_request" in report["graph"]:
+            require(isinstance(journal.get("payment_request"),dict),"付款提单记录缺失")
+            payment_request.verify(report["graph"],journal["payment_request"])
         verify_referrals(journal)
         resolved = next((p for p in journal.get("referrals",[]) if p["resolved_rev"] == revision), None)
         require(bool(resolved) == ("peer_review" in report), "复核版与签收日志的归属不符")

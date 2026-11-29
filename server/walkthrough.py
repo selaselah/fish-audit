@@ -48,7 +48,9 @@ def check_context(value):
     if screen == "home":
         patterns["section"] = r"main|sample|payments|workflow|start"
     if screen == "desk":
+        patterns["object"] = r"legacy|payment"
         patterns["intake"] = r"contract|purchase|travel|payment"
+        patterns["queue"] = r"processing|pending_review|returned|approved"
     if screen == "case":
         patterns.update(case_id=r"[a-f0-9]{32}", tab=r"report|evidence|graph|activity", doc=r"d[0-9]{2,8}",
                         raw_ref=r"(?:inspection-use|payment-approval|payment-clock|contract-approver|approval-change|installment-count|measurement-note|contract-signing-form|measurement-number|inspection-line|inspection-report-line|execution|signer-date|joint-clock)/d[0-9]{2,8}/p[1-9][0-9]{0,7}/l[1-9][0-9]{0,7}")

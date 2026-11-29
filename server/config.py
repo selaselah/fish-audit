@@ -3,6 +3,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from performance import PROFILE as PERFORMANCE
+from payment_request import PROFILE as PAYMENT_REQUEST
 
 
 SERVER = Path(__file__).resolve().parent
@@ -19,8 +20,8 @@ FORMATS = {".pdf", ".docx", ".doc", ".png", ".jpg", ".jpeg", ".webp", ".tif", ".
 PROFILE = "cn-procurement-full-settlement/v1"
 TRAVEL = "cn-travel-reimbursement/v1"
 BANK = "cn-bank-contract-payment/v1"
-PROFILES = {PROFILE: "采购与付款", PERFORMANCE: "合同履约与分期", TRAVEL: "差旅报销", BANK: "付款回单核对"}
-RULE_VERSION = "2026.11.29.13"
+PROFILES = {PROFILE: "采购与付款", PERFORMANCE: "合同履约与分期", TRAVEL: "差旅报销", BANK: "付款回单核对", PAYMENT_REQUEST: "付款申请"}
+RULE_VERSION = "2026.11.29.14"
 PROMPT_VERSION = "2026.11.29.08"
 RECHECK_EVIDENCE = os.getenv("OPENAI_RECHECK_EVIDENCE", "1").strip().lower() in {"1", "true", "yes"}
 

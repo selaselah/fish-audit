@@ -1407,6 +1407,12 @@ def performance_findings(graph, version, *, include_unassigned_receipts,recheck_
     return output
 
 
+def applicable(graph,profile):
+    if profile=="cn-payment-request/v1":
+        return len(graph["documents_by_kind"].get("contract",[]))==1
+    return profile!="cn-travel-reimbursement/v1"
+
+
 def verify_findings(report, *, signing=False):
     policy = report["policy"]
     marker = policy.get("performance_checks")
@@ -1420,7 +1426,7 @@ def verify_findings(report, *, signing=False):
     if marker in (REINSPECTION_FORMAT, *MANDATE_FORMATS):
         verify_number_links(report["graph"])
     include_receipts = policy.get("version", "") >= RECEIPT_COVERAGE_SINCE
-    expected = [] if profile == "cn-travel-reimbursement/v1" else compute(
+    expected = [] if not applicable(report["graph"],profile) else compute(
         report["graph"], marker, include_unassigned_receipts=include_receipts,
         compare_seal_dates=policy.get("version","")>=payment_amendments.RECORDED_ORDER_SINCE,
         review_seal_columns=policy.get("version","")>=payment_amendments.SEAL_NOTICE_SINCE)

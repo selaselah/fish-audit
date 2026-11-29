@@ -12,7 +12,7 @@ from protocol import canonical
 
 LEGACY_FORMAT = "invoice-approval-v1"
 FORMAT = "invoice-approval-v2"
-PROFILES = {"cn-procurement-full-settlement/v1","cn-travel-reimbursement/v1"}
+PROFILES = {"cn-procurement-full-settlement/v1","cn-travel-reimbursement/v1","cn-payment-request/v1"}
 
 
 def receipt(graph, matches, source_rev, report_hash, signoff):

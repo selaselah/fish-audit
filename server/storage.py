@@ -78,6 +78,7 @@ from payment_reference import FORMAT as PAYMENT_REFERENCE_FORMAT, SUPPORTED as R
 from supplements import compare_return
 from work_progress import checkpoints, install as install_progress, set_activity
 from workbench import prepare_index, project
+import payment_request as payment_instructions
 
 
 BACKGROUND_WRITER = ContextVar("fish_audit_background_writer",default=None)
@@ -216,7 +217,7 @@ class Store:
                 db.execute("ALTER TABLE cases ADD COLUMN profile TEXT NOT NULL DEFAULT 'cn-procurement-full-settlement/v1'")
             case_columns = {row["name"] for row in db.execute("PRAGMA table_info(cases)")}
             for column, definition in (("workspace", "TEXT NOT NULL DEFAULT 'local'"), ("submitter", "TEXT"),
-                                       ("submitter_name", "TEXT")):
+                                       ("submitter_name", "TEXT"), ("submitter_department", "TEXT"), ("payment_request", "TEXT")):
                 if column not in case_columns:
                     db.execute(f"ALTER TABLE cases ADD COLUMN {column} {definition}")
             db.execute("CREATE INDEX IF NOT EXISTS cases_space ON cases(workspace,created DESC,id)")
@@ -329,7 +330,8 @@ class Store:
         finally:
             db.close()
 
-    def create(self, case_id, title, docs, request_key, fingerprint, profile=PROFILE, workspace="local", user=None, supplement=None):
+    def create(self, case_id, title, docs, request_key, fingerprint, profile=PROFILE, workspace="local", user=None,
+               supplement=None, *, submitter_name=None, submitter_department=None, payment_request=None):
         with self.connect(True) as db:
             now = stamp()
             user = user or {}
@@ -345,9 +347,11 @@ class Store:
                     raise CaseError("同一提交编号对应了不同资料，请重新提交。",409)
                 return previous["id"]
             admit(db, workspace, self.limits, sum(doc["size"] for doc in docs))
-            db.execute("""INSERT INTO cases(id,title,created,updated,status,stage,progress,message,request_key,fingerprint,profile,workspace,submitter,submitter_name)
-                       VALUES(?,?,?,?,'queued','queued',0,'等待审计',?,?,?,?,?,?)""",
-                       (case_id, title, now, now, request_key, fingerprint, profile, workspace,user.get("id"),user.get("name")))
+            db.execute("""INSERT INTO cases(id,title,created,updated,status,stage,progress,message,request_key,fingerprint,
+                                            profile,workspace,submitter,submitter_name,submitter_department,payment_request)
+                       VALUES(?,?,?,?,'queued','queued',0,'等待审计',?,?,?,?,?,?,?,?)""",
+                       (case_id, title, now, now, request_key, fingerprint, profile, workspace, user.get("id"),
+                        user.get("name") if user else submitter_name, submitter_department, encode(payment_request) if payment_request else None))
             db.executemany("INSERT INTO docs(case_id,id,name,ext,size,sha256) VALUES(?,?,?,?,?,?)",
                            [(case_id, doc["id"], doc["name"], doc["ext"], doc["size"], doc["sha256"]) for doc in docs])
             if supplement:
@@ -982,10 +986,20 @@ class Store:
         event(db,case_id,"payment_sources",f"通过前核对 R{revision} 与 {len(sources)-1} 份历史签收底稿，共 {count} 个原件及页图文件。")
 
     def recheck_approval(self, db, case_id, revision, signoff, *, peer=False, payment_sources=None):
-        row = db.execute("SELECT r.content,r.hash,c.created AS submitted FROM reports r JOIN cases c ON c.id=r.case_id WHERE r.case_id=? AND r.rev=?",(case_id,revision)).fetchone()
+        row = db.execute("SELECT r.content,r.hash,c.created AS submitted,c.payment_request FROM reports r JOIN cases c ON c.id=r.case_id WHERE r.case_id=? AND r.rev=?",(case_id,revision)).fetchone()
         if not row or hashlib.sha256(row["content"].encode()).hexdigest()!=row["hash"]:
             raise CaseError("待签收底稿与留存的版本摘要不符。",409)
         paper = json.loads(row["content"])
+        if row["payment_request"] or paper["policy"]["profile"]==payment_instructions.PROFILE:
+            try:
+                instruction=json.loads(row["payment_request"] or "null")
+                if not instruction:
+                    raise ValueError("付款申请原记录缺失。")
+                payment_instructions.verify(paper["graph"],instruction)
+                if not payment_instructions.balanced(instruction):
+                    raise ValueError("申请总额与收款行合计不符，请退回更正。")
+            except (ValueError,KeyError,TypeError) as error:
+                raise CaseError(str(error),409) from error
         def page_text(doc,page):
             row = db.execute("SELECT text FROM pages WHERE case_id=? AND doc=? AND number=?",(case_id,doc,page)).fetchone()
             return row[0] if row else None
@@ -1301,11 +1315,14 @@ class Store:
     def detail(self, case_id, owner=None, *, with_progress=False, with_actions=False):
         with self.connect() as db:
             db.execute("BEGIN")
-            case = db.execute("""SELECT id,title,profile,workspace,submitter,submitter_name,created,updated,status,stage,progress,message,error,rev
+            case = db.execute("""SELECT id,title,profile,workspace,submitter,submitter_name,submitter_department,payment_request,
+                               created,updated,status,stage,progress,message,error,rev
                                FROM cases WHERE id=? AND (? IS NULL OR submitter=?)""", (case_id, owner, owner)).fetchone()
             if not case:
                 raise CaseError("未找到该审计任务。", 404)
             detail = dict(case)
+            if detail["payment_request"]:
+                detail["payment_request"] = json.loads(detail["payment_request"])
             detail["documents"] = [dict(row) for row in db.execute("SELECT id,name,ext,size,sha256,pages FROM docs WHERE case_id=? ORDER BY id", (case_id,))]
             if with_progress:
                 detail["page_progress"] = checkpoints(db, case, detail["documents"])

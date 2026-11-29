@@ -260,6 +260,49 @@ class LocalFlowTests(unittest.TestCase):
         Image.new("RGB", (60,60), "white").save(sample, format="JPEG")
         self.photo = sample.getvalue()
 
+    def test_one_payment_many_recipients_and_signoff_guards(self):
+        request={"payer":"演练付款方","currency":"CNY","total":"100.00","recipients":[
+            {"name":"演练供应商","amount":"75.00"},{"name":"演练承运商","amount":"25.00"}]}
+        def send(body,key="synthetic-split-payment",**changes):
+            return self.client.post("/api/payment-requests",headers={"Idempotency-Key":key},
+                data={"title":"合成付款","submitter_name":"演练王林","submitter_department":"采购部",
+                      "payment_request":json.dumps(body),"files":(io.BytesIO(self.photo),"合成.jpg"),**changes})
+        for body in ({**request,"payer":["甲","乙"]},{**request,"recipients":[]},{**request,"total":"0.001"},
+                     {**request,"currency":"USD"},{**request,"recipients":[{"name":"乙","amount":"NaN"}]}):
+            self.assertEqual(send(body).status_code,400)
+        self.assertEqual(send(request,submitter_department=" ").status_code,400)
+        cid=send(request).json["id"]
+        self.assertEqual(send(request).json["id"],cid)
+        self.assertEqual(send(request,submitter_department="另一部门").status_code,409)
+        self.assertEqual(send({**request,"total":"90"}).status_code,409)
+        self.worker.run(self.store.claim())
+        base="/api/cases/"+cid
+        detail=self.client.get(base).json
+        instruction=detail["payment_request"]
+        self.assertEqual((detail["submitter_name"],detail["submitter_department"],instruction["payer"]),("演练王林","采购部","演练付款方"))
+        paper=self.client.get(base+"/reports/1").json["report"]
+        self.assertEqual(paper["graph"]["payment_request"],instruction)
+        self.assertEqual([f["status"] for f in paper["findings"] if f["rule"]=="F01"],["ok"])
+        self.assertEqual(len([f for f in paper["findings"] if f["rule"]=="F02"]),2)
+        self.assertEqual(self.client.get("/api/inbox?object=payment").json["cases"][0]["recipient_count"],2)
+        self.assertEqual(self.client.get("/api/inbox?object=legacy").json["total"],0)
+        signed={"rev":1,"reviewer":"演练复核人","note":"根据留存原件进行合成演练。","decision":"approve"}
+        with self.store.connect(True) as db:
+            db.execute("UPDATE cases SET payment_request=? WHERE id=?",(json.dumps({**instruction,"total":"80.00"}),cid))
+        self.assertEqual(self.client.post(base+"/signoff",json=signed).status_code,409)
+        with self.store.connect(True) as db:
+            db.execute("UPDATE cases SET payment_request=? WHERE id=?",(json.dumps(instruction),cid))
+        approved=self.client.post(base+"/signoff",json=signed)
+        self.assertEqual(approved.status_code,200,approved.json)
+        self.assertEqual(self.client.get("/api/inbox?object=payment&status=approved").json["total"],1)
+        other=send({**request,"total":"90"},"synthetic-split-mismatch").json["id"]
+        self.worker.run(self.store.claim())
+        otherbase="/api/cases/"+other
+        result=self.client.get(otherbase+"/reports/1").json["report"]
+        self.assertEqual(result["result"]["verdict"],"reject")
+        self.assertEqual(self.client.post(otherbase+"/signoff",json=signed).status_code,409)
+        self.assertEqual(self.client.post(otherbase+"/signoff",json={**signed,"decision":"return"}).status_code,200)
+
     def submit(self, key="synthetic-idempotency-1234", title="合成测试"):
         return self.client.post("/api/cases", headers={"Idempotency-Key":key},
                                 data=MultiDict([("title",title),("files",(io.BytesIO(self.photo), "合成照片.jpg"))]))
@@ -314,6 +357,7 @@ class LocalFlowTests(unittest.TestCase):
         pin = detail["referrals"][0]
         self.assertEqual((detail["status"],pin["report_hash"],pin["resolved_rev"]),("in_review",old_hash,None))
         self.assertEqual(self.client.get("/api/inbox?status=in_review").json["total"],1)
+        self.assertEqual(self.client.get("/api/inbox?status=pending_review").json["cases"][0]["id"],cid)
         self.assertEqual(self.client.get("/api/inbox?status=closed").json["total"],0)
         finding = old["findings"][0]["id"]
         body = {"rev":1,"reviewer":"复核乙","note":"需补交本笔付款的签收资料。","decision":"return",
@@ -340,6 +384,8 @@ class LocalFlowTests(unittest.TestCase):
         detail = self.client.get(base).json
         self.assertEqual((detail["status"],detail["rev"],[d["decision"] for d in detail["decisions"]]),("closed",2,["escalate","return"]))
         self.assertEqual(self.client.get("/api/inbox?status=in_review").json["total"],0)
+        returned = self.client.get("/api/inbox?status=returned").json
+        self.assertEqual((returned["counts"]["pending_review"],returned["cases"][0]["decision"],returned["cases"][0]["rev"]),(0,"return",2))
         self.assertEqual(self.store.report(cid,1)["sha256"],old_hash)
         new = self.store.report(cid,2)["report"]
         peer = new.pop("peer_review")

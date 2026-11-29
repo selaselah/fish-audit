@@ -19,6 +19,8 @@ def journal(store, case_id):
             "status": case["status"], "created": case["created"],
             "events": case["events"], "revisions": case["revisions"], "decisions": case["decisions"],
             "attestations":case["attestations"], "amendments":case["amendments"]}
+    if case.get("payment_request"):
+        result.update(payment_request=case["payment_request"],submitter_name=case["submitter_name"],submitter_department=case["submitter_department"])
     if case["supplement_of"]:
         result["supplement_of"] = case["supplement_of"]
     result["referrals"] = case["referrals"]

@@ -101,6 +101,11 @@ class EnterpriseFlow(unittest.TestCase):
             restarted = create_app(Store(self.store.root),self.worker).test_client()
             self.assertEqual(restarted.get(url).json["notes"][0]["context"],note["context"])
             self.assertEqual(restarted.get("/api/cases").json["cases"],[])
+            queue={"screen":"desk","queue":"pending_review","anchor":"queue-pending-review"}
+            saved=restarted.post(url,json={**note,"id":"b"*32,"context":queue})
+            self.assertEqual((saved.status_code,saved.json["note"]["context"]),(201,queue))
+            for invalid in ({**queue,"queue":"attention"},{"screen":"home","queue":"returned"}):
+                self.assertEqual(client.post(url,json={**note,"context":invalid}).status_code,400)
 
     def test_walkthrough_fact_belongs_to_the_selected_revision_page_and_printed_line(self):
         auditor,wid,headers=self.register("fact-reviewer")

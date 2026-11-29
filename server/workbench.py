@@ -7,6 +7,14 @@ import unicodedata
 from config import CaseError, PROFILES
 
 
+WORKFLOW_STATES = ("processing", "pending_review", "returned", "approved")
+CASE_WORKFLOW = """CASE
+    WHEN c.status IN ('queued','running','failed') THEN 'processing'
+    WHEN c.status='closed' AND s.decision='return' THEN 'returned'
+    WHEN c.status='closed' AND s.decision='approve' THEN 'approved'
+    ELSE 'pending_review' END"""
+
+
 def searchable(value):
     return "".join(unicodedata.normalize("NFKC", value).casefold().split())
 
@@ -81,29 +89,40 @@ def inbox(store, workspace, owner, params):
     order = params.get("sort", "updated")
     view = params.get("view","list")
     verdict = params.get("verdict","")
-    lanes = {"reject":"t.verdict='reject'", "review":"t.verdict='review'", "pass":"t.verdict='pass'",
-             "pending":"t.verdict IS NULL"}
+    subject = params.get("object","all")
+    lanes = {"reject":"c.verdict='reject'", "review":"c.verdict='review'", "pass":"c.verdict='pass'",
+             "pending":"c.verdict IS NULL"}
     groups = {"all":"1", "active":"c.status IN ('queued','running')", "ready":"c.status='ready'",
-              "attention":"c.status='ready' AND t.verdict IN ('reject','review')",
+              "attention":"c.status='ready' AND c.verdict IN ('reject','review')",
               "in_review":"c.status='in_review'", "closed":"c.status='closed'", "failed":"c.status='failed'"}
-    if (group not in groups or (profile and profile not in PROFILES) or len(query) > 100 or order not in ("updated","created")
+    groups.update({key: f"c.workflow_status='{key}'" for key in WORKFLOW_STATES})
+    if (subject not in ("all","payment","legacy") or group not in groups or (profile and profile not in PROFILES) or len(query) > 100 or order not in ("updated","created")
             or view not in ("list","board") or verdict and (verdict not in lanes or view=="board")):
         raise CaseError("台账筛选条件无效。", 400)
     conditions, args = ["c.workspace=?"], [workspace]
+    if subject!="all":
+        conditions.append("c.payment_request IS NOT NULL" if subject=="payment" else "c.payment_request IS NULL")
     if owner:
         conditions.append("c.submitter=?")
         args.append(owner)
     if profile:
-        conditions.append("c.profile=?")
+        conditions.append("(c.profile=? OR json_extract(c.payment_request,'$.scope')=?)")
+        args.append(profile)
         args.append(profile)
     if query:
         conditions.append("instr(lower(c.title||' '||coalesce(c.submitter_name,'')||' '||c.id),lower(?))>0")
         args.append(query)
     if verdict:
         conditions.append(lanes[verdict])
-    source = " FROM cases c LEFT JOIN case_stats t ON t.case_id=c.id LEFT JOIN signoffs s ON s.case_id=c.id AND s.rev=c.rev WHERE " + " AND ".join(conditions)
+    source = f""" FROM (SELECT c.*, t.verdict,t.issues,t.risks,t.missing,s.decision,
+                        {CASE_WORKFLOW} AS workflow_status
+                        FROM cases c LEFT JOIN case_stats t ON t.case_id=c.id
+                        LEFT JOIN signoffs s ON s.case_id=c.id AND s.rev=c.rev) c
+                  WHERE """ + " AND ".join(conditions)
     fields = """SELECT c.id,c.title,c.profile,c.created,c.updated,c.status,c.stage,c.progress,
-                c.message,c.rev,c.submitter_name,t.verdict,t.issues,t.risks,t.missing,s.decision,
+                c.message,c.rev,c.submitter_name,c.verdict,c.issues,c.risks,c.missing,c.decision,c.workflow_status,
+                json_extract(c.payment_request,'$.payer') AS payer,json_extract(c.payment_request,'$.total') AS payment_total,
+                json_array_length(c.payment_request,'$.recipients') AS recipient_count,
                 (SELECT count(*) FROM docs WHERE case_id=c.id) AS files"""
     scoped = source + " AND ("+groups[group]+")"
     ordered = f" ORDER BY c.{order} DESC,c.id LIMIT ? OFFSET ?"
@@ -112,7 +131,7 @@ def inbox(store, workspace, owner, params):
         measures = ",".join(f"count(*) FILTER (WHERE {expr}) AS [{key}]" for key, expr in groups.items())
         counts = dict(db.execute("SELECT "+measures+source,args).fetchone())
         if view=="board":
-            buckets = dict(db.execute("SELECT coalesce(t.verdict,'pending'),count(*)"+scoped+" GROUP BY t.verdict",args))
+            buckets = dict(db.execute("SELECT coalesce(c.verdict,'pending'),count(*)"+scoped+" GROUP BY c.verdict",args))
             board = {}
             for key,condition in lanes.items():
                 total = buckets.get(key,0)
