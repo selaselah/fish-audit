@@ -19,8 +19,8 @@ const PaymentRows = (() => {
     const source=document.getElementById(line?'payment-recipient-'+line:'payment-sheet');
     if (!source || source.hidden) return;
     const field=account && source.querySelector('.payment-row-account');
-    if (field) field.open=true;
-    const target=field?field.querySelector('summary'):source;
+    if (field && field.getAttribute('aria-pressed')!=='true') field.click();
+    const target=field || source;
     target.focus({preventScroll:true});target.scrollIntoView({block:'center'});
   }
 
@@ -42,7 +42,7 @@ const PaymentRows = (() => {
       cell.textContent=masked;cells.push({cell,masked,raw:row.account});
     }
     const frame=box('shared-account-list',table);
-    if (cells.length>4) {frame.tabIndex=0;frame.setAttribute('role','region');frame.setAttribute('aria-label','收款明细，可滚动');}
+    frame.tabIndex=0;frame.setAttribute('role','region');frame.setAttribute('aria-label','收款明细，可滚动');
     const panel=box('shared-accounts',box('shared-account-heading',el('strong','原始提单'),accountToggle(cells)),frame);
     panel.dataset.accountFinding=item.id;
     return panel;
@@ -131,6 +131,9 @@ const PaymentRows = (() => {
   function clear() {
     current?.tabs.disconnect();
     current=null;
+    const dialog=$('#payment-row-dialog');
+    if (dialog.open) dialog.close();
+    $('#payment-row-proof').replaceChildren();
     const nav=$('#payment-row-nav'), desk=$('#payment-review-desk');
     nav.hidden=true;nav.replaceChildren();
     desk.removeAttribute('role');desk.removeAttribute('aria-labelledby');
@@ -214,12 +217,12 @@ const PaymentRows = (() => {
     const findings=new Map((bundle?.report.findings || []).map(f=>[f.id,f]));
     const rows=request?request.recipients.map((entry,i)=>{
       const key=String(i+1);
-      return {key,entry,name:entry.name,amount:amount(entry.amount),location:issued.get(key)};
-    }):[...issued.values()].map(location=>{
+      return {key,number:i+1,entry,name:entry.name,amount:amount(entry.amount),location:issued.get(key)};
+    }):[...issued.values()].map((location,i)=>{
       const fields=Object.fromEntries(Object.entries(location.fields).map(([key,id])=>[key,index.facts.get(id)]));
       const title=index.facts.get(location.title);
       const unit=fields.unit?.value, printed=fields.transfer_amount?.value;
-      return {key:location.key,name:fields.payee?.value || '收款人待核',amount:printed?(printed+(unit && !printed.endsWith(unit)?' '+unit:'')):'金额待核',
+      return {key:location.key,number:i+1,name:fields.payee?.value || '收款人待核',amount:printed?(printed+(unit && !printed.endsWith(unit)?' '+unit:'')):'金额待核',
         fields,title,location};
     });
     if (!rows.length && !requested) {clear();return;}
@@ -233,73 +236,85 @@ const PaymentRows = (() => {
     const tabs=rowTabs(rows,request?'整笔付款':'全部凭证',key=>{
       if (key!==panel.dataset.payrow || !message.hidden) change(key);
     });
-    const list=el('ol','','payment-payees');list.id='payment-row-content';list.setAttribute('aria-label',request?'收款明细':'凭证中的付款行');
-    panel.replaceChildren(heading,message,list);
+    const columns=request?['收款人','本行金额','收款账号','合同编号','明细']:['收款人','回单金额','币种','付款人','付款日期','款项用途','原页','明细'];
+    const {frame,body}=PaymentApplication.table(request?'收款明细':'凭证中的付款行',columns);
+    frame.classList.add('payment-payees');body.id='payment-row-content';
+    panel.replaceChildren(heading,message,frame);
 
     function linkTo(label,row,params) {
       const query=new URLSearchParams({rev:String(bundle.rev),payrow:row.key,...params});
       return Team.paperLink(label,detail.id,'source-jump',query);
     }
 
-    function rowItem(row,expanded) {
-      const item=el('li');item.tabIndex=-1;
+    function accountButton(row) {
+      const raw=row.entry.account, suffix=accountSuffix(raw);
+      const masked=suffix?'尾号 '+suffix:'查看原值';
+      const button=action(masked,()=>{
+        const show=button.getAttribute('aria-pressed')!=='true';
+        button.setAttribute('aria-pressed',String(show));button.textContent=show?raw:masked;
+      },'payment-row-account row-cell-button');
+      button.setAttribute('aria-pressed','false');button.title='显示或收起第 '+row.number+' 行填报的完整账号';
+      return button;
+    }
+    function openDetails(row) {
+      const dialog=$('#payment-row-dialog'), proof=$('#payment-row-proof');
+      Object.assign(dialog.dataset,{caseId:detail.id,revision:String(bundle?.rev || ''),payrow:row.key});
+      $('#payment-row-dialog-title').textContent='第 '+row.number+' 行 · '+row.name;
+      const meta=el('dl','','row-proof-values');
+      function add(label,value) {const dd=el('dd');dd.append(value);meta.append(box('',el('dt',label),dd));}
+      add(request?'本行金额':'回单金额',row.amount);
+      if (row.entry) {
+        add('填报收款账号',row.entry.account?accountButton(row):'未填报');
+        add('填报合同号',row.entry.reference || '未填报');
+      }
+      proof.replaceChildren(meta);
+      const sources=row.title?[row.title,...Object.values(row.fields)]: (row.location?.sources || []).map(id=>index.facts.get(id));
+      if (sources.length) {
+        const items=box('row-proof-links');
+        for (const fact of new Set(sources.filter(Boolean))) {
+          items.append(linkTo((partyFields[fact.field] || fact.label)+' · '+fact.value,row,{fact:fact.id}));
+        }
+        proof.append(el('h3','原件引文'),items);
+      }
+      const checks=(row.location?.checks || []).map(id=>findings.get(id)).filter(Boolean);
+      if (checks.length) {
+        const items=box('row-proof-links');
+        for (const f of checks) items.append(linkTo((names[f.rule] || f.title)+' · '+(states[f.status] || statusName(f.status)),row,{finding:f.id}));
+        proof.append(el('h3','本行检查'),items);
+      }
+      if (!bundle) proof.append(el('p','审核完成后可查看本行引文和检查。','small'));
+      dialog.showModal();
+    }
+    function rowItem(row,selected) {
+      const item=el('tr');item.tabIndex=-1;
       item.id=request?'payment-recipient-'+row.key:'payment-receipt-'+row.key.replaceAll('/','-');
       item.dataset.caseField=(request?'收款人':'凭证收款人')+' · '+row.name;
+      const who=el('th','','payee-name');who.scope='row';
       const name=el('strong');
-      if (expanded) name.textContent=row.name;
-      else {
-        const choose=action(row.name,()=>{change(row.key);tabs.focus();},'row-name-button');
-        choose.setAttribute('aria-label','查看付款行，'+row.name);name.append(choose);
-      }
-      const text=box('payee-name',el('small','收款人'),name), side=box('payee-amount',el('small',request?'本行申请金额':'回单金额'),el('strong',row.amount));
-      if (request && !expanded) {
-        item.append(text,side);
-        return item;
-      }
+      if (!selected) name.append(action(row.name,()=>{change(row.key);tabs.focus();},'row-cell-button'));
+      else if (row.fields?.payee) name.append(linkTo(row.name,row,{fact:row.fields.payee.id}));
+      else name.textContent=row.name;
+      name.title=row.name;who.append(el('span',String(row.number),'payee-number'),name);item.append(who);
+      const value=el('strong',row.amount), money=item.insertCell();
+      money.className='payee-amount';money.append(value);
+      if (row.fields?.transfer_amount) value.replaceChildren(linkTo(row.amount,row,{fact:row.fields.transfer_amount.id}));
       if (row.entry) {
-        if (row.entry.reference) text.append(el('small','填报合同号 · '+row.entry.reference));
-        if (row.entry.account) {
-          const suffix=accountSuffix(row.entry.account);
-          const caption=suffix?'填报收款账号 · 尾号 '+suffix:'填报收款账号';
-          const account=fold(caption,el('span',row.entry.account,'mono'));
-          account.className='payment-row-account';text.append(account);
-        }
-        else text.append(el('small','收款账号未填报'));
-        if (expanded && row.location?.sources.length) {
-          const links=box('row-source-links');
-          for (const id of row.location.sources) {
-            const fact=index.facts.get(id);
-            if (fact) links.append(linkTo(partyFields[fact.field] || fact.label,row,{fact:id}));
-          }
-          if (links.childElementCount) text.append(links);
-        }
+        item.insertCell().append(row.entry.account?accountButton(row):'未填报');
+        const ref=el('span',row.entry.reference || '未填报','row-cell-value');
+        ref.title=ref.textContent;item.insertCell().append(ref);
       } else {
-        const {title,fields}=row;
-        const doc=index.documents.get(title.doc);
-        const basics=el('dl','','receipt-basics');
-        for (const [key,label] of [['payer','付款人'],['paid_on','付款日期'],['payment_designation','款项用途']]) {
-          const f=fields[key];
-          if (!f && key!=='payer') continue;
-          const value=el('dd');
-          if (f) value.append(linkTo(f.value,row,{fact:f.id}));
-          else value.textContent='待核';
-          basics.append(box('',el('dt',label),value));
+        for (const field of ['currency','payer','paid_on','payment_designation']) {
+          const f=row.fields[field], cell=item.insertCell();
+          if (f) {const a=linkTo(f.value,row,{fact:f.id});a.title=f.value;cell.append(a);}
+          else cell.textContent=field==='currency'?'币种待核':'待核';
         }
-        text.append(basics);
-        text.append(linkTo(doc.name+' · 第 '+title.page+' 页',row,{fact:title.id}));
-        if (expanded && fields.payee) name.replaceChildren(linkTo(row.name,row,{fact:fields.payee.id}));
-        if (fields.transfer_amount) side.querySelector('strong').replaceChildren(linkTo(row.amount,row,{fact:fields.transfer_amount.id}));
-        const currency=el('small','币种待核');
-        if (fields.currency) currency.replaceChildren('币种 · ',linkTo(fields.currency.value,row,{fact:fields.currency.id}));
-        side.append(currency);
+        const doc=index.documents.get(row.title.doc);
+        const original=linkTo(doc.name+' · 第 '+row.title.page+' 页',row,{fact:row.title.id});
+        original.title=original.textContent;item.insertCell().append(original);
       }
-      for (const id of row.location?.checks || []) {
-        const finding=findings.get(id);
-        if (!finding) continue;
-        const jump=linkTo((names[finding.rule] || finding.title)+' · '+(states[finding.status] || statusName(finding.status)),row,{finding:id});
-        jump.setAttribute('aria-label',row.name+'，'+jump.textContent);side.append(jump);
-      }
-      item.append(text,side);return item;
+      const button=action('查看',()=>openDetails(row),'row-cell-button row-evidence-button');
+      button.setAttribute('aria-label','查看第 '+row.number+' 行明细与依据');button.setAttribute('aria-haspopup','dialog');
+      item.insertCell().append(button);return item;
     }
 
     let last;
@@ -330,9 +345,8 @@ const PaymentRows = (() => {
       tabs.select(panel.dataset.payrow);
       message.textContent=notice;
       message.hidden=!message.textContent;
-      list.replaceChildren(...(selected?[selected]:rows).map(row=>rowItem(row,!!selected)));
-      list.classList.toggle('long-row-list',!selected && rows.length>4);
-      if (!selected && rows.length>4) list.tabIndex=0;else list.removeAttribute('tabindex');
+      body.replaceChildren(...(selected?[selected]:rows).map(row=>rowItem(row,!!selected)));
+      frame.scrollTop=0;frame.scrollLeft=0;
     }
     function change(key) {
       if (state.tab!=='evidence') state.tab='report';

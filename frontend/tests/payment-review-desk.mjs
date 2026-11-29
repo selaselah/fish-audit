@@ -41,7 +41,7 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
   await input.key('Escape');
   await input.click(q('#payment-outcome .primary'));
   await wait(q('#review-dialog')+'.open','human review opens directly on graph tab');
-  assert.equal(await evaluate('document.querySelectorAll("#review-context .review-payees li").length'),recipients);
+  assert.equal(await evaluate('document.querySelectorAll("#review-context .review-payees tbody tr").length'),recipients);
   if (!disposable) {
     await input.key('Escape');console.log('PASS · 付款申请、可读原页与人工结论八种视口同屏，跨页原件可刷新、放大并审核整笔付款');return;
   }

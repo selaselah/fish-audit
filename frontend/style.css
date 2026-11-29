@@ -1551,38 +1551,63 @@ button.mandate-day.signing-day[aria-pressed=true] { box-shadow:inset 0 0 0 1px c
 
 #case-basics { display:flex; flex-wrap:wrap; gap:5px 26px; margin:-7px 0 12px; font-size:.86rem; }
 #case-basics > div { display:flex; align-items:baseline; gap:8px; min-width:0; }
-#case-basics dt,.payment-sheet-head small,.payee-name small,.payment-card-summary { color:var(--muted); }
+#case-basics dt,.payment-sheet-head small,.payment-card-summary { color:var(--muted); }
 #case-basics dt { flex:none; }
 #case-basics dd { margin:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 #payment-sheet { margin:12px 0; padding:16px 20px 0; border:1px solid var(--line); border-radius:10px; background:var(--surface); }
-.payment-sheet-head,.payment-payees > li,.payment-form-foot { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
-.payment-sheet-head small,.payee-name small,.payment-card-summary { display:block; font-size:.83rem; }
+.payment-sheet-head,.payment-form-foot { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
+.payment-sheet-head small,.payment-card-summary { display:block; font-size:.83rem; }
 .payment-sheet-head h2 { overflow-wrap:anywhere; }
 .payment-total { text-align:end; }
 .payment-total strong { font:600 clamp(1.28rem,2vw,1.85rem)/1.3 var(--font-number); }
 #payment-sheet h3 { padding:14px 0 6px; color:var(--muted); font-size:.88rem; }
-.payment-payees { margin:0; padding:0; list-style:none; }
-.payment-payees > li { padding:10px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; flex-wrap:wrap; align-items:flex-start; }
-.payee-amount { flex:0 0 auto; max-width:100%; text-align:end; font-variant-numeric:tabular-nums; }
-.payee-amount a { display:block; }
-.payee-name summary { padding:4px 0; font-size:.85rem; }
+.payment-table-scroll { max-width:100%; min-width:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.payment-grid { width:100%; border-spacing:0; font-size:.84rem; font-variant-numeric:tabular-nums; }
+.payment-grid :is(th,td) { height:36px; padding:0 8px; text-align:start; white-space:nowrap; vertical-align:middle; border-bottom:1px solid var(--line); }
+.payment-grid :is(th,td):first-child { padding-left:4px; }
+.payment-grid thead th { position:sticky; top:0; z-index:1; height:26px; color:var(--muted); background:var(--soft); font-size:.76rem; font-weight:550; }
+.payment-grid .payee-name { position:sticky; left:0; background:var(--surface); font-weight:600; }
+.payment-payees thead th:first-child { left:0; z-index:2; }
+.payee-name > strong,.row-cell-value,.payment-grid td > .source-jump { display:inline-block; max-width:15rem; vertical-align:middle; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.payee-number { display:inline-block; min-width:1.4em; margin-right:4px; font-size:.74rem; font-weight:500; color:var(--muted); }
+.payment-grid .payee-amount,.payment-payees thead th:nth-child(2) { text-align:end; }
+.row-cell-button { min-height:32px; max-width:100%; padding:0 2px; border:0; color:var(--accent); background:transparent; font:inherit; white-space:nowrap; }
+.payee-name .row-cell-button { display:block; overflow:hidden; text-overflow:ellipsis; }
+.row-cell-button:hover,.payment-grid a:hover { color:var(--accent); text-decoration:underline; }
+.payment-grid a { color:var(--accent); text-underline-offset:.2em; }
+.payment-payees { max-height:22rem; scroll-padding-inline-start:clamp(8rem,33vw,17rem); }
+.payment-grid :is(a,button,input) { scroll-margin-block:4rem; }
+.payment-grid :focus-visible { outline-offset:-2px; }
+.row-proof-values { margin:8px 0 18px; }
+.row-proof-values > div { display:grid; grid-template-columns:7em 1fr; align-items:baseline; padding:6px 0; border-bottom:1px solid var(--line); }
+.row-proof-values dt { color:var(--muted); }
+.row-proof-values dd { margin:0; overflow-wrap:anywhere; }
+.row-proof-values .row-cell-button { white-space:normal; overflow-wrap:anywhere; }
+.row-proof-links { display:grid; gap:2px; margin:4px 0 14px; }
+.row-proof-links a { display:flex; align-items:center; min-height:36px; overflow-wrap:anywhere; }
+#payment-row-dialog h2 { min-width:0; overflow-wrap:anywhere; }
+#payment-row-dialog h3 { font-size:.95rem; }
+#payment-row-dialog .icon-button { flex:none; }
 .request-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 12px; }
 .request-pair input { width:100%; min-width:0; min-height:44px; }
-#payment-entry { margin:10px 0; padding:10px 12px; border:1px solid var(--line); border-radius:8px; }
+#payment-entry { min-width:0; margin:10px 0; padding:10px 12px; border:1px solid var(--line); border-radius:8px; }
 #payment-entry legend { padding:0 4px; font-weight:600; }
-.recipient-entry { position:relative; min-width:0; margin:12px 0 0; border:0; border-top:1px solid var(--line); padding:8px 0; }
-.recipient-entry legend { font-size:.88rem; }
-.recipient-entry .recipient-remove { position:absolute; inset:-32px 0 auto auto; min-height:32px; padding:2px 7px; font-size:.8rem; }
+.entry-lines { margin:12px 0; max-height:18rem; }
+.entry-lines .payment-grid :is(th,td) { padding:3px 4px; }
+.recipient-entry input { width:100%; min-width:9rem; min-height:40px; }
+.recipient-entry [data-field=amount] { min-width:7.5rem; text-align:end; }
+.recipient-entry .recipient-remove { min-height:36px; padding:3px 6px; font-size:.8rem; }
+#upload-dialog:has(#payment-entry:not([hidden])) { width:min(840px,94vw); }
 .payment-form-foot { flex-wrap:wrap; align-items:center; font-size:.88rem; }
 #payment-balance[data-mismatch=true] { color:var(--issue); }
-.review-payees { max-height:12rem; overflow:auto; overflow-wrap:anywhere; }
+.review-payees { max-height:12rem; }
 @media(max-width:650px) {
   #case-basics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 10px; }
   #case-arrival-field { grid-column:1/-1; }
   #payment-sheet { padding:12px 12px 0; }
   .payment-sheet-head { flex-wrap:wrap; }
   .payment-total { text-align:start; }
-  .recipient-entry .recipient-remove { min-height:44px; inset:-40px 0 auto auto; }
+  .payee-name > strong { max-width:clamp(6.7rem,32vw,10rem); }
 }
 
 #payment-row-nav { display:flex; align-items:stretch; min-width:0; border-bottom:1px solid var(--line); }
@@ -1604,19 +1629,6 @@ button.mandate-day.signing-day[aria-pressed=true] { box-shadow:inset 0 0 0 1px c
 .row-tabs-scroll:last-child .ui-glyph { transform:rotate(-90deg); }
 .payment-sheet-head { margin-bottom:8px; }
 .payment-row-message { margin:0 0 8px; }
-.payment-payees .row-name-button { border:0; padding:3px 0; background:transparent; color:var(--accent); min-height:32px; font-weight:600; text-align:start; overflow-wrap:anywhere; }
-.row-source-links { display:flex; flex-wrap:wrap; gap:4px 14px; padding-top:4px; font-size:.86rem; }
-.payee-name { flex:1 1 8rem; min-width:0; }
-.payee-name > strong { display:block; }
-.receipt-basics { display:flex; flex-wrap:wrap; gap:4px 16px; margin:5px 0; }
-.receipt-basics > div { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px; }
-.receipt-basics dt { font-size:.82rem; color:var(--muted); }
-.receipt-basics dd { margin:0; font-size:.87rem; }
-.payee-amount :is(strong,small) .source-jump { display:inline; font:inherit; }
-.receipt-basics a,.payment-payees strong a { color:var(--ink); text-decoration:underline dotted var(--muted); text-underline-offset:.2em; }
-.payment-payees :is(strong,dd) a:is(:hover,:focus-visible) { color:var(--accent); text-decoration:underline; }
-.payee-amount small { display:block; color:var(--muted); }
-.payment-payees.long-row-list { max-height:22rem; overflow:auto; overscroll-behavior:contain; }
 .shared-accounts { margin:12px 0; max-width:48rem; }
 .shared-account-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .shared-account-toggle { border:1px solid var(--line); background:var(--surface); color:var(--secondary); font-size:.83rem; }
@@ -1628,6 +1640,9 @@ button.mandate-day.signing-day[aria-pressed=true] { box-shadow:inset 0 0 0 1px c
 .shared-account-list th:first-child { width:5em; }
 .shared-account-list td:last-child { font-variant-numeric:tabular-nums; }
 .shared-account-list .text-button { padding-inline:0; min-height:44px; }
+.shared-accounts[data-account-finding] table { table-layout:auto; }
+.shared-accounts[data-account-finding] :is(th,td) { white-space:nowrap; }
+.shared-accounts[data-account-finding] td { padding-block:0; }
 .contract-account-proof .shared-account-list th:first-child { width:52%; }
 .contract-account-proof .shared-account-heading { justify-content:flex-start; }
 .contract-account-proof :is(button,a) { scroll-margin-block:4rem; }
@@ -1637,5 +1652,4 @@ button.mandate-day.signing-day[aria-pressed=true] { box-shadow:inset 0 0 0 1px c
 .payment-ledger-title button { font-size:.83rem; }
 @media (max-width:650px) {
   .payment-row-tab { padding-inline:8px; gap:5px; }
-  .payment-payees .row-name-button,.row-source-links a { min-height:44px; display:inline-flex; align-items:center; }
 }

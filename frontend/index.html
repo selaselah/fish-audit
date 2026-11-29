@@ -239,6 +239,11 @@
     </section>
     <p id="network-error" role="alert" hidden></p>
   </main>
+  <dialog id="payment-row-dialog" aria-labelledby="payment-row-dialog-title">
+    <div class="dialog-head"><h2 id="payment-row-dialog-title">付款行依据</h2>
+      <button type="button" class="icon-button" data-close aria-label="关闭付款行依据"><i class="ui-glyph ic-x-lg" aria-hidden="true"></i></button></div>
+    <div id="payment-row-proof"></div>
+  </dialog>
   <dialog id="checkpoint-dialog" aria-labelledby="checkpoint-title">
     <header class="checkpoint-header"><h2 id="checkpoint-title" tabindex="-1">资料处理记录</h2>
       <button type="button" class="icon-button" data-close aria-label="关闭资料处理记录" autofocus><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button></header>
@@ -287,7 +292,13 @@
       <fieldset id="payment-entry"><legend>本次付款</legend>
         <div class="request-pair"><label>付款主体<input id="payment-payer" maxlength="120" required></label>
           <label>申请总额（人民币元）<input id="payment-total" inputmode="decimal" required></label></div>
-        <div id="payment-rows"></div>
+        <div class="payment-table-scroll entry-lines" tabindex="0" role="region" aria-label="填报收款行，可横向滚动">
+          <table class="payment-grid" aria-label="填报收款明细">
+            <thead><tr><th scope="col">行</th><th scope="col">收款人全称</th><th scope="col">本次金额（元）</th>
+              <th scope="col">收款账号（选填）</th><th scope="col">合同编号（选填）</th><th scope="col">操作</th></tr></thead>
+            <tbody id="payment-rows"></tbody>
+          </table>
+        </div>
         <div class="payment-form-foot"><button type="button" id="add-payee">＋ 添加收款人</button><output id="payment-balance" aria-live="polite"></output></div>
       </fieldset>
       <fieldset class="intake-scopes" hidden><legend>付款依据核对重点</legend><div id="intake-scopes"></div></fieldset>

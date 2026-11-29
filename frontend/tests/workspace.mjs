@@ -2367,7 +2367,7 @@ try {
       await call('DOM.setFileInputFiles',{nodeId,files:[file]});
       await evaluate('document.querySelector("#upload-title").value="合成演练 · 三单合订";document.querySelector("#upload-department").value="演练采购部";document.querySelector("#payment-payer").value="青禾演练采购中心";document.querySelector("#payment-total").value="11300.00";document.querySelector("#add-payee").click()');
       const allocations=[{name:'云桥演练设备中心',amount:'10000.00',reference:'YL-HT-071'},{name:'演练运输服务中心',amount:'1300.00'}];
-      await evaluate('for (const [i,row] of '+JSON.stringify(allocations)+'.entries()) for (const [key,value] of Object.entries(row)) document.querySelectorAll("#payment-rows fieldset")[i].querySelector("[data-field="+key+"]").value=value;document.querySelector("#upload-form").requestSubmit()');
+      await evaluate('for (const [i,row] of '+JSON.stringify(allocations)+'.entries()) for (const [key,value] of Object.entries(row)) document.querySelectorAll("#payment-rows tr")[i].querySelector("[data-field="+key+"]").value=value;document.querySelector("#upload-form").requestSubmit()');
       await wait('location.hash.includes("/case/") && !!document.querySelector("#progress-panel progress")','submitted');
       const activePath = await evaluate('Team.cases()+"/"+state.detail.id');
       await evaluate('document.querySelector("#nav-desk").click()');
@@ -2429,9 +2429,17 @@ try {
       assert.equal(status('F01'),'ok','the submitted total matches its two recipients');
       assert.deepEqual(report.report.graph.payment_request.recipients.map(r=>r.amount),['10000.00','1300.00']);
       assert.deepEqual(report.report.findings.filter(f=>f.rule==='F03').map(f=>f.status),['missing','missing'],'the single supplier packet does not establish the split amount or a second payee');
-      assert.ok(['missing','risk'].includes(status('H01')),'the unsigned contract has outstanding effectiveness evidence');
-      assert.ok(['missing','risk'].includes(status('H02')),'the delivery form lacks signed evidence of final acceptance');
-      assert.equal(status('H04'),'missing','payment still needs the contract and final acceptance');
+      const contractBasis=report.report.graph.edges.filter(e=>e.type==='payment_contract_basis');
+      if (contractBasis.length) {
+        assert.deepEqual(contractBasis.map(e=>e.from),['payment/recipient/1']);
+        assert.ok(['missing','risk'].includes(status('H01')),'the unsigned contract has outstanding effectiveness evidence');
+        assert.ok(['missing','risk'].includes(status('H02')),'the delivery form lacks signed evidence of final acceptance');
+        assert.equal(status('H04'),'missing','payment still needs the contract and final acceptance');
+      } else {
+        assert.ok(['H01','H02','H04'].every(rule=>status(rule)===undefined),'a contract with unverified parties cannot supply row-specific conditions');
+        assert.deepEqual(report.report.findings.filter(f=>f.rule==='F04').map(f=>[f.status,f.evidence.filter(id=>id.startsWith('payment/recipient/'))]),
+          [['missing',['payment/recipient/1']],['missing',['payment/recipient/2']]]);
+      }
       const billFact=report.report.graph.facts.find(f=>f.field==='buyer' && f.page===2 && f.source_line);
       assert.ok(billFact);
       await evaluate('window.openFixturePage=()=>openPage('+JSON.stringify(billFact.doc)+','+billFact.page+','+JSON.stringify(billFact.id)+');openFixturePage()');
@@ -2498,7 +2506,7 @@ try {
         assert.equal(revised.result.verdict,'review');
       }
       await click('审核本笔付款');
-      assert.equal(await evaluate('document.querySelectorAll("#review-context .review-payees li").length'),2);
+      assert.equal(await evaluate('document.querySelectorAll("#review-context .review-payees tbody tr").length'),2);
       const note = disputeTerm ? '合成演练，对结算条款取值有异议，请复核。' : '合成演练，请复核合同生效与终验签认的依据。';
       await evaluate('document.querySelector("#review-decision input[value=escalate]").click();document.querySelector("#review-note").value='+JSON.stringify(note)+';document.querySelector("#review-form").requestSubmit()');
       await wait('document.querySelector("#case-status").textContent==="待第二人复核"','auditor referral');
@@ -2523,15 +2531,15 @@ try {
       await evaluate('document.querySelector("[data-metric=pending_review]").click()');
       await wait('document.querySelector("[data-filter=pending_review]").getAttribute("aria-pressed")==="true" && document.querySelectorAll(".case-link").length===1','filtered review queue');
       await evaluate('document.querySelector(".case-link").click()');
-      await wait('!!document.querySelector(".peer-panel button")','independent reviewer can sign');
-      await click('填写复核意见');
+      await wait('document.querySelector("#payment-outcome .primary")?.textContent==="填写复核意见"','independent reviewer can sign the payment');
+      await click('填写复核意见','document.querySelector("#payment-outcome")');
       await wait('document.querySelector("#peer-dialog").open','peer decision form');
       assert.deepEqual(await evaluate('[document.querySelector("#peer-reviewer").value,document.querySelector("#peer-reviewer").readOnly]'),['陆复核',true]);
       const peerNote = disputeTerm ? '合成演练，请补交载明结算条款的资料。' : '合成演练，请补交双方签署的合同和已签认的终验资料。';
       await evaluate('document.querySelector("#peer-note").value='+JSON.stringify(peerNote)+';document.querySelector("#peer-decision").value="return";document.querySelector("#peer-form").requestSubmit()');
       await wait('document.querySelector("#peer-error").textContent.includes("勾选")','actual findings required');
-      assert.equal(await evaluate('document.querySelectorAll("#peer-payment li").length'),2);
-      const peerRule = disputeTerm ? 'F03' : 'H01';
+      assert.equal(await evaluate('document.querySelectorAll("#peer-payment tbody tr").length'),2);
+      const peerRule = disputeTerm ? 'F03' : contractBasis.length ? 'H01' : 'F04';
       const selected = await evaluate('(()=>{const row=[...document.querySelectorAll(".peer-finding")].find(r=>r.textContent.includes('+JSON.stringify(peerRule)+'));row.querySelector("input").click();return [row.querySelector("input").value,row.querySelector("a").href]})()');
       assert.equal(new URL(selected[1]).searchParams.get('rev'),String(revision));
       assert.equal(new URL(selected[1]).searchParams.get('finding'),selected[0]);

@@ -138,6 +138,15 @@ function returnToControl() {
         comparison.dataset.rev!==params.get('rev') || comparison.dataset.prior!==params.get('prior') ||
         (params.has('entry') && comparison.dataset.entry!==params.get('entry')))) return false;
     const el = document.getElementById(anchor==='case'?'case-title':anchor);
+    if (anchor==='payment-row-proof') {
+      const sheet=document.getElementById('payment-sheet');
+      if (!params.get('payrow') || url.hash!==location.hash || sheet?.dataset.caseId!==path.split('/').at(-1) ||
+          sheet.dataset.revision!==params.get('rev') || sheet.dataset.payrow!==params.get('payrow')) return false;
+      if (marked===el) return true;
+      const trigger=sheet.querySelector('.row-evidence-button');
+      if (!trigger) return false;
+      if (!el.closest('dialog').open) {trigger.focus({preventScroll:true});trigger.click();}
+    }
     if (el?.dataset.attachment && el.closest('.attachment-workspace') && el.getAttribute('aria-pressed')==='false') el.click();
     if (el?.closest('#checkpoint-dialog')) {
       if (url.hash!==location.hash || path.split('/').at(-1)!==state.detail?.id ||

@@ -5,6 +5,15 @@ const q=s=>'document.querySelector('+JSON.stringify(s)+')';
 const tab=key=>q('#payment-row-nav [role=tab][data-row-key='+JSON.stringify(key)+']');
 const activeTab=q('#payment-row-nav [role=tab][aria-selected=true]');
 
+export async function checkFlatRows(ctx,selector,count) {
+  const geometry=await ctx.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].map(row=>{
+    const r=row.getBoundingClientRect();
+    return {height:r.height,cells:[...row.cells].every(c=>Math.abs(c.getBoundingClientRect().top-r.top)<1 && getComputedStyle(c).whiteSpace==="nowrap")};
+  })`);
+  assert.equal(geometry.length,count,selector);
+  assert.ok(geometry.every(r=>r.height>0 && r.height<=48 && r.cells),selector+' occupies one line per payment');
+}
+
 export async function checkRowSwitch(ctx,cid,revision) {
   const {root,call,evaluate,wait}=ctx, input=browserInput(ctx);
   const base=root+'/api/cases/'+cid, task=await (await fetch(base)).json();
@@ -47,6 +56,7 @@ export async function checkRowSwitch(ctx,cid,revision) {
     await input.click(q('#attachment-keys summary'));
   }
   await call('Page.navigate',{url:turn});await selected('');
+  await checkFlatRows(ctx,'#payment-row-content tr',rows.length);
   assert.equal(await evaluate(q('#case-title')+'.textContent'),task.title);
   assert.equal(await evaluate(q('#case-submitter')+'.textContent'),task.submitter_name || '原提单未记录');
   assert.equal(await evaluate(q('#case-department')+'.textContent'),task.submitter_department || '原提单未记录');
@@ -72,16 +82,21 @@ export async function checkRowSwitch(ctx,cid,revision) {
   await input.key('Escape');await wait('!'+q('#checkpoint-dialog')+'.open && document.activeElement.id==="file-progress"','return focus to processing records');
   await nav(last.key);await selected(last.key);
   assert.equal(await evaluate('document.querySelectorAll("#payment-row-nav [role=tab]").length'),rows.length+1);
-  assert.equal(await evaluate('document.querySelectorAll("#payment-row-content > li").length'),1);
+  assert.equal(await evaluate('document.querySelectorAll("#payment-row-content > tr").length'),1);
   const identity=request?request.recipients.at(-1).name:facts.get(last.fields.payee)?.value || '收款人待核';
   assert.ok((await evaluate(activeTab+'.textContent')).includes(identity));
   assert.equal(await evaluate(q('.payee-name > strong')+'.textContent'),identity);
-  const hrefs=await evaluate('[...document.querySelectorAll(\'.payee-amount a[href*="finding="]\')].map(a=>a.href)');
+  await input.click(q('#payment-row-content .row-evidence-button'));
+  await wait(q('#payment-row-dialog')+'.open','row evidence opens outside the table');
+  const hrefs=await evaluate('[...document.querySelectorAll(\'#payment-row-proof a[href*="finding="]\')].map(a=>a.href)');
   assert.deepEqual(hrefs.map(a=>new URL(a).searchParams.get('finding')),last.checks);
   assert.ok(hrefs.every(a=>new URL(a).searchParams.get('payrow')===last.key));
+  await input.key('Escape');
+  await wait('!'+q('#payment-row-dialog')+'.open && document.activeElement.matches(".row-evidence-button")','close and return to row action');
   await checkLedger(last);
   for (const width of [1440,1024,820,768,390,320]) {
     await size(ctx,width);
+    await checkFlatRows(ctx,'#payment-row-content tr',1);
     if ([1440,390].includes(width)) {
       await inspect(ctx,width,'#payment-row-nav',request?'declared-row':'receipt-row-r'+rev,'start');
     }
@@ -121,12 +136,14 @@ export async function checkRowSwitch(ctx,cid,revision) {
   await checkLedger(first);
   if (request) {
     await input.click('[...document.querySelectorAll("button")].find(b=>b.textContent==="审核本笔付款")');
-    assert.deepEqual(await evaluate('[...document.querySelectorAll("#review-context .review-payees li")].map(e=>e.textContent.split(" · ")[0])'),request.recipients.map(r=>r.name));
+    assert.deepEqual(await evaluate('[...document.querySelectorAll("#review-context .review-payees tbody tr")].map(e=>e.cells[1].textContent)'),request.recipients.map(r=>r.name));
     await input.click(q('#review-dialog [data-close]'));
   }
   const ref=request?first.sources[0]:first.title;
   assert.ok(ref);
-  const source=q('#payment-row-content a[href*="fact='+encodeURIComponent(ref)+'"]');
+  await input.click(q('#payment-row-content .row-evidence-button'));
+  await wait(q('#payment-row-dialog')+'.open','inspect row evidence');
+  const source=q('#payment-row-proof a[href*="fact='+encodeURIComponent(ref)+'"]');
   await input.click(source);
   await wait(q('#page-dialog')+'.open && '+q('.evidence-row.located')+'?.dataset.fact==='+JSON.stringify(ref),'selected row opens the matching issued source');
   assert.equal(await evaluate(activeTab+'.dataset.rowKey'),first.key);
@@ -162,9 +179,11 @@ export async function checkManyRowTabs(ctx,cid) {
     await size(ctx,width);await wait(activeTab+'?.dataset.rowKey==="100" && '+visible,'last active tab fits '+width);
     assert.equal(await evaluate(strip+'.children.length'),101);
     assert.equal(await evaluate(q('#payment-recipient-100 .payee-name strong')+'.textContent.length'),120);
+    await checkFlatRows(ctx,'#payment-row-content tr',1);
     await evaluate(activeTab+'.focus()');await input.key('ArrowLeft');
     await wait(q('#payment-recipient-99 .payee-amount strong')+'?.textContent==="¥99.00"','same payee, different payment');
     await input.key('Home');await wait(activeTab+'.dataset.rowKey==="" && '+visible,'first tab is visible');
+    await checkFlatRows(ctx,'#payment-row-content tr',100);
     await input.click(forward);await wait(strip+'.scrollLeft>0','browse more payees without changing the selected row');
     assert.equal(await evaluate(activeTab+'.dataset.rowKey'),'');
     await evaluate(activeTab+'.focus()');await input.key('End');
@@ -199,6 +218,18 @@ export async function checkRowFeedback(ctx,cid,wid) {
   await wait(activeTab+'?.dataset.rowKey==="2" && '+q('#file-progress')+'.matches(".walk-mark")','reopened exact row and control');
   assert.equal(await evaluate(q('#payment-sheet .payee-name > strong')+'.textContent'),'演练运输方');
   console.log('PASS · '+(wid?'企业':'本机')+'走查意见回到 R1 付款行 2 和资料处理记录');
+
+  await click(tab(''));
+  await click(q('#payment-recipient-2 .row-evidence-button'));
+  await wait(q('#payment-row-dialog #walk-launch')+'?.getClientRects().length','recorder in the second row details');
+  await click(q('#walk-launch'));await wait(q('#walk-dialog')+'.open && '+q('#walk-location')+'.textContent.includes("付款行 2")','row details location');
+  await evaluate(q('#walk-text')+'.value="合成走查 · 第二行明细与依据";'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
+  await click(q('#walk-save'));await wait('!'+q('#walk-dialog')+'.open','save row details feedback');
+  await click(q('#payment-row-dialog [data-close]'));await click(tab('1'));
+  await click(q('#walk-launch'));await wait(q('#walk-dialog')+'.open && !'+q('#walk-saved')+'.disabled','reopen history');await click(q('#walk-saved'));
+  const rowDetails=q('#walk-history a[href*="walkat=payment-row-proof"]');
+  await wait(rowDetails+'?.getClientRects().length','row details in the feedback list');await click(rowDetails);
+  await wait(q('#payment-row-dialog')+'?.open && '+activeTab+'.dataset.rowKey==="2" && '+q('#payment-row-dialog-title')+'.textContent.includes("演练运输方")','same row details reopened');
 
   await call('Page.navigate',{url:root+prefix+'/workpaper/'+cid+'?rev=1&preview=d01/p1'});
   await wait(q('#attachment-preview')+'?.dataset.preview==="d01/p1" && '+q('.attachment-plane img')+'?.naturalWidth>0','inline page bookmark');
@@ -244,8 +275,9 @@ export async function checkSharedAccounts(ctx,cid,wid) {
   }
   await size(ctx,390);await input.click(q(card+' .shared-account-toggle'));
   assert.deepEqual(await values(),expected.map(row=>[row.name,row.account]));
+  await checkFlatRows(ctx,card+' tbody tr',expected.length);
   await input.click(q(card+' tbody tr:nth-child(2) button'));
-  await wait(activeTab+'.dataset.rowKey==="2" && '+q('#payment-recipient-2 .payment-row-account')+'?.open && document.activeElement==='+q('#payment-recipient-2 .payment-row-account summary'),'return to original declared account');
+  await wait(activeTab+'.dataset.rowKey==="2" && '+q('#payment-recipient-2 .payment-row-account')+'?.ariaPressed==="true" && document.activeElement==='+q('#payment-recipient-2 .payment-row-account'),'return to original declared account');
   await call('Page.navigate',{url:link+'&payrow=2&finding='+finding.id});
   await wait(q(card)+'?.getClientRects().length','second recipient has the same finding');
   if (bundle.payment_rows.length>2) {
@@ -291,7 +323,8 @@ export async function checkContractAccountRows(ctx,cid) {
     await input.click(q(selector+' > summary'));
     await wait(q(proof)+'?.getClientRects().length','row comparison expanded');
     await input.click(q(proof+' tbody tr:first-child button'));
-    await wait(q('#payment-recipient-'+key+' .payment-row-account')+'?.open','declared value opened in original payment row');
+    await wait(q('#payment-recipient-'+key+' .payment-row-account')+'?.ariaPressed==="true"','declared value opened in original payment row');
+    await checkFlatRows(ctx,'#payment-row-content tr',1);
   }
   console.log('PASS · 三行合同账号逐位核对、原字符回显、原件定位与六种屏宽');
 }

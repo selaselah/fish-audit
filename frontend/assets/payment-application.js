@@ -11,28 +11,31 @@ const PaymentApplication = {
     return (cents<0n?'−':'')+(n/100n).toLocaleString('zh-CN')+'.'+String(n%100n).padStart(2,'0');
   },
   row(data={}) {
-    const row=el('fieldset','','recipient-entry');
-    const heading=el('legend');
-    const name=el('input'), amount=el('input'), account=el('input'), reference=el('input');
-    const label=(title,input,field,required=false)=>{
-      const node=el('label',title);input.dataset.field=field;input.required=required;
-      input.maxLength=field==='amount'?16:120;input.value=data[field] || '';node.append(input);return node;
-    };
-    amount.inputMode='decimal'; amount.pattern=this.money.source;
-    row.append(heading,box('request-pair',label('收款人全称',name,'name',true),label('本次金额（元）',amount,'amount',true)),
-      box('request-pair',label('收款账号（选填）',account,'account'),label('合同编号（选填）',reference,'reference')));
+    const row=el('tr','','recipient-entry'), heading=el('th');heading.scope='row';row.append(heading);
+    for (const field of ['name','amount','account','reference']) {
+      const input=el('input');input.dataset.field=field;input.value=data[field] || '';
+      input.required=field==='name' || field==='amount';input.maxLength=field==='amount'?16:120;
+      if (field==='amount') {input.inputMode='decimal';input.pattern=this.money.source;}
+      row.insertCell().append(input);
+    }
     const remove=action('移除',()=>{
       const target=row.nextElementSibling || row.previousElementSibling;
       row.remove();this.balance();state.key=null;target?.querySelector('input')?.focus();
     },'recipient-remove');
-    row.append(remove);$('#payment-rows').append(row);this.balance();
-    return name;
+    row.insertCell().append(remove);$('#payment-rows').append(row);this.balance();
+    return row.querySelector('input');
   },
   balance() {
     const rows=[...$('#payment-rows').children];
     let sum=0n,complete=true;
     for (const [i,row] of rows.entries()) {
-      row.querySelector('legend').textContent='收款人 '+(i+1);
+      if (row.cells[0].textContent!==String(i+1)) {
+        row.cells[0].textContent=String(i+1);
+        const headers=row.closest('table').tHead.rows[0].cells;
+        for (const input of row.querySelectorAll('input')) {
+          input.setAttribute('aria-label','第 '+(i+1)+' 行，'+headers[input.parentElement.cellIndex].textContent);
+        }
+      }
       const remove=row.querySelector('button');remove.hidden=rows.length===1;
       remove.setAttribute('aria-label','移除第 '+(i+1)+' 行收款人');
       const cents=this.cents(row.querySelector('[data-field=amount]').value);
@@ -61,12 +64,24 @@ const PaymentApplication = {
     for (const id of ['upload-submitter','upload-department']) $('#'+id).addEventListener('input',()=>{state.key=null;});
     this.reset();
   },
+  table(label,headers) {
+    const table=el('table','','payment-grid'), head=table.createTHead().insertRow();
+    table.setAttribute('aria-label',label);
+    for (const title of headers) {const th=el('th',title);th.scope='col';head.append(th);}
+    const frame=box('payment-table-scroll',table);frame.tabIndex=0;
+    frame.setAttribute('role','region');frame.setAttribute('aria-label',label+'，可滚动');
+    return {frame,body:table.createTBody()};
+  },
   summary(request) {
-    const list=el('ol','','review-payees');
-    for (const row of request.recipients) {
-      list.append(el('li',row.name+' · ¥'+this.display(this.cents(row.amount))+(row.account?' · '+row.account:'')));
-    }
-    const summary=box('review-payment-summary',el('p',request.payer+' · 本次付款 ¥'+this.display(this.cents(request.total)),'review-payment'),list);
+    const {frame,body}=this.table('待签收的分款',['行','收款人','本行金额','收款账号','合同编号']);
+    frame.classList.add('review-payees');
+    request.recipients.forEach((row,i)=>{
+      const tr=body.insertRow(), number=el('th',String(i+1));number.scope='row';tr.append(number);
+      for (const value of [row.name,'¥'+this.display(this.cents(row.amount)),row.account || '未填报',row.reference || '未填报']) {
+        tr.insertCell().textContent=value;
+      }
+    });
+    const summary=box('review-payment-summary',el('p',request.payer+' · 本次付款 ¥'+this.display(this.cents(request.total)),'review-payment'),frame);
     const difference=this.difference(request);
     if (difference!==0n) summary.append(el('p','分款差额 ¥'+this.display(difference)+'，须退回更正后才能通过。','note'));
     return summary;

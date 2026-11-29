@@ -50,6 +50,12 @@ function knownParams(search, keys) {
 }
 export function captureContext(owner, element, pagePoint) {
   const context=capturePosition(owner,element,pagePoint);
+  const rowDialog=element?.closest('#payment-row-dialog[open]') || owner?.closest('#payment-row-dialog[open]');
+  if (rowDialog && context.screen==='case' && context.rev && rowDialog.dataset.caseId===context.case_id &&
+      rowDialog.dataset.revision===String(context.rev) && state.bundle?.payment_rows?.some(row=>row.key===rowDialog.dataset.payrow)) {
+    return {screen:'case',case_id:context.case_id,rev:context.rev,tab:'report',payrow:rowDialog.dataset.payrow,
+      anchor:'payment-row-proof',target:'付款行明细与依据'};
+  }
   const compact=context.rev && !context.dialog && document.getElementById('payment-original')?.dataset.reviewPage;
   if (compact && (element?.closest('#payment-original') || !element && !owner && context.tab!=='evidence' && Team.route().params.get('preview')===compact)) {
     const [doc,page]=compact.split('/');

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {accessibility,browserInput,size} from './review-screen.mjs';
+import {checkFlatRows} from './payment-rows.mjs';
 
 const q=selector=>'document.querySelector('+JSON.stringify(selector)+')';
 const label=raw=>'¥'+new Intl.NumberFormat('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(raw));
@@ -60,6 +61,12 @@ export async function checkPaymentRequest(ctx,id) {
   assert.equal(await evaluate(q('#payment-balance')+'.textContent'),'已分配 ¥0.30');
   await evaluate(q('#payment-total')+'.value="0.29";'+q('#payment-total')+'.dispatchEvent(new Event("input",{bubbles:true}))');
   assert.equal(await evaluate(q('#payment-balance')+'.textContent'),'已分配 ¥0.30 · 差额 ¥−0.01');
+  for (const width of [1440,390,320]) {
+    await size(ctx,width);await checkFlatRows(ctx,'#payment-rows tr',2);
+  }
+  await click(q('#payment-rows tr:first-child .recipient-remove'));
+  assert.equal(await evaluate(q('#payment-rows [data-field=name]')+'.getAttribute("aria-label")'),'第 1 行，收款人全称');
+  assert.equal(await evaluate(q('#payment-rows [data-field=amount]')+'.value'),'0.20');
   await click(q('#upload-dialog [data-close]'));
   await call('Page.navigate',{url:root+'/workpaper/'+id+'?rev='+rev});
   await wait(q('#payment-sheet')+'?.getClientRects().length && '+q('#version')+'?.value==='+JSON.stringify(String(rev)),'issued payment');
@@ -75,8 +82,11 @@ export async function checkPaymentRequest(ctx,id) {
   }
   await click('[...document.querySelectorAll("button")].find(e=>e.textContent==="审核本笔付款")');
   assert.equal(await evaluate(q('#review-title')+'.textContent'),'本笔付款审核');
-  const lines=await evaluate('[...document.querySelectorAll(".review-payees li")].map(el=>el.textContent)');
+  const lines=await evaluate('[...document.querySelectorAll(".review-payees tbody tr")].map(el=>el.textContent)');
   request.recipients.forEach((r,i)=>assert.ok(lines[i].includes(r.name) && lines[i].includes(label(r.amount))));
+  for (const width of [1440,390,320]) {
+    await size(ctx,width);await checkFlatRows(ctx,'.review-payees tbody tr',request.recipients.length);
+  }
   await click(q('#review-dialog [data-close]'));
   for (const width of widths) {
     await size(ctx,width);
