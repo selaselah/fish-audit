@@ -3,8 +3,9 @@ from copy import deepcopy
 import unittest
 
 from controls import FULL_ACCEPTANCE, FULL_TERMS
+from acceptance_payments import classify
 import payment_identity
-from payment_request import ACCOUNT_SINCE, LITERAL_ACCOUNT_SINCE, PROFILE, SCOPE_FORMAT, SCOPE_SINCE, attach, check, normalize, shared_accounts, verify
+from payment_request import ACCOUNT_SINCE, LITERAL_ACCOUNT_SINCE, PROFILE, SCOPE_FORMAT, SCOPE_SINCE, SETTLEMENT_OPINIONS_SINCE, attach, check, normalize, shared_accounts, verify
 from payment_rows import locations
 from performance import Material, applicable
 
@@ -244,6 +245,55 @@ class RecipientEvidenceTests(unittest.TestCase):
             self.assertEqual(self.findings(self.rows)["F02"][1][0],expected)
         fact["attestation"].update(fact="contract/2/seller",source_check=receipt)
         self.assertEqual(self.findings(self.rows)["F02"][1][0],"missing")
+
+    def test_acceptance_payment_opinion_applies_only_to_its_recipient(self):
+        def note(body, line=12):
+            quote = "付款意见："+body
+            return {"unit":"acceptance/2","doc":"d02","page":3,"line":line,"facts":[],"quote":quote,**classify(quote)}
+        hold = note("全部款项暂缓支付")
+        assent = note("同意支付全部款项",13)
+        cases = [
+            ([hold],"risk"), ([hold,assent],"risk"), ([assent],"ok"),
+            ([note("第二期验收款暂缓支付")],"missing"), ([note("另行确认")],"missing"),
+            ([{**hold,"line":None,"facts":["d02/p3/f12"]}],"missing"),
+            ([hold,{**hold,"stance":"qualification","target":None,"line":13}],"missing"),
+            ([{**hold,"unit":"another-receipt"}],"ok"),
+        ]
+        for notes,status in cases:
+            with self.subTest(notes=notes):
+                result=self.findings(self.rows,acceptance_reservation_sources={"payment_opinions":notes})
+                self.assertEqual([result["F03"][i][0] for i in (1,2)],["ok",status])
+                self.assertNotIn("d02/p3",result["F03"][1][1])
+                self.assertEqual("d02/p3" in result["F03"][2][1],status!="ok")
+                self.assertEqual("d02/p3/f12" in result["F03"][2][1],notes[0]["line"] is None)
+        self.linked["contract/2","payment_term"][0]["value"]="分期付款"
+        self.assertEqual(self.findings(self.rows,acceptance_reservation_sources={"payment_opinions":[assent]})["F03"][2][0],"missing")
+
+    def test_paid_row_rechecks_the_issued_opinion_and_historical_signoff(self):
+        request=normalize({"payer":"演练付款主体","currency":"CNY","total":"100","recipients":self.rows})
+        note={"unit":"acceptance/2","doc":"d02","page":3,"line":12,"facts":[],
+              "quote":"付款意见：全部款项暂缓支付","stance":"hold","target":"all","kind":None,"index":None}
+        graph=self.graph(acceptance_reservation_sources={"payment_opinions":[note]})
+        attach(graph,request)
+        def results(include_opinions):
+            findings=[]
+            def record(rule,status,detail,evidence,scope=()):
+                findings.append(dict(rule=rule,status=status,detail=detail,evidence=evidence,scope=list(scope)))
+            check(graph,self.linked,record,FULL_TERMS,FULL_ACCEPTANCE,include_opinions=include_opinions)
+            return findings
+        current=results(True)
+        verify(graph,request,SETTLEMENT_OPINIONS_SINCE,signing=True,findings=current)
+        row=next(f for f in current if f["rule"]=="F03" and "payment/recipient/2" in f["evidence"])
+        self.assertIn("暂缓全部款项",row["detail"])
+        row["evidence"].remove("d02/p3")
+        with self.assertRaisesRegex(ValueError,"结算依据"):
+            verify(graph,request,SETTLEMENT_OPINIONS_SINCE,findings=current)
+        old=results(False)
+        verify(graph,request,payment_identity.SINCE,findings=old)
+        with self.assertRaisesRegex(ValueError,"验收单另有付款意见"):
+            verify(graph,request,payment_identity.SINCE,signing=True,findings=old)
+        graph["acceptance_reservation_sources"]["payment_opinions"]=[]
+        verify(graph,request,payment_identity.SINCE,signing=True,findings=old)
 
     def test_settlement_findings_replay_their_own_originals_and_stale_positive_cannot_be_signed(self):
         request=normalize({"payer":"演练付款主体","currency":"CNY","total":"100","recipients":self.rows})

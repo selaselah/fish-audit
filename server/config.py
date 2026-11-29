@@ -21,7 +21,7 @@ PROFILE = "cn-procurement-full-settlement/v1"
 TRAVEL = "cn-travel-reimbursement/v1"
 BANK = "cn-bank-contract-payment/v1"
 PROFILES = {PROFILE: "采购与付款", PERFORMANCE: "合同履约与分期", TRAVEL: "差旅报销", BANK: "付款回单核对", PAYMENT_REQUEST: "付款申请"}
-RULE_VERSION = "2026.11.29.19"
+RULE_VERSION = "2026.11.29.20"
 PROMPT_VERSION = "2026.11.29.08"
 RECHECK_EVIDENCE = os.getenv("OPENAI_RECHECK_EVIDENCE", "1").strip().lower() in {"1", "true", "yes"}
 

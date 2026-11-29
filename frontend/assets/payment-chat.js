@@ -82,8 +82,24 @@ const PaymentChat = (() => {
     link.title=ref;
     return link;
   }
+  function opinionSource(ctx,note) {
+    const fact=AcceptanceOpinion.observation(note,ctx.bundle.report.graph);
+    const params=fact?{fact:fact.id}:{walkdoc:note.doc,walkpage:note.page,...(note.line?{walkline:note.line}:{})};
+    const link=paperLink(ctx,'',params,'chat-source chat-original-link');
+    link.append(el('span',ctx.index.documents.get(note.doc).name),
+      el('small','第 '+note.page+' 页'+(note.line?' · 第 '+note.line+' 行':fact?' · '+statusName(fact.status):' · 核对整页影像')));
+    const item=el('li');
+    item.dataset.opinionOriginal=note.doc+'/p'+note.page+(note.line?'/l'+note.line:'');
+    if (note.line || fact) item.append(el('q',note.quote));
+    item.append(link);
+    return item;
+  }
   function citations(ctx,f) {
     const sources=submittedSources(ctx,f), pages=originalPages(ctx,f);
+    const notes=f.rule==='F03'?AcceptanceOpinion.rows(ctx.bundle.report.graph,f):[];
+    if (notes.length) sources.push(lazyFold('验收单付款意见',()=>{
+      const list=el('ul','','chat-original-list');list.append(...notes.map(note=>opinionSource(ctx,note)));return [list];
+    }));
     const count=pages.reduce((sum,page)=>sum+page.sources.length,0);
     if (count<=2) return [...sources,...pages.flatMap(page=>page.sources.map(s=>originalLink(ctx,page,s,true)))];
     const group=lazyFold('原件依据',()=>{

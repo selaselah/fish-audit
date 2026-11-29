@@ -17,9 +17,15 @@ const AcceptanceOpinion = (() => {
     }
     const ledger=index.opinionSources;
     if (!finding) return ledger;
+    const supported=index.supports.get('finding/'+finding.id);
+    if (finding.rule==='F03' && finding.version>='2026.11.29.20') {
+      const units=new Set(finding.scope), cited=new Set(finding.evidence);
+      const rows=ledger.filter(row=>units.has(row.unit) && cited.has(row.doc+'/p'+row.page) && supported?.has(row.doc+'/p'+row.page));
+      if (!rows.some(row=>row.stance!=='assent')) return [];
+      return rows.map(row=>({...row,facts:row.facts.filter(id=>cited.has(id) && supported.has(id))}));
+    }
     const opinion=finding.payment_opinion;
     if (!opinion) return [];
-    const supported=index.supports.get('finding/'+finding.id);
     const cited=ref=>supported?.has(ref) && opinion.evidence.includes(ref) && finding.evidence.includes(ref);
     const matches=opinion.notes.flatMap(note=>{
       if (!cited(note.doc+'/p'+note.page)) return [];

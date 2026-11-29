@@ -16,6 +16,7 @@ SCOPE_SINCE = "2026.11.29.16"
 ACCOUNT_FORMAT = "payment-declared-accounts/1"
 ACCOUNT_SINCE = "2026.11.29.17"
 LITERAL_ACCOUNT_SINCE = "2026.11.29.18"
+SETTLEMENT_OPINIONS_SINCE = "2026.11.29.20"
 RULES = {
     "F01": ("付款申请分款合计", "一笔申请使用一个付款主体和币种，各收款行金额按分加总后与独立填写的申请总额核对。"),
     "F02": ("收款对象与账户依据", "逐行比对已核原件中的付款主体、收款主体与约定账户。第三方代收需核对其授权依据。"),
@@ -222,7 +223,7 @@ def verify(graph,request,version="",*,signing=False,findings=None,read_text=None
         if not strict and (version>=LITERAL_ACCOUNT_SINCE or signing):
             verify_contract_accounts(graph,request,findings,version,read_text)
         if strict or signing:
-            verify_row_basis(graph,findings,read_text,identities,legacy=not strict)
+            verify_row_basis(graph,findings,read_text,identities,version,legacy=not strict,signing=signing)
 
 
 def key(value):
@@ -320,7 +321,7 @@ def verify_contract_accounts(graph, request, findings, version, read_text):
         raise ValueError("收款行的账号比对结果或原件引文与提单、合同不一致。")
 
 
-def verify_row_basis(graph, findings, read_text, identities, *, legacy):
+def verify_row_basis(graph, findings, read_text, identities, version, *, legacy, signing):
     from controls import FULL_ACCEPTANCE, FULL_TERMS
 
     issued = [f for f in findings if f["rule"] in ("F02", "F03")]
@@ -355,8 +356,13 @@ def verify_row_basis(graph, findings, read_text, identities, *, legacy):
     def collect(rule, status, detail, evidence, scope=()):
         if rule in ("F02","F03"):
             expected.append((rule, status, detail, list(dict.fromkeys(evidence)), list(scope)))
-    check(graph, linked, collect, FULL_TERMS, FULL_ACCEPTANCE, identities=identities)
+    current_opinions = not version or version >= SETTLEMENT_OPINIONS_SINCE
+    check(graph, linked, collect, FULL_TERMS, FULL_ACCEPTANCE, identities=identities,include_opinions=current_opinions)
     actual = [(f["rule"], f["status"], f["detail"], f["evidence"], f["scope"]) for f in issued]
+    if signing and not current_opinions:
+        for rule,status,_,_,scope in actual:
+            if rule=="F03" and status=="ok" and settlement_opinion(graph,scope):
+                raise ValueError("该行所据验收单另有付款意见，请重新执行付款审核后签收。")
     if not legacy:
         if actual != expected:
             raise ValueError("收款行的账号比对结果、结算依据或原件引文与该行不一致。")
@@ -392,7 +398,23 @@ def settlement_holds(graph):
     return holds
 
 
-def check(graph, linked, record, full_terms, accepted, *, identities=None):
+def settlement_opinion(graph, scope):
+    acceptance = set(scope).intersection(graph["documents_by_kind"].get("acceptance", []))
+    notes = [n for n in graph.get("acceptance_reservation_sources", {}).get("payment_opinions", [])
+             if n["unit"] in acceptance]
+    stances = {n["stance"] for n in notes}
+    if not stances or stances == {"assent"}:
+        return None
+    refs = list(dict.fromkeys(ref for n in notes for ref in (f"{n['doc']}/p{n['page']}", *n["facts"])))
+    if len(acceptance)==1 and all(n["line"] and n["target"]=="all" for n in notes):
+        if stances == {"hold"}:
+            return "risk", "验收单的付款意见载明暂缓全部款项。请核对签发权限及后续放行凭据。", refs
+        if stances == {"hold","assent"}:
+            return "risk", "同一验收单对全部款项同时记载暂缓与同意支付。请核对最终有效的付款意见。", refs
+    return "missing", "验收单另有付款意见，需核对原页、所指期款及后续放行凭据。", refs
+
+
+def check(graph, linked, record, full_terms, accepted, *, identities=None, include_opinions=True):
     from calculations import in_yuan, money
 
     request=graph["payment_request"]
@@ -448,6 +470,12 @@ def check(graph, linked, record, full_terms, accepted, *, identities=None):
         explanation=("同号合同、发票与验收单金额相符，合同载明一次全额结算，验收记载合格。" if comparable else
                      "请逐字核对所引原件的主体与合同号；发票或验收单尚未唯一归属此行。" if review else
                      "全额结算对应关系尚未成立。请逐笔核实分期、部分付款、共同分摊或尚待满足的验收条件。")
-        record("F03","ok" if comparable else "missing",prefix+explanation,basis,units)
+        status="ok" if comparable else "missing"
+        opinion=settlement_opinion(graph,units) if include_opinions else None
+        if opinion:
+            status,detail,refs=opinion
+            explanation=detail+" "+explanation
+            basis=list(dict.fromkeys([*basis,*refs]))
+        record("F03",status,prefix+explanation,basis,units)
     for suffix, indexes in shared_accounts(request):
         record("F05", *shared_account_finding(suffix, indexes))

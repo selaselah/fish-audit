@@ -5,6 +5,40 @@ import {browserInput,inspect,openDebugIntake,openFeedback,openPageTools,size} fr
 import {checkFlatRows} from './payment-rows.mjs';
 
 const q=s=>'document.querySelector('+JSON.stringify(s)+')';
+export async function checkChatOpinion(ctx,id) {
+  const {root,call,evaluate,wait}=ctx, input=browserInput(ctx);
+  const base=root+'/api/cases/'+id, task=await (await fetch(base)).json();
+  assert.ok(task.title.startsWith('合成演练'));
+  const {report,payment_rows:rows}=await (await fetch(base+'/reports/1')).json();
+  const checks=rows.map(row=>report.findings.find(f=>row.checks.includes(f.id) && f.rule==='F03'));
+  assert.deepEqual(checks.map(f=>f.status),['ok','risk']);
+  const note=report.graph.acceptance_reservation_sources.payment_opinions.find(n=>n.stance==='hold');
+  const page=note.doc+'/p'+note.page;
+  assert.ok(checks[1].evidence.includes(page) && !checks[0].evidence.includes(page));
+  const original='[data-opinion-original="'+page+'/l'+note.line+'"]';
+  for (const width of [1440,390,320]) {
+    await size(ctx,width);
+    for (const [index,f] of checks.entries()) {
+      const url=root+'/workpaper/'+id+'?rev=1&payrow='+rows[index].key;
+      await call('Page.navigate',{url});
+      await wait(q('#chat-result h3')+'?.textContent==="本行审核发现" && PaymentRows.scope()?.key==='+JSON.stringify(rows[index].key),'selected recipient');
+      if (width<=1000) await input.click(q('#payment-chat-open'));
+      await input.click(q('#chat-result [data-status="'+f.status+'"]'));
+      const card='#chat-result [data-chat-finding="'+f.id+'"]';
+      await input.click(q(card+' > summary'));await wait(q(card+' .chat-check-body'),'expanded settlement');
+      const opinion='[...document.querySelectorAll('+JSON.stringify(card+' details > summary')+')].find(s=>s.textContent==="验收单付款意见")';
+      if (index===0) {assert.equal(await evaluate('!!'+opinion),false);continue;}
+      await input.click(opinion);await wait(q(card+' '+original+' q')+'?.textContent==='+JSON.stringify(note.quote),'printed payment hold');
+      await inspect(ctx,width,card+' '+original,'recipient-payment-opinion');
+      const a=card+' '+original+' a';await input.click(q(a));
+      const atLine=q('#page-dialog')+'.open && '+q('.page-view')+'?.dataset.doc==='+JSON.stringify(note.doc)+' && '+q('.page-view')+'.dataset.page==='+JSON.stringify(String(note.page))+' && '+q('#page-dialog .located')+'?.textContent.includes('+JSON.stringify(note.quote)+')';
+      await wait(atLine,'open the quoted line on the issued original');
+      await call('Page.reload',{ignoreCache:true});await wait(atLine,'issued opinion link survives reload');
+    }
+  }
+  console.log('PASS · 两个收款人的结算卡独立，暂缓意见可在桌面和手机回到同版验收原行');
+}
+
 export async function checkChatBasis(ctx,id,live) {
   const {root,call,evaluate,wait}=ctx, input=browserInput(ctx);
   const base=root+'/api/cases/'+id, task=await (await fetch(base)).json();
