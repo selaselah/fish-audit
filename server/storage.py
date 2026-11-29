@@ -158,6 +158,12 @@ class Store:
                 CREATE TABLE IF NOT EXISTS walkthrough_notes(
                     workspace TEXT NOT NULL, author TEXT NOT NULL, id TEXT NOT NULL, created TEXT NOT NULL,
                     note TEXT NOT NULL, context TEXT NOT NULL, PRIMARY KEY(workspace,author,id));
+                CREATE TABLE IF NOT EXISTS walkthrough_replies(
+                    seq INTEGER PRIMARY KEY, workspace TEXT NOT NULL, author TEXT NOT NULL, note_id TEXT NOT NULL,
+                    id TEXT NOT NULL, created TEXT NOT NULL, speaker TEXT NOT NULL CHECK(speaker IN ('agent','reviewer')),
+                    status TEXT NOT NULL CHECK(status IN ('open','needs_info','done')), body TEXT NOT NULL,
+                    UNIQUE(workspace,author,note_id,id),
+                    FOREIGN KEY(workspace,author,note_id) REFERENCES walkthrough_notes(workspace,author,id));
                 CREATE TABLE IF NOT EXISTS cases(
                     id TEXT PRIMARY KEY, title TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL,
                     status TEXT NOT NULL, stage TEXT NOT NULL, progress INTEGER NOT NULL, message TEXT NOT NULL,

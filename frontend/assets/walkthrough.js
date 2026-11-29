@@ -1,5 +1,6 @@
 import {captureContext, describeContext, originalLine, returnUrl} from './walkthrough-context.js';
 import {notebook,weekendGroups} from './walkthrough-store.js';
+import {createThread,noteStates,statusMark} from './walkthrough-thread.js';
 import {feedbackOwner,updateToolsLabel} from './walkthrough-entry.js';
 import {pickPoint,pointLabel,pointPage,samePointPage,showDraftPoint} from './walkthrough-point.js';
 
@@ -201,16 +202,31 @@ async function readHistory() {
   const token=generation;
   const rows=await book.list();
   if (token!==generation || !(docked || dialog.open)) return;
-  // Notes are append-only. A list requested before a save can arrive after its acknowledgement.
-  const notes=new Map([...records,...rows].map(note=>[note.id,note]));
-  const sorted=[...notes.values()].sort((a,b)=>b.created.localeCompare(a.created) || b.id.localeCompare(a.id));
-  if (sorted.length===records.length && sorted.every((note,i)=>note.id===records[i].id)) return;
-  records=sorted;
+  mergeNotes(rows);
+}
+window.addEventListener('focus',()=>{
+  if (book && (docked || dialog.open) && !q('#walk-history').hidden) readHistory().catch(()=>{});
+});
+function mergeNotes(rows) {
+  const notes=new Map(records.map(note=>[note.id,note]));
+  let updated=false;
+  for (const row of rows) {
+    const previous=notes.get(row.id);
+    // A history request started before submission may return after the new reply.
+    if (!previous || (row.replies?.length || 0)>(previous.replies?.length || 0)) {
+      notes.set(row.id,row);updated=true;
+    }
+  }
+  if (!updated) return;
+  records=[...notes.values()].sort((a,b)=>b.created.localeCompare(a.created) || b.id.localeCompare(a.id));
   renderHistory();
 }
+const threadViews=new Map();
 function renderHistory() {
   const list=q('#walk-history ol');
-  list.replaceChildren();
+  const active=list.contains(document.activeElement)?document.activeElement:null, scroll=list.scrollTop;
+  const fragment=document.createDocumentFragment();
+  if (!records.length) threadViews.clear();
   for (const item of records) {
     const li=document.createElement('li'), meta=document.createElement('div'), place=document.createElement('a');
     const time=document.createElement('time'), note=document.createElement('p');
@@ -231,7 +247,19 @@ function renderHistory() {
         dispatchEvent(new Event('walkthrough-return'));
       }
     });
-    meta.append(place,time); note.textContent=item.text; li.append(note,meta);
+    const heading=document.createElement('div');heading.className='walk-note-heading';
+    const stamp=document.createElement('span');stamp.className='walk-note-stamp';
+    stamp.append(noteStates[item.status || 'open']+' · ',time);
+    meta.className='walk-note-meta';meta.append(place,stamp);note.textContent=item.text;
+    heading.append(statusMark(item),note);
+    let thread=threadViews.get(item.id);
+    if (!thread) {
+      const origin=book;
+      thread=createThread(item,origin,result=>{if (book===origin) mergeNotes([result]);},dateLabel);
+      threadViews.set(item.id,thread);
+    } else thread.update(item);
+    li.dataset.note=item.id;li.dataset.status=item.status || 'open';
+    li.append(heading,meta,thread.details);
     if (selectedNotes) {
       const label=document.createElement('label'), checkbox=document.createElement('input');
       checkbox.type='checkbox'; checkbox.checked=selectedNotes.has(item.id);
@@ -243,11 +271,14 @@ function renderHistory() {
       });
       label.className='walk-select-note';label.append(checkbox);li.prepend(label);
     }
-    list.append(li);
+    fragment.append(li);
   }
   if (!records.length) {
-    const empty=document.createElement('li'); empty.className='walk-empty'; empty.textContent='还没有保存的意见。'; list.append(empty);
+    const empty=document.createElement('li'); empty.className='walk-empty'; empty.textContent='还没有保存的意见。'; fragment.append(empty);
   }
+  list.replaceChildren(fragment);
+  if (active?.isConnected) active.focus({preventScroll:true});
+  list.scrollTop=scroll;
   q('#walk-saved span').textContent=String(records.length);
   q('.walk-export').hidden=!records.length;
   const weekend=q('#walk-weekend');
@@ -286,8 +317,9 @@ function markdown() {
   const quote = s => s.split(/\r?\n/).map(l=>'> '+l).join('\n');
   const exportNotes=selectedNotes?records.filter(n=>selectedNotes.has(n.id)):records;
   return '# Fish Audit 产品走查\n\n'+exportNotes.map((n,i)=>
-    '## '+(i+1)+' · '+dateLabel(n.created,true)+'（北京时间）\n\n'+quote(describeContext(n.context))+
-    '\n\n[回到页面]('+new URL(linkTo(n),location.origin).href+')\n\n'+quote(n.text)
+    '## '+(i+1)+' · '+dateLabel(n.created,true)+'（北京时间） · '+noteStates[n.status || 'open']+'\n\n'+quote(describeContext(n.context))+
+    '\n\n[回到页面]('+new URL(linkTo(n),location.origin).href+')\n\n'+quote(n.text)+
+    (n.replies || []).map(r=>'\n\n'+(r.speaker==='agent'?'AI 回复':'我的补充')+' · '+dateLabel(r.created,true)+' · '+noteStates[r.status]+'\n\n'+quote(r.text)).join('')
   ).join('\n\n')+'\n';
 }
 function resetButton() {
@@ -427,7 +459,7 @@ q('#walk-form').addEventListener('submit',async event=>{
   try {
     const saved=await book.save({id:ident,text:body,context});
     if (generation!==token) return;
-    records=[saved,...records.filter(n=>n.id!==saved.id)]; renderHistory();
+    mergeNotes([saved]);
     text.value=''; context=baseline; forgetDraft(draftKey);
     draftKey=null;
     if (docked) {

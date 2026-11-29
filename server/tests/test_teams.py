@@ -17,6 +17,7 @@ from jobs import Worker
 from main import create_app
 from storage import Store, encode
 from verify import verify
+from walkthrough import append_reply
 
 
 class EnterpriseFlow(unittest.TestCase):
@@ -162,6 +163,40 @@ class EnterpriseFlow(unittest.TestCase):
         self.assertEqual(response.status_code,201)
         self.assertEqual(response.json["note"]["context"],preview["context"])
         self.assertEqual(self.app.test_client().get(url).status_code,401)
+
+    def test_walkthrough_replies_reopen_without_overwriting_the_agent_or_another_author(self):
+        admin,wid,headers=self.register("note-owner")
+        invite=admin.post("/api/workspaces/"+wid+"/invites",headers=headers,json={"role":"employee"}).json["token"]
+        employee,_,eh=self.register("note-walker",invite=invite)
+        url=f"/api/w/{wid}/walkthrough"
+        ident="a"*32
+        note={"id":ident,"text":"复查速览","context":{"screen":"desk"}}
+        self.assertEqual(admin.post(url,headers=headers,json=note).json["note"]["status"],"open")
+        endpoint=url+"/"+ident+"/replies"
+        supplement={"id":"b"*32,"text":"手机原件里还有一处。"}
+        self.assertEqual(employee.post(endpoint,headers=eh,json=supplement).status_code,404)
+        employee.post(url,headers=eh,json=note)
+        self.assertEqual(admin.post(endpoint,json=supplement).status_code,403)
+        self.assertEqual(admin.post(endpoint,headers=headers,json={**supplement,"speaker":"agent","status":"done"}).status_code,400)
+        author=admin.get("/api/session").json["user"]["id"]
+        explanation={"id":"c"*32,"text":"已核对桌面速览。"}
+        args=(self.store,wid,author,ident,explanation)
+        completed,code=append_reply(*args,agent_status="done",seen=0)
+        self.assertEqual((code,completed["status"],len(completed["replies"])),(201,"done",1))
+        saved=admin.post(endpoint,headers=headers,json=supplement)
+        self.assertEqual((saved.status_code,saved.json["note"]["status"]),(201,"open"))
+        self.assertEqual(admin.post(endpoint,headers=headers,json=supplement).json,saved.json)
+        self.assertEqual(admin.post(endpoint,headers=headers,json={**supplement,"text":"不同内容"}).status_code,409)
+        self.assertEqual(append_reply(*args,agent_status="done",seen=0),(saved.json["note"],200))
+        with self.assertRaises(CaseError) as stale:
+            append_reply(self.store,wid,author,ident,{"id":"d"*32,"text":"旧处理结果"},agent_status="done",seen=1)
+        self.assertEqual(stale.exception.status,409)
+        pending,_=append_reply(self.store,wid,author,ident,{"id":"e"*32,"text":"请补充页码。"},agent_status="needs_info",seen=2)
+        self.assertEqual([r["speaker"] for r in pending["replies"]],["agent","reviewer","agent"])
+        self.assertEqual(admin.get(url).json["notes"],[pending])
+        self.assertEqual(admin.post(url,headers=headers,json=note).json["note"],pending)
+        self.assertEqual(employee.get(url).json["notes"][0]["replies"],[])
+        self.assertEqual(employee.post(endpoint,headers=eh,json=supplement).status_code,201)
 
     def test_local_walkthrough_notes_persist_independently_of_audits(self):
         with patch.dict(os.environ,{"AUDIT_ACCESS_MODE":"local","AUDIT_PUBLIC_ORIGIN":""}):

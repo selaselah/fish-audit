@@ -49,19 +49,30 @@ const Team = {
     $('#desk-debug').hidden = this.session.mode!=='local' || !!this.current;
     $('#payment-ledger-link').hidden = guest;
     $('#payment-ledger-link').href = this.hash('desk');
-    $('#connection').hidden = !paymentView;
-    $('#nav-account').textContent = this.current?.name || signed?.name || '企业登录';
+    const health=$('#connection');
+    health.dataset.payment=String(paymentView);
+    health.hidden=!paymentView || health.dataset.offline!=='true';
+    const account=$('#nav-account');
+    account.textContent=signed?'我的账号':'员工登录';
+    account.title=signed?signed.name+' · 账号与退出登录':'使用员工账号登录';
+    const search=$('#quick-open'), searchTitle=view==='case'?'查找底稿':'查找操作', shortcut=search.querySelector('kbd').textContent;
+    search.querySelector('span').textContent=searchTitle;
+    search.title=(view==='case'?'查找本版审核发现、原件或操作':'查找当前工作区可用的操作')+' · '+shortcut;
+    search.setAttribute('aria-label',searchTitle+' '+shortcut);
+    $('#quick-title').textContent=searchTitle;
+    $('#quick-query').placeholder=view==='case'?'查找本版审核发现、原件或操作':'查找工作区操作';
     $('#nav-team').hidden = this.current?.role !== 'admin';
     $('#workspace-nav').hidden = $('#nav-team').hidden && $('#nav-apply').hidden;
     $('#nav-library').hidden = this.current?.role === 'employee' || (!signed && this.session.mode === 'saas');
     $('#nav-library').href = this.hash('library');
     const name = this.current?.name || '本机工作区';
-    $('#workspace-name').textContent = name;
+    $('#workspace-name').textContent=this.current?.name || '';
+    $('#workspace-name').hidden=!this.current;
     $('#library-scope').textContent = name;
     $('#nav-team').href = this.hash('team');
     $('#nav-rules').href = this.hash('rules');
     for (const back of document.querySelectorAll('.back')) back.href = guest ? '#account' : this.hash('desk');
-    $('#rules .back').textContent = guest ? '返回企业登录' : '返回工作台';
+    $('#rules .back').textContent = guest ? '返回员工登录' : '返回工作台';
   },
   field(form, title, key, options = {}) {
     const field = el('input');
@@ -100,7 +111,8 @@ const Team = {
     const session = this.session;
     const intake=invite ? null : requestedIntakeProfile();
     const route=this.route(), applying=!route.id && route.page==='apply', entry=this.workspaceEntry();
-    $('#account-title').textContent = invite ? '加入企业' : '企业工作区';
+    const accountTitle=invite?'加入企业':session.user?'我的账号':this.authMode==='register'?'注册员工账号':'员工登录';
+    $('#account-title').textContent=document.title=accountTitle;
     if (session.user) {
       const user = session.user;
       const current = box('panel',el('h2',user.name),el('p',user.login,'muted'));

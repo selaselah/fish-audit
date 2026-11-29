@@ -382,14 +382,63 @@ def cited_inspection_line(source, context):
     return False
 
 
-def note_row(row):
-    return {"id": row["id"], "created": row["created"], "text": row["note"], "context": json.loads(row["context"])}
+def note_row(row, replies):
+    return {"id": row["id"], "created": row["created"], "text": row["note"], "context": json.loads(row["context"]),
+            "status": replies[-1]["status"] if replies else "open", "replies": replies}
+
+
+def note_replies(db, workspace, author, ident=None):
+    query = """SELECT note_id,id,created,speaker,status,body AS text FROM walkthrough_replies
+               WHERE workspace=? AND author=?"""
+    args = [workspace, author]
+    if ident is not None:
+        query += " AND note_id=?"
+        args.append(ident)
+    threads = {}
+    for row in db.execute(query+" ORDER BY seq", args):
+        reply = dict(row)
+        threads.setdefault(reply.pop("note_id"), []).append(reply)
+    return threads
 
 
 def list_notes(store, workspace, author):
     with store.connect() as db:
+        db.execute("BEGIN")
+        threads = note_replies(db, workspace, author)
         rows = db.execute("SELECT * FROM walkthrough_notes WHERE workspace=? AND author=? ORDER BY created DESC,id DESC", (workspace, author))
-        return [note_row(row) for row in rows]
+        return [note_row(row, threads.get(row["id"], [])) for row in rows]
+
+
+def append_reply(store, workspace, author, ident, data, *, agent_status=None, seen=None):
+    if not isinstance(ident, str) or not re.fullmatch(r"[a-f0-9]{32}", ident):
+        raise CaseError("走查记录编号无效。", 400)
+    reply_id, body = data.get("id"), data.get("text")
+    if set(data) != {"id","text"} or not isinstance(reply_id, str) or not re.fullmatch(r"[a-f0-9]{32}", reply_id):
+        raise CaseError("回复格式或编号无效。", 400)
+    if not isinstance(body, str) or not 1 <= len(body.strip()) <= 2000 or any(ord(c)<32 and c not in "\r\n\t" for c in body):
+        raise CaseError("请填写 1 到 2000 字的回复。", 400)
+    speaker, state = ("reviewer","open") if agent_status is None else ("agent",agent_status)
+    if agent_status is not None and (state not in {"open","needs_info","done"} or type(seen) is not int or seen < 0):
+        raise CaseError("请指定处理状态和已读回复数。", 400)
+    args = (workspace, author, ident)
+    body = body.strip()
+    with store.connect(write=True) as db:
+        note = db.execute("SELECT * FROM walkthrough_notes WHERE workspace=? AND author=? AND id=?",args).fetchone()
+        if not note:
+            raise CaseError("未找到这条走查意见。", 404)
+        replies = note_replies(db, *args).get(ident, [])
+        previous = next((r for r in replies if r["id"]==reply_id), None)
+        if previous:
+            if (previous["speaker"], previous["status"], previous["text"]) != (speaker, state, body):
+                raise CaseError("此编号已有其他回复。", 409)
+            return note_row(note, replies), 200
+        if agent_status is not None and len(replies)!=seen:
+            raise CaseError("这条意见已有新回复，请阅读后更新处理说明。", 409)
+        created = stamp()
+        db.execute("""INSERT INTO walkthrough_replies(workspace,author,note_id,id,created,speaker,status,body)
+                      VALUES(?,?,?,?,?,?,?,?)""", (*args,reply_id,created,speaker,state,body))
+        replies.append({"id":reply_id,"created":created,"speaker":speaker,"status":state,"text":body})
+        return note_row(note, replies), 201
 
 
 def save_note(store, workspace, author, role, data):
@@ -415,7 +464,7 @@ def save_note(store, workspace, author, role, data):
         if existing:
             if existing["note"] != text or existing["context"] != packed:
                 raise CaseError("此编号已有另一条走查意见。", 409)
-            return note_row(existing), 200
+            return note_row(existing, note_replies(db, *args).get(ident, [])), 200
         if "rev" in context and not db.execute("SELECT 1 FROM reports WHERE case_id=? AND rev=?",
                                                (context["case_id"], context["rev"])).fetchone():
             raise CaseError("未找到记录时的底稿版本。", 404)
@@ -739,4 +788,4 @@ def save_note(store, workspace, author, role, data):
         created = stamp()
         db.execute("INSERT INTO walkthrough_notes(workspace,author,id,created,note,context) VALUES(?,?,?,?,?,?)",
                    (*args, created, text, packed))
-    return {"id": ident, "created": created, "text": text, "context": context}, 201
+    return {"id": ident, "created": created, "text": text, "context": context, "status":"open", "replies":[]}, 201

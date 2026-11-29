@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
 import {mkdtemp,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {promisify} from 'node:util';
 import {browserInput,inspect,openDeskTool,openFeedback,openPageTools,size} from './review-screen.mjs';
 
 export async function checkWalkthrough(ctx,caseId,scratch) {
@@ -285,6 +287,29 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     await wait(q('#case-preview')+'?.open && '+q('#preview-title')+'.textContent==='+JSON.stringify(second.title),'another pinned task replaces the open preview');
     await browserInput(ctx).key('Escape');
     await wait('!'+q('#case-preview')+'.open && !location.hash.includes("peek=")','Escape dismisses the bookmarked preview');
+    const savedNote=(await (await fetch(root+'/api/walkthrough')).json()).notes.find(n=>n.text==='演练 · 从当前任务速览记录');
+    const row='#walk-history li[data-note="'+savedNote.id+'"]';
+    const respond=(state,reply,seen)=>promisify(execFile)(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',
+      ['server/reply_walkthrough.py',savedNote.id,state,reply,'--seen',String(seen)],{env:{...process.env,AUDIT_DATA_DIR:join(scratch,'data')}});
+    await size(ctx,390);await open();await press('#walk-saved');
+    await wait(q(row)+'?.dataset.status==="open"','old note starts pending');
+    await respond('done','速览底部已显示提意见和 Debug。',0);await press('#walk-saved');
+    await wait(q(row+' .walk-note-mark')+'?.textContent==="✓" && '+q(row+' .walk-note-stamp')+'.textContent.includes("已完成") && '+q(row+' .walk-thread-excerpt')+'.textContent.includes("Debug")','already-open list refreshes the completed note');
+    await inspect(ctx,390,row,'completed-walkthrough');
+    await mouse(row+' summary');
+    const supplement='合成补充 · 还需核对手机原件。';
+    await wait(q(row+' textarea')+'?.isConnected','reply field');
+    await evaluate(q(row+' textarea')+'.value='+JSON.stringify(supplement)+';'+q(row+' textarea')+'.dispatchEvent(new Event("input"))');
+    await call('Page.reload',{ignoreCache:true});await open();await press('#walk-saved');await wait(q(row)+'?.isConnected','reload the same note');
+    await mouse(row+' summary');await wait(q(row+' textarea')+'?.value==='+JSON.stringify(supplement),'supplement draft after refresh');
+    await mouse(row+' .walk-reply-foot button');
+    await wait(q(row)+'?.dataset.status==="open" && '+q(row+' .walk-thread-actor')+'.textContent==="我的补充"','supplement reopens the same note');
+    await respond('needs_info','请补充原件所在页码。',2);await press('#walk-saved');
+    await wait(q(row)+'?.dataset.status==="needs_info" && '+q(row+' details')+'.open && '+q(row+' .walk-thread-messages')+'.children.length===3','refresh keeps the conversation open');
+    await inspect(ctx,390,row+' summary','walkthrough-followup');
+    await evaluate('Object.defineProperty(navigator.clipboard,"writeText",{configurable:true,value:async value=>{window.threadExport=value}})');
+    await mouse('#walk-copy');await wait('window.threadExport?.includes("请补充原件所在页码。") && window.threadExport?.includes('+JSON.stringify(supplement)+')','export includes the full exchange');
+    await press('#walk-close');
   } else {
     await open();await dock();await size(ctx,1280);
     assert.ok(await evaluate(q('.site-header')+'.getBoundingClientRect().right<='+q('#walk-rail')+'.getBoundingClientRect().left'));
@@ -346,6 +371,12 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     await wait(q('#walk-selected-count')+'.textContent==="已选 1 / 6"','switching weekends replaces the previous selection');
     await mouse('#walk-select');await mouse('#walk-copy');
     const all=await evaluate('window.walkTestCopy');assert.ok(dated.every(([,s])=>all.includes(s)) && all.includes(opinion));
+    const personal='#walk-history li[data-note]';
+    await mouse(personal+' summary');await wait(q(personal+' textarea')+'?.isConnected','public feedback supplement');
+    await evaluate(q(personal+' textarea')+'.value="演练 · 公开页补充";'+q(personal+' textarea')+'.dispatchEvent(new Event("input"))');
+    await mouse(personal+' .walk-reply-foot button');await wait(q(personal+' .walk-thread-entry p')+'?.textContent==="演练 · 公开页补充"','public supplement in the browser notebook');
+    await call('Page.reload',{ignoreCache:true});await open();await history(6);
+    await wait(q(personal+' .walk-thread-excerpt')+'.textContent==="演练 · 公开页补充"','public note restored with its supplement');
     await call('Emulation.setTimezoneOverride',{timezoneId:''});
   }
   console.log('PASS · '+(caseId?'local workpaper and original revision':'public browser and private enterprise')+' · point, draft, save, reload, export and return');

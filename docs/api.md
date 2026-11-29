@@ -330,6 +330,12 @@ H05 还列有对应的成功回单、款项用途、交易状态及日期字段�
 
 ## 产品走查意见
 
+走查记录返回 `status` 和按写入顺序排列的 `replies`。状态为 `open`（待处理）、`needs_info`（待补充）或 `done`（已完成）。每条回复包含 `id`、`created`、`speaker`、`text` 和这次回复后的 `status`。历史意见初始为待处理。
+
+原作者向 `POST /api/walkthrough/{意见编号}/replies` 提交 `{"id":"<32位小写十六进制编号>","text":"补充信息"}`。企业入口使用 `/api/w/{企业编号}/walkthrough/{意见编号}/replies` 并携带现有 CSRF 凭据。补充以 `reviewer` 身份追加，状态回到待处理。新写入返回 201，相同编号和内容重试返回 200，冲突返回 409。响应中的 `note` 包含原文、原位置和全部往来。
+
+开发代理核验修改后，从该实例的数据目录登记实际处理说明。运行 `server/.venv/bin/python server/reply_walkthrough.py "$note_id" done "已核对的修改说明" --seen 0` 可回复此前没有往来的本机意见。企业意见另传 `--workspace` 和 `--author`，数据目录沿用 `AUDIT_DATA_DIR`。需要反馈人补充时选择 `needs_info` 并写明所需信息。如果已读回复数与现状不一致，命令会保留新补充，提示重新阅读。浏览器侧的公开页意见与补充沿用当前浏览器存储。[处理命令](../server/reply_walkthrough.py)
+
 在分期条件或实付检查中点选签约授权日期，`context.params` 固定为 `{"view":"payment-checks","stage":"H05-8"}` 这样的检查位置，`context.anchor` 例如 `mandate-date-H05-8-buyer-granted_on-d01-p1-l11`。新建意见时，服务端核对该版签约与期款两项发现、专家输入、两张原件的日期、页图摘要、独立读取记录和原行位置。位置与检查项冲突返回 400，该版没有引用所选日期返回 404。[本机第二期实付](http://127.0.0.1:8000/workpaper/492beb22cb764562a9a1464cea1658ac?rev=5&view=payment-checks&stage=H05-8)
 
 从原件保存字段意见时，`context.params.fact` 必须属于指定案件的 `rev`。一并提交的文件、页码和印刷行须与该版记录一致。单独核对的主体原行按该版模型字段和核字行的对应关系校验。照片没有印刷行号时可按字段定到原页。已存意见按原编号和内容重试仍返回原记录。

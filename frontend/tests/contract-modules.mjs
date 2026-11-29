@@ -72,7 +72,18 @@ export async function checkContractModules(ctx,wid) {
   await wait(q('.contract-signed')+'?.textContent.includes("验收标准")','permanent contract location');
   assert.equal(await evaluate('performance.getEntriesByType("resource").some(e=>new URL(e.name).pathname==="/api/health")'),false);
   await chooseWorkspace('payment','desk');
-  await wait('!'+q('#connection')+'.hidden && ["模型密钥待配置","服务在线","服务已连接"].includes('+q('#connection')+'.textContent)','payment health after entering from contract');
+  await wait(q('#connection')+'.dataset.payment==="true" && ('+q('#connection')+'.dataset.offline==="true" ? !'+q('#connection')+'.hidden && '+q('#connection')+'.textContent==="模型密钥待配置" : '+q('#connection')+'.dataset.offline==="false" && '+q('#connection')+'.hidden)','only actionable payment health appears after entering from contract');
+  assert.equal(await evaluate(q('#workspace-name')+'.hidden'),!wid);
+  assert.equal(await evaluate(q('#nav-account')+'.textContent'),wid?'我的账号':'员工登录');
+  assert.equal(await evaluate(q('#quick-open span')+'.textContent'),'查找操作');
+  if (!wid) {
+    const configured=(await (await fetch(root+'/api/health')).json()).audit.configured;
+    await call('Network.enable');await call('Network.setBlockedURLs',{urls:['*/api/health']});
+    await evaluate('checkConnection()');
+    await wait('!'+q('#connection')+'.hidden && '+q('#connection')+'.textContent==="连接中断"','payment health warns on an actual connection failure');
+    await call('Network.setBlockedURLs',{urls:[]});await evaluate('checkConnection()');
+    assert.equal(await evaluate(q('#connection')+'.hidden'),configured);
+  }
   if (wid) {
     await call('Page.navigate',{url:record});
     await wait(q('.contract-signed')+'?.textContent.includes("验收标准")','authorized enterprise source');

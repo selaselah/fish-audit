@@ -44,7 +44,7 @@ export async function checkPaymentRequest(ctx,id) {
   await wait(sorting+'?.value==="created" && JSON.stringify('+visibleIds+')==='+JSON.stringify(JSON.stringify(recent)),'sort and rows survive reload');
   await evaluate(sorting+'.value="updated";'+sorting+'.dispatchEvent(new Event("change",{bubbles:true}))');
   assert.equal(await evaluate('document.title'),'付款审核工作台');
-  assert.ok(await evaluate(q('#payment-subnav')+'.hidden && !'+q('#connection')+'.hidden && '+q('#queue-all')+'.closest(".board").contains('+q('#case-list')+')'));
+  assert.ok(await evaluate(q('#payment-subnav')+'.hidden && '+q('#connection')+'.dataset.payment==="true" && '+q('#connection')+'.hidden===('+q('#connection')+'.dataset.offline!=="true") && '+q('#queue-all')+'.closest(".board").contains('+q('#case-list')+')'));
   assert.equal(await evaluate(q('#desk-views [data-desk-view=list]')+'.ariaPressed'),'true');
   assert.equal(await evaluate(q('#new-case')+'.getClientRects().length'),0);
   assert.equal(await evaluate(q('#desk-object')+'.value'),'payment');

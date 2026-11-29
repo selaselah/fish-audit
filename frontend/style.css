@@ -1107,6 +1107,9 @@ button.icon-button:hover,button.icon-button:focus-visible { color:var(--accent);
   .header-inner:has(.desk-banner:not([hidden])) { width:calc(100% - 16px); column-gap:4px; }
   .desk-banner h1 { font-size:1rem; }
   .header-inner .rail-footer { gap:4px; }
+  .header-inner:has(.desk-banner:not([hidden])) #quick-open { padding-inline:5px; }
+  .header-inner:has(.desk-banner:not([hidden])) #quick-open > i { display:none; }
+  .header-inner:has(.desk-banner:not([hidden])) #nav-account { min-height:44px; padding-inline:4px; }
 }
 @media(prefers-reduced-motion:no-preference) {
   .audit-card,.desk-views button,.queue-strip button { transition:background-color .14s,border-color .14s,box-shadow .14s; }

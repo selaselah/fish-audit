@@ -138,9 +138,9 @@
         <a href="#team" id="nav-team" hidden>企业成员</a>
       </nav>
       <div class="rail-footer">
-        <button type="button" id="quick-open" aria-label="快速定位" aria-haspopup="dialog" aria-controls="quick-dialog" aria-keyshortcuts="Control+k Meta+k"><i aria-hidden="true" class="ui-glyph ic-search"></i><span>快速定位</span><kbd aria-hidden="true">⌘ K</kbd></button>
-        <span class="connection" id="connection" role="status" hidden>正在连接</span>
-        <a class="account-link" id="nav-account" href="#account">企业登录</a>
+        <button type="button" id="quick-open" aria-label="查找操作" aria-haspopup="dialog" aria-controls="quick-dialog" aria-keyshortcuts="Control+k Meta+k"><i aria-hidden="true" class="ui-glyph ic-search"></i><span>查找操作</span><kbd aria-hidden="true">⌘ K</kbd></button>
+        <span class="connection" id="connection" role="status" hidden></span>
+        <a class="account-link" id="nav-account" href="#account">员工登录</a>
       </div>
     </div>
   </header>
@@ -310,10 +310,10 @@
     <div class="checkpoint-body"><p id="checkpoint-totals"></p><div id="checkpoint-files"></div></div>
   </dialog>
   <dialog id="quick-dialog" aria-labelledby="quick-title">
-    <h2 class="visually-hidden" id="quick-title">快速定位</h2>
+    <h2 class="visually-hidden" id="quick-title">查找操作</h2>
     <div class="quick-input"><i class="ui-glyph ic-search" aria-hidden="true"></i>
       <input id="quick-query" type="text" role="combobox" aria-label="搜索可用操作、发现或原件" aria-controls="quick-results" aria-expanded="true" aria-autocomplete="list" placeholder="查找操作、审核发现或原件" autocomplete="off" maxlength="120" autofocus>
-      <button type="button" id="quick-close" aria-label="关闭快速定位"><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button></div>
+      <button type="button" id="quick-close" aria-label="关闭查找"><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button></div>
     <div id="quick-results" role="listbox" aria-label="可定位的项目"></div>
     <p id="quick-empty" hidden>没有匹配项</p><output id="quick-count" class="visually-hidden"></output>
     <footer class="quick-footer"><span id="quick-scope"></span><span aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> 选择 <kbd>↵</kbd> 打开</span></footer>

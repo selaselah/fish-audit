@@ -86,7 +86,9 @@ async function api(url, options = {}) {
   try { response = await fetch(url, {cache: 'no-store', ...options, headers}); }
   catch (error) {
     if (options.signal?.aborted) throw error;
-    $('#connection').textContent = '连接中断'; $('#connection').dataset.offline='true';
+    const connection=$('#connection');
+    connection.textContent='连接中断';connection.dataset.offline='true';
+    connection.hidden=connection.dataset.payment!=='true';
     throw new Error('暂时无法连接本机审核服务。服务恢复后可查看已提交任务。');
   }
   const data = await response.json();
@@ -1682,10 +1684,10 @@ async function refresh() {
     }
     if (view === 'team' && Team.current?.role !== 'admin') view = 'account';
     if (view === 'library' && Team.current?.role === 'employee') view = 'desk';
-    const connection = $('#connection'), enteringPayment = connection.hidden;
+    const connection = $('#connection'), enteringPayment = connection.dataset.payment!=='true';
     const paymentView=['desk','case','library','rules'].includes(view);
     Team.syncNav(view,paymentView);
-    if (!connection.hidden && (enteringPayment || connection.dataset.offline==='true')) checkConnection();
+    if (paymentView && (enteringPayment || connection.dataset.offline==='true')) checkConnection();
     for (const id of ['desk','apply','rules','case','account','team','library','contracts','contract']) $('#'+id).hidden = id !== view;
     for (const id of ['apply','rules','team','account','library']) {
       const nav = $('#nav-' + id);
@@ -2362,14 +2364,18 @@ window.addEventListener('hashchange', () => {
 });
 let checkingConnection = false;
 async function checkConnection() {
-  if (checkingConnection || $('#connection').hidden || /^(?:contracts$|contract\/)/.test(Team.route().page)) return;
+  const connection=$('#connection');
+  if (checkingConnection || connection.dataset.payment!=='true') return;
   checkingConnection = true;
+  let problem='';
   try {
     const data = await api('/api/health');
-    $('#connection').dataset.offline=String(!data.audit.configured);
-    $('#connection').textContent = data.audit.configured ? (Team.current ? '服务已连接' : '服务在线') : '模型密钥待配置';
-  } catch { $('#connection').textContent = '连接中断'; $('#connection').dataset.offline='true'; }
-  finally { checkingConnection = false; }
+    if (!data.audit.configured) problem='模型密钥待配置';
+  } catch { problem='连接中断'; }
+  connection.dataset.offline=String(Boolean(problem));
+  connection.textContent=problem;
+  connection.hidden=connection.dataset.payment!=='true' || !problem;
+  checkingConnection = false;
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {

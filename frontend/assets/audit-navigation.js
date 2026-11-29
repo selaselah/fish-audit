@@ -4,7 +4,6 @@
   const trigger = $('#quick-open');
   const shortcut=/Mac|iPad|iPhone/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
   trigger.querySelector('kbd').textContent=shortcut;
-  trigger.setAttribute('aria-label','快速定位 '+shortcut);
   let options = [], active = 0, origin, path, paper, context;
   function visible(element) { return Boolean(element?.getClientRects().length); }
   function jump(target) {
@@ -141,7 +140,7 @@
   function open() {
     if (!Team.session || document.querySelector('dialog[open]')) return;
     origin=document.activeElement; path=location.hash; paper=state.bundle; context=Team.current?.id;
-    $('#quick-scope').textContent=visible($('#case')) && paper ? '当前底稿 · R'+paper.rev : Team.current?.name || (Team.session.mode==='local'?'本机工作区':'企业工作区');
+    $('#quick-scope').textContent=visible($('#case')) && paper ? '当前底稿 · R'+paper.rev : Team.current?.name || '';
     input.value=''; dialog.showModal(); draw(); input.focus();
   }
   trigger.addEventListener('click',open);

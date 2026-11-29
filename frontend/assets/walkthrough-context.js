@@ -1,12 +1,12 @@
 import {pointLabel} from './walkthrough-point.js';
 
-const screens = {home:'产品首页',desk:'付款审核工作台',apply:'业务提单',case:'付款审核底稿',library:'证据检索',rules:'规则依据',team:'企业成员',account:'企业登录',contracts:'合同台账',contract:'合同人工审核'};
+const screens = {home:'产品首页',desk:'付款审核工作台',apply:'业务提单',case:'付款审核底稿',library:'证据检索',rules:'规则依据',team:'企业成员',account:'账号与登录',contracts:'合同台账',contract:'合同人工审核'};
 const sections = {main:'',sample:'采购底稿演示',payments:'分期案例',workflow:'采购付款案例',start:'新建付款申请'};
 const deskQueues = {processing:'处理中',pending_review:'待复核',returned:'已驳回',approved:'已通过'};
 const caseTabs = {report:'审核结论',evidence:'原件与引文',graph:'知识图谱',activity:'执行记录'};
 const dialogs = {'page-dialog':'资料原页','sample-review':'演练原件','sample-compare':'原件对照','upload-dialog':'上传资料','contract-upload-dialog':'登记合同',
   'review-dialog':'人工验收','peer-dialog':'复核签收','amend-dialog':'补录原文','case-preview':'任务速览',
-  'quick-dialog':'快速定位','case-finder':'查找案例','checkpoint-dialog':'资料处理记录'};
+  'quick-dialog':'查找操作与底稿','case-finder':'查找案例','checkpoint-dialog':'资料处理记录'};
 const homeKeys = ['scene','slip','copy','edition','batch','record','pdf','carrier'];
 const caseKeys = ['view','stage','instrument','receipt','ticket','call','agreement','acceptance','finding','fact','prior','entry','filing','part'];
 const identifier = /^[a-zA-Z][a-zA-Z0-9_-]{0,95}$/;
