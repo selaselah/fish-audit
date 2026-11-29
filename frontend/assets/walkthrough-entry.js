@@ -49,7 +49,9 @@ function placeLauncher() {
     const label=schedule?(name || '当前记录')+'原件':'返回签认时序';
     if (openTiming.textContent!==label) openTiming.textContent=label;
   } else timingAction=null;
-  const host = top || bar || tools || (inTiming?timingTools:defaultHost);
+  const chat=document.querySelector('#case:not([hidden]) #payment-review-desk.combined') && !document.getElementById('payment-chat')?.hidden;
+  const chatSlot=chat && document.getElementById(matchMedia('(max-width:1000px)').matches?'payment-mobile-feedback':'chat-feedback');
+  const host = top || bar || tools || (inTiming?timingTools:chatSlot || defaultHost);
   if (top === owner && launcher.isConnected && (top ? top.contains(launcher) : launcher.parentElement === host)) return;
   owner = top;
   if (!top) host.append(launcher);
@@ -70,6 +72,7 @@ document.addEventListener('toggle', event => {
   placeLauncher();
 }, true);
 for (const panel of document.querySelectorAll('dialog[open]')) openModals.push(panel);
+addEventListener('payment-chat-visibility',placeLauncher);
 placeLauncher();
 // Navigation can remove an open workpaper dialog without dispatching its close or toggle event.
 const placement = new MutationObserver(records => {

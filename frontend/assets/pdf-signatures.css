@@ -43,6 +43,9 @@
 .pdf-related button { min-height:44px; padding:3px 5px; }
 .pdf-digital select { width:100%; margin:0 0 6px; }
 @media(max-width:480px) { .pdf-switches button { font-size:.82rem; } .pdf-switches .ui-glyph { display:none; } }
+@media(max-width:360px) {
+  #case-paper .pdf-signature-head strong { white-space:normal; overflow-wrap:anywhere; }
+}
 .pdf-demo-choices { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:12px 0; }
 .pdf-demo-choices[hidden] { display:none; }
 .pdf-demo-choices button { display:flex; align-items:center; gap:6px; min-height:44px; background:white; color:var(--secondary); border:1px solid var(--line); border-radius:20px; padding:5px 12px; font:560 .84rem/1.3 var(--font-ui); cursor:pointer; }

@@ -114,6 +114,8 @@
   <script src="/assets/attachment-preview.js" defer></script>
   <script src="/assets/payment-review-desk.js" defer></script>
   <link rel="stylesheet" href="/assets/payment-review-desk.css">
+  <script src="/assets/payment-chat.js" defer></script>
+  <link rel="stylesheet" href="/assets/payment-chat.css">
   <script src="/peer-review.js" defer></script>
   <link rel="stylesheet" href="/assets/original-reader.css">
   <script src="/assets/original-reader.js" defer></script>
@@ -147,6 +149,7 @@
       <a href="#desk" id="payment-ledger-link">付款台账</a>
       <a href="#library" id="nav-library">证据检索</a>
       <a href="#rules" id="nav-rules">规则依据</a>
+      <span id="payment-mobile-tools"><span id="payment-mobile-feedback"></span><button id="payment-chat-open" type="button" aria-haspopup="dialog" aria-controls="payment-chat-drawer" hidden>AI 助手</button></span>
     </nav>
     <section id="account" hidden>
       <div class="heading"><h1 id="account-title">企业工作区</h1></div>
@@ -197,6 +200,7 @@
     </section>
     <section id="rules" hidden><a class="back" href="#desk">返回工作台</a><div class="heading"><div><h1>规则依据</h1></div></div><div id="catalog"></div></section>
     <section id="case" hidden>
+      <div id="case-paper">
       <a class="back" href="#desk">返回任务台账</a>
       <div class="heading"><div><p class="eyebrow" id="case-meta"></p><h1 id="case-title" data-case-field="提单标题"></h1></div><span id="case-status"></span></div>
       <dl id="case-basics" aria-label="提单信息">
@@ -220,6 +224,30 @@
         <div class="report-versions"><span id="revision-launch" hidden></span><label class="version"><span>底稿版本</span> <select id="version"></select></label></div></div>
       <section id="revision-comparison" class="panel" aria-label="履约版本对照" tabindex="-1" hidden></section>
       <div id="case-panel"></div>
+      </div>
+      <aside id="payment-chat" aria-label="付款审核助手" hidden>
+        <div id="payment-chat-content">
+          <header class="chat-head">
+            <span class="chat-mark" aria-hidden="true">AI</span>
+            <div><h2 id="payment-chat-title">付款审核助手</h2><div class="chat-context"><p id="chat-scope"></p><button id="chat-result-jump" class="text-button" type="button" hidden>查看审核卡</button></div></div>
+            <span id="chat-feedback"></span>
+            <button type="button" id="chat-dismiss" class="icon-button" aria-label="关闭付款审核助手"><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button>
+          </header>
+          <div class="chat-scroll" role="region" aria-label="审核对话" tabindex="0">
+            <div id="chat-result"></div>
+            <button id="chat-older" type="button" class="text-button" hidden>查看更早的对话</button>
+            <div id="chat-turns"></div>
+          </div>
+          <div class="chat-bottom">
+            <div class="chat-tools"><label for="chat-question">追问</label><div id="chat-prompts" aria-label="快捷提问"></div></div>
+            <form id="chat-compose">
+              <textarea id="chat-question" placeholder="询问这笔付款…" rows="1" maxlength="1000"></textarea>
+              <button id="chat-send" type="submit" aria-label="发送问题" title="发送问题" disabled>↑</button>
+            </form>
+            <p id="chat-status" role="status"></p>
+          </div>
+        </div>
+      </aside>
     </section>
     <section id="contracts" hidden>
       <div class="heading"><div><p class="eyebrow" id="contract-workspace"></p><h1>合同审核</h1></div>
@@ -239,6 +267,7 @@
     </section>
     <p id="network-error" role="alert" hidden></p>
   </main>
+  <dialog id="payment-chat-drawer" aria-labelledby="payment-chat-title"></dialog>
   <dialog id="payment-row-dialog" aria-labelledby="payment-row-dialog-title">
     <div class="dialog-head"><h2 id="payment-row-dialog-title">付款行依据</h2>
       <button type="button" class="icon-button" data-close aria-label="关闭付款行依据"><i class="ui-glyph ic-x-lg" aria-hidden="true"></i></button></div>

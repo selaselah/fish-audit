@@ -23,14 +23,17 @@ const PaymentReviewDesk = (() => {
         if (!scope || scope.pages.get(doc.id).has(page)) options.set(doc.id+'/p'+page,{doc,page});
       }
     }
-    const heading=box('review-pane-heading',el('h2',scope?'本行附件':'付款附件'),el('small',docs.length+' 份'));
+    const title=el('h2'), caption=el(options.size?'label':'span',scope?'本行附件':'付款附件');
+    if (options.size) caption.htmlFor='payment-original-page';
+    title.append(caption);
+    const heading=box('review-pane-heading',title,el('small',docs.length+' 份'));
     panel.replaceChildren(heading);
     if (!options.size) {
       panel.append(el('p',scope?'本行尚无可定位的附件。':docs.length?docs.map(d=>d.name).join('、')+' · 等待分页':'尚无附件。','small'));
       if (scope) panel.append(PaymentRows.wholeButton());
       return;
     }
-    const picker=el('select');picker.id='payment-original-page';picker.setAttribute('aria-label','选择付款附件及页码');
+    const picker=el('select');picker.id='payment-original-page';picker.title='选择付款附件及页码';
     for (const [ref,{doc,page}] of options) picker.add(new Option(doc.name+' · 第 '+page+' 页',ref));
     const zoom=action('放大原页',()=>{
       const {doc,page}=options.get(picker.value);
@@ -84,21 +87,7 @@ const PaymentReviewDesk = (() => {
     const waiting=rev && rev!==detail.rev?'本版未签收':['queued','running','failed'].includes(detail.status)?'待完成审核':'待人工复核';
     const stateLabel=el('strong',final || waiting,'payment-final-status');
     stateLabel.dataset.decision=signed?.decision || 'pending';
-    panel.replaceChildren(box('review-pane-heading',el('h2','审核结论'),el('small',rev?'整笔 · R'+rev:'整笔付款')),stateLabel);
-    if (bundle) {
-      const {result}=bundle.report;
-      const ai=box('payment-ai-result',el('small','AI 建议'),tag(result.verdict));
-      appendHumanReview(ai,result,'small');panel.append(ai);
-      const counts=result.counts;
-      const totals=[['issue','问题'],['risk','风险'],['missing','待补证']].filter(([key])=>counts[key]>0);
-      if (totals.length) panel.append(el('small',totals.map(([key,label])=>counts[key]+' 项'+label).join(' · '),'outcome-counts'));
-      const finding=priorityFindings(bundle.report.findings)[0];
-      if (finding) {
-        const params=new URLSearchParams({rev:String(rev),finding:finding.id});
-        const link=Team.paperLink(finding.title,detail.id,'outcome-finding',params);
-        link.prepend(glyph('exclamation-diamond'));link.append(glyph('chevron-down'));panel.append(link);
-      }
-    }
+    panel.replaceChildren(box('review-pane-heading',el('h2','人工签收'),el('small',rev?'整笔 · R'+rev:'整笔付款')),stateLabel);
     if (signed) {
       panel.append(box('payment-signature',el('strong',signed.reviewer),el('time',time(signed.time)),el('p',signed.note)));
       if (pin?.resolved_rev) {

@@ -1,0 +1,120 @@
+import hashlib
+import json
+import os
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from main import create_app
+from payment_request import PROFILE, normalize
+from storage import Store, encode
+
+
+class PaymentChatTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env=patch.dict(os.environ,{"AUDIT_ACCESS_MODE":"local","OPENAI_API_KEY":""})
+        env.start();self.addCleanup(env.stop)
+        self.store=Store(Path(tmp.name))
+        self.app=create_app(self.store,Mock())
+        self.client=self.app.test_client()
+        self.base=self.paper("synthetic")+"/reports/1/chat"
+        self.ask={"key":"synthetic-question-01","question":"第一行为什么要核对收款账号？"}
+        self.trace={"model":"fixture","response_id":"synthetic-reply"}
+        self.answer={"kind":"findings","rows":[],"findings":["F02-1"],"facts":[]}
+        self.selected={"answer":{"kind":"findings","refs":["F02-1"]}}
+
+    def paper(self,cid,workspace="local",user=None):
+        rows=[{"name":name,"amount":"1.00","account":"000000123456","reference":"合同"+str(i)} for i,name in enumerate(("演练甲","演练乙"),1)]
+        instruction=normalize({"payer":"演练采购方","currency":"CNY","total":"2.00","recipients":rows})
+        self.store.create(cid,"合成演练",[],cid,cid,PROFILE,workspace,user,payment_request=instruction)
+        facts=[{"id":f"d0{i}/p1/f1","doc":f"d0{i}","page":1,"field":"contract_account","status":"anchored",
+                "label":"收款账号","quote":"合同收款账号：000000123456","value":"000000123456"} for i in (1,2)]
+        findings=[{"id":f"F02-{i}","rule":"F02","title":"收款依据","status":"missing","detail":f"第 {i} 行待核",
+                   "evidence":[f"payment/recipient/{i}",f"d0{i}/p1/f1"]} for i in (1,2)]
+        report={"case_id":cid,"result":{"verdict":"review"},"findings":findings,
+                "graph":{"payment_request":instruction,"documents_by_kind":{},"facts":facts,"edges":[]}}
+        with self.store.connect(True) as db:
+            for rev in (1,2):
+                text=encode({**report,"edition":rev})
+                db.execute("INSERT INTO reports VALUES(?,?,'2026-11-29',?,?)",(cid,rev,hashlib.sha256(text.encode()).hexdigest(),text))
+        return ("/api" if workspace=="local" else "/api/w/"+workspace)+"/cases/"+cid
+
+    def test_answers_stay_with_their_row_version_and_subsequent_questions_carry_context(self):
+        url=self.base+"?payrow=1"
+        with patch("payment_chat.structured",return_value=(self.selected,self.trace)) as model:
+            response=self.client.post(url,json=self.ask)
+            self.assertEqual(response.status_code,200,response.json)
+            args=model.call_args.args
+            payload=json.loads(args[2][0]["text"])
+            self.assertEqual(payload["scope"],"1")
+            self.assertEqual(set(payload["rows"]),{"1"})
+            self.assertEqual([c[0] for c in payload["checks"]],["F02-1"])
+            self.assertEqual([f[0] for f in payload["evidence"]],["d01/p1/f1"])
+            self.assertNotIn("000000123456",args[2][0]["text"])
+            self.assertEqual(self.client.post(url,json=self.ask).json,response.json)
+            self.assertEqual(model.call_count,1)
+            self.assertEqual(self.client.post(url,json={**self.ask,"question":"别的问题"}).status_code,409)
+            self.client.post(url,json={"key":"synthetic-question-02","question":"刚才那条要补什么资料？"})
+            follow=json.loads(model.call_args.args[2][0]["text"])
+            self.assertEqual(follow["history"],[{"question":self.ask["question"],"selection":self.answer}])
+        self.assertEqual(len(self.client.get(url).json["turns"]),2)
+        for other in (self.base,self.base+"?payrow=2",url.replace("/1/chat","/2/chat")):
+            self.assertEqual(self.client.get(other).json["turns"],[])
+        self.assertEqual(self.client.get(self.base+"?payrow=99").status_code,404)
+
+    def test_invalid_model_references_and_duplicate_in_flight_questions(self):
+        url=self.base+"?payrow=1"
+        with patch("payment_chat.structured",return_value=({"answer":{"kind":"findings","refs":["F02-2"]}},self.trace)):
+            self.assertEqual(self.client.post(url,json=self.ask).status_code,502)
+        self.assertEqual(self.client.get(url).json["turns"][0]["status"],"failed")
+        started,finish=threading.Event(),threading.Event()
+        def model(*_):
+            started.set()
+            self.assertTrue(finish.wait(10))
+            return {"answer":{"kind":"evidence","refs":["d01/p1/f1"]}},self.trace
+        with patch("payment_chat.structured",side_effect=model) as request_model:
+            response=[]
+            def submit():
+                response.append(self.app.test_client().post(url,json=self.ask).status_code)
+            worker=threading.Thread(target=submit)
+            worker.start()
+            try:
+                self.assertTrue(started.wait(5))
+                duplicate=self.client.post(url,json=self.ask)
+                self.assertEqual((duplicate.status_code,duplicate.json["turn"]["status"]),(202,"pending"))
+                self.assertEqual(self.client.post(url,json={**self.ask,"key":"synthetic-question-02"}).status_code,409)
+            finally:
+                finish.set();worker.join()
+            self.assertEqual(response,[200])
+            self.assertEqual(request_model.call_count,1)
+        turns=self.client.get(url).json["turns"]
+        self.assertEqual([(t["status"],t["answer"]["facts"]) for t in turns],[("done",["d01/p1/f1"])])
+
+    def test_private_workspace_history_and_employee_permissions(self):
+        def register(login,token=None):
+            client=self.app.test_client()
+            res=client.post("/api/auth/register",json={"login":login,"name":login,"password":"synthetic-password-17",
+                                                      "workspace":"合成企业","invite":token})
+            self.assertEqual(res.status_code,201,res.json)
+            return client,res.json,{"X-CSRF-Token":res.json["csrf"]}
+        admin,account,csrf=register("chat-owner")
+        wid=account["selected"]
+        def join(login,role):
+            token=admin.post("/api/workspaces/"+wid+"/invites",headers=csrf,json={"role":role}).json["token"]
+            return register(login,token)
+        auditor,_,auditor_csrf=join("chat-reviewer","auditor")
+        employee,staff,_=join("chat-employee","employee")
+        base=self.paper("private",wid,staff["user"])+"/reports/1/chat"
+        with patch("payment_chat.structured",return_value=(self.selected,self.trace)):
+            self.assertEqual(admin.post(base,json=self.ask,headers=csrf).status_code,200)
+            self.assertEqual(auditor.get(base).json["turns"],[])
+            self.assertEqual(auditor.post(base,json=self.ask,headers=auditor_csrf).status_code,200)
+        self.assertEqual(len(admin.get(base).json["turns"]),1)
+        self.assertEqual(employee.get(base).status_code,403)
+        self.assertEqual(self.client.get(base).status_code,401)
+        foreign,_,_=register("chat-outsider")
+        self.assertIn(foreign.get(base).status_code,(403,404))

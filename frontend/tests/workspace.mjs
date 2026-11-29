@@ -109,8 +109,9 @@ function caseArgument(name) {
 }
 const paymentCase = caseArgument('--payment-case');
 const paymentRequest = caseArgument('--payment-request');
+const chatCase = caseArgument('--payment-chat');
 const contractAccounts = caseArgument('--payment-contract-accounts');
-const receiptRows = caseArgument('--payment-rows') || caseArgument('--payment-receipt-rows');
+const receiptRows = chatCase || caseArgument('--payment-rows') || caseArgument('--payment-receipt-rows');
 const supplementCase = caseArgument('--supplement-case');
 const peerCase = caseArgument('--peer-case');
 const fieldCase = caseArgument('--field-case');
@@ -384,6 +385,9 @@ try {
     await checkNavigation({root,call,evaluate,wait},navCase);
   } else if (contractAccounts) {
     await checkContractAccountRows({root,call,evaluate,wait},contractAccounts);
+  } else if (chatCase) {
+    const {checkPaymentChat}=await import('./payment-chat.mjs');
+    await checkPaymentChat({root,call,evaluate,wait},chatCase,process.argv.includes('--live'));
   } else if (receiptRows) {
     await checkRowSwitch({root,call,evaluate,wait},receiptRows,Number(process.env.AUDIT_RECEIPT_ROWS_REV) || undefined);
   } else if (paymentRequest) {

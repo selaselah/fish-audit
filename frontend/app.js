@@ -1239,11 +1239,15 @@ function reportPanel() {
   const conclusion=box('panel conclusion-panel');
   conclusion.dataset.verdict=report.result.verdict;
   if (!report.graph.payment_request) {
-    const verdict=report.result.verdict;
-    const mark=box('verdict-symbol',glyph(({pass:'shield-check',reject:'exclamation-diamond',review:'clipboard-check'})[verdict] || 'question-circle'));
-    const verdictLine=box('verdict-line',mark,box('verdict-name',el('span',scope?'本版审核建议':'审核建议','verdict-label'),el('h2',statusName(verdict))));
-    appendHumanReview(verdictLine,report.result,'human-required');
-    const header=box('paper-outcome-head',verdictLine);conclusion.append(header);
+    const header=box('paper-outcome-head');
+    if (state.bundle.payment_rows?.length) header.append(el('h2','人工签收'));
+    else {
+      const verdict=report.result.verdict;
+      const mark=box('verdict-symbol',glyph(({pass:'shield-check',reject:'exclamation-diamond',review:'clipboard-check'})[verdict] || 'question-circle'));
+      const verdictLine=box('verdict-line',mark,box('verdict-name',el('span',scope?'本版审核建议':'审核建议','verdict-label'),el('h2',statusName(verdict))));
+      appendHumanReview(verdictLine,report.result,'human-required');header.append(verdictLine);
+    }
+    conclusion.append(header);
     if (decision) {
       const human=fold((report.peer_review?'复核签收':'人工验收')+' · '+statusName(decision.decision),el('p',decision.note),
         el('small',decision.reviewer+' · '+time(decision.time),'small'));
@@ -1254,7 +1258,7 @@ function reportPanel() {
   }
   if (state.bundle.invoice_approval && decision?.invoice_check_hash)
     (conclusion.querySelector('.paper-decision') || conclusion).append(invoiceApproval(state.bundle.invoice_approval,decision.invoice_check_hash));
-  const priorities=scope?[]:priorityFindings(applicable);
+  const priorities=scope || report.graph.payment_request?[]:priorityFindings(applicable);
   if (priorities.length) conclusion.append(priorityQueue(priorities,report,state.bundle.rev));
   const review=box('workpaper-grid');
   if (conclusion.childElementCount) review.append(conclusion);
@@ -1564,6 +1568,7 @@ function renderCase(forcePanel = false) {
   arrival.textContent=new Date(data.created).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
   PaymentRows.render(data,state.bundle);
   PaymentReviewDesk.render(data,state.bundle);
+  PaymentChat.render(data,state.bundle);
   $('#case-status').replaceChildren(caseStatus(data));
   const progress = $('#progress-panel');
   progress.hidden = !!state.bundle && ['ready','closed','in_review'].includes(data.status) && !data.error && !data.waiting_for_database;
@@ -1649,6 +1654,7 @@ function clearCaseView() {
   displayedPaper = null;
   PageProgress.reset();
   PaymentReviewDesk.clear();
+  PaymentChat.clear();
   PaymentRows.clear();
   for (const id of ['case-submitter','case-department','case-arrival']) $('#'+id).textContent='';
   $('#supplement-family').hidden = true; $('#supplement-family').replaceChildren();

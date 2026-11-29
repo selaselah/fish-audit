@@ -28,6 +28,7 @@ from config import (AUDITOR_MODEL, CaseError, DATA, FRONTEND, MAX_CASE_BYTES,
 from accounts_api import configure_access
 from controls import CATALOG, VERSION
 from contract_reviews import register_contract_reviews
+from payment_chat import register_payment_chat
 from original_files import save_original, text_field, verified_download, verified_stream
 from documents import digest
 from evidence import export_bundle
@@ -203,6 +204,7 @@ def create_app(store, worker):
         return g.actor["name"] if g.actor else text_field(data.get("reviewer"), "审计人员姓名", 50)
 
     register_contract_reviews(business, store, json_body, signer)
+    register_payment_chat(business, store, json_body)
 
     def verify_revision_source(case_id, node_id, checksum):
         revisions = request.args.getlist("rev")
