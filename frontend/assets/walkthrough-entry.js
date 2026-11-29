@@ -10,6 +10,22 @@ const defaultHost = document.getElementById('page-tools-feedback');
 defaultHost.append(launcher);
 const menuFeedback=launcher.cloneNode(true);
 menuFeedback.removeAttribute('id');
+const modalTools=document.createElement('div');
+modalTools.className='modal-page-tools';
+modalTools.setAttribute('role','group');
+modalTools.setAttribute('aria-label','页面工具');
+for (const control of [launcher,pageTools,modalTools]) control.dataset.walkthroughUi='';
+
+export function updateToolsLabel() {
+  const inGroup=pageTools.parentElement===modalTools;
+  const picking=Boolean(launcher.dataset.picking);
+  const label=inGroup?'Debug':picking?'取消点选':'页面工具';
+  const caption=inGroup || picking?label:'•••';
+  toolsToggle.setAttribute('aria-label',label);
+  toolsToggle.title=inGroup?'本机调试':label;
+  const span=toolsToggle.querySelector('span');
+  if (span.textContent!==caption) span.textContent=caption;
+}
 
 let owner;
 export function feedbackOwner() { return owner || null; }
@@ -54,22 +70,23 @@ function placeLauncher() {
     const label=schedule?(name || '当前记录')+'原件':'返回签认时序';
     if (openTiming.textContent!==label) openTiming.textContent=label;
   } else timingAction=null;
-  const chatFooter=surface?.id==='payment-chat-drawer' && surface.querySelector('.chat-bottom');
-  const menuParent=chatFooter || surface || document.body;
+  const popup=[...document.querySelectorAll('.ledger-column[open],#workspaces[open],.mobile-menu[open]')].some(panel=>panel.getClientRects().length);
+  const toolsParent=surface?.querySelector('.preview-footer,.chat-bottom') || surface || (popup && document.body);
+  if (toolsParent && modalTools.parentElement!==toolsParent) {
+    pageTools.open=false;
+    toolsParent.append(modalTools);
+  }
+  const menuParent=toolsParent?modalTools:document.body;
   if (pageTools.parentElement!==menuParent) {pageTools.open=false;menuParent.append(pageTools);}
   pageTools.hidden=false;
-  const contextual=top?.matches('#performance-index,#page-dialog,#payment-row-dialog,#checkpoint-dialog,#upload-dialog');
-  const host = top?(contextual?top:defaultHost):bar || tools || (inTiming?timingTools:defaultHost);
-  if (host===defaultHost) menuFeedback.remove();
+  const host=toolsParent?modalTools:bar || tools || (inTiming?timingTools:defaultHost);
+  if (toolsParent || host===defaultHost) menuFeedback.remove();
   else if (!menuFeedback.isConnected) defaultHost.append(menuFeedback);
-  if (top === owner && launcher.isConnected && (host===top ? top.contains(launcher) : launcher.parentElement===host)) return;
+  if (host!==launcher.parentElement) host===modalTools?host.prepend(launcher):host.append(launcher);
+  if (!toolsParent) modalTools.remove();
+  updateToolsLabel();
+  if (top===owner) return;
   owner = top;
-  if (host!==top) host.append(launcher);
-  else {
-    const close = top.querySelector('[data-close], button[aria-label^="关闭"], button[value="close"]');
-    if (close) (close.closest('form[method="dialog"]') || close).before(launcher);
-    else top.prepend(launcher);
-  }
   launcher.dispatchEvent(new Event('walkthrough-owner-change'));
 }
 function trackDialog(panel) {
@@ -80,7 +97,7 @@ function trackDialog(panel) {
 }
 document.addEventListener('toggle', event => {
   const panel = event.target;
-  if (panel.matches?.('.paper-procedure-details')) {placeLauncher();return;}
+  if (panel.matches?.('.paper-procedure-details,.ledger-column,#workspaces,.mobile-menu')) {placeLauncher();return;}
   if (panel instanceof HTMLDialogElement) trackDialog(panel);
 }, true);
 for (const panel of document.querySelectorAll('dialog[open]')) openModals.push(panel);
@@ -93,10 +110,13 @@ placeLauncher();
 // Navigation can remove an open workpaper dialog without dispatching its close or toggle event.
 const placement = new MutationObserver(records => {
   if (!pageTools.isConnected || !launcher.isConnected || owner && !owner.isConnected ||
+      records.some(r=>r.target.id==='desk' && r.attributeName==='hidden') ||
       narrow.matches && (document.getElementById('payment-proof') || document.getElementById('signer-timing') ||
         records.some(r=>r.target===comparison || r.type==='attributes'))) placeLauncher();
 });
 placement.observe(document.body,{childList:true,subtree:true});
+const desk=document.getElementById('desk');
+if (desk) placement.observe(desk,{attributes:true,attributeFilter:['hidden']});
 if (comparison) {
   placement.observe(comparison.closest('#case'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','data-out-of-stage']});
   narrow.addEventListener('change',placeLauncher);
@@ -110,7 +130,7 @@ function closeTools(returnFocus=false) {
 document.addEventListener('pointerdown',event=>{if (!pageTools.contains(event.target)) closeTools();});
 document.addEventListener('focusin',event=>{if (!pageTools.contains(event.target)) closeTools();});
 pageTools.addEventListener('keydown',event=>{
-  if (event.key==='Escape' && pageTools.open) {event.preventDefault();event.stopPropagation();closeTools(true);}
+  if (event.key==='Escape' && !event.isComposing && event.keyCode!==229 && pageTools.open) {event.preventDefault();event.stopPropagation();closeTools(true);}
 });
 addEventListener('hashchange',()=>closeTools());
 let recorder;

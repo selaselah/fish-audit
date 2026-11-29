@@ -93,6 +93,7 @@ export function pickPoint(view,initial,signal,finish) {
   },options);
   document.addEventListener('keydown',event=>{
     if (event.isComposing || event.keyCode===229) return;
+    if (event.target.closest?.('.modal-page-tools #page-tools[open]')) return;
     if (event.key==='Escape') {
       event.preventDefault(); event.stopImmediatePropagation(); select(null); return;
     }

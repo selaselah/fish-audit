@@ -468,6 +468,7 @@ const Desk = {
     for (const [id,key] of [['case-search','q'],['desk-title','title']])
       $('#'+id).addEventListener('input',e=>this.changeQuery({[key]:e.target.value},true));
     function closeOutside(event) {
+      if (event.target.closest('[data-walkthrough-ui]')) return;
       const open=head.querySelector('details[open]');
       if (open && !open.contains(event.target)) open.open=false;
     }

@@ -156,11 +156,11 @@ button.chat-more,#chat-older { min-height:34px; padding:3px 1px; font-size:.8rem
   #payment-chat-drawer::backdrop { background:#19263e66; }
   #payment-chat-content { height:100%; }
   #chat-dismiss { display:grid; margin-inline-start:auto; }
-  #payment-chat-drawer .chat-bottom:has(> .page-tools:not([hidden])) { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"prompts prompts" "compose tools" "status status"; column-gap:8px; align-items:center; }
+  #payment-chat-drawer .chat-bottom:has(> .modal-page-tools) { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"prompts prompts" "compose compose" "status tools"; column-gap:8px; align-items:center; }
   #payment-chat-drawer .chat-tools { grid-area:prompts; }
   #payment-chat-drawer #chat-compose { grid-area:compose; }
   #payment-chat-drawer #chat-status { grid-area:status; }
-  #payment-chat-drawer .chat-bottom > .page-tools { grid-area:tools; position:relative; inset:auto; margin-top:8px; }
+  #payment-chat-drawer .chat-bottom > .modal-page-tools { grid-area:tools; position:relative; inset:auto; margin-top:6px; justify-self:end; }
   .chat-bottom { padding-bottom:max(12px,env(safe-area-inset-bottom)); }
   .combined #payment-original,.combined #payment-outcome { grid-column:auto; }
   #payment-review-desk.combined { grid-template-columns:repeat(2,minmax(0,1fr)); }

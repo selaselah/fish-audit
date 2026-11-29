@@ -51,18 +51,19 @@ if (!restoreWorkspaceLink()) {
     const menu=document.getElementById('page-tools');
     let checking=false;
     async function localActions() {
-      if (!menu.open || checking) return;
+      if (checking || !menu.open && !document.querySelector('dialog[open],#workspaces[open],.mobile-menu[open]')) return;
       checking=true;
       try {
         const response=await fetch('/api/session',{cache:'no-store'});
         if (response.ok) {
           const session=await response.json();
           document.getElementById('desk-debug').hidden=session.mode!=='local';
-          menu.removeEventListener('toggle',localActions);
+          document.removeEventListener('toggle',localActions,true);
         }
       } catch {} finally {checking=false;}
     }
-    menu.addEventListener('toggle',localActions);
+    document.addEventListener('toggle',localActions,true);
+    localActions();
   }
   if (/^[a-f0-9]{32}$/.test(workspace)) {
     for (const a of document.querySelectorAll('[data-workspace-entry]')) a.href='/app#w/'+workspace+'/'+a.dataset.workspaceEntry;
@@ -75,10 +76,15 @@ if (!restoreWorkspaceLink()) {
   showWorkspaceEntry();window.addEventListener('hashchange',showWorkspaceEntry);
   for (const menu of [picker,document.querySelector('.mobile-menu')]) {
     menu.addEventListener('click',event=>{if (event.target.closest('a')) menu.open=false;});
-    document.addEventListener('pointerdown',event=>{if (menu.open && !menu.contains(event.target)) menu.open=false;});
-    document.addEventListener('focusin',event=>{if (menu.open && !menu.contains(event.target)) menu.open=false;});
+    function closeOutside(event) {
+      if (menu.open && !menu.contains(event.target) && !event.target.closest('[data-walkthrough-ui]')) menu.open=false;
+    }
+    document.addEventListener('pointerdown',closeOutside);
+    document.addEventListener('focusin',closeOutside);
     document.addEventListener('keydown',event=>{
-      if (menu.open && event.key==='Escape') {event.preventDefault();menu.open=false;menu.querySelector('summary').focus();}
+      if (menu.open && event.key==='Escape' && !event.isComposing && !event.target.closest('[data-walkthrough-ui]') && !document.querySelector('dialog[open]')) {
+        event.preventDefault();menu.open=false;menu.querySelector('summary').focus();
+      }
     });
   }
   function enableTabs(tabs, changed) {

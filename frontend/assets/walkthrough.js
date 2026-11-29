@@ -1,6 +1,6 @@
 import {captureContext, describeContext, originalLine, returnUrl} from './walkthrough-context.js';
 import {notebook,weekendGroups} from './walkthrough-store.js';
-import {feedbackOwner} from './walkthrough-entry.js';
+import {feedbackOwner,updateToolsLabel} from './walkthrough-entry.js';
 import {pickPoint,pointLabel,pointPage,samePointPage,showDraftPoint} from './walkthrough-point.js';
 
 const style = document.createElement('link');
@@ -9,6 +9,7 @@ const dialog = document.createElement('dialog');
 dialog.id='walk-dialog'; dialog.setAttribute('aria-labelledby','walk-title');
 const rail=document.createElement('aside');
 rail.id='walk-rail'; rail.setAttribute('popover','manual'); rail.setAttribute('aria-labelledby','walk-title');
+for (const surface of [dialog,rail]) surface.dataset.walkthroughUi='';
 const wide=matchMedia('(min-width:1280px)');
 const content=document.createElement('div');
 content.innerHTML = `<header class="walk-head"><h2 id="walk-title">产品走查</h2><button type="button" id="walk-dock" hidden>并排走查</button><button type="button" id="walk-close" aria-label="关闭走查"><i class="ui-glyph ic-x-lg" aria-hidden="true"></i></button></header>
@@ -308,14 +309,12 @@ function revealSelectedSource() {
 }
 window.visualViewport?.addEventListener('resize',revealSelectedSource);
 function showPicking(active) {
-  const toggle=document.getElementById('page-tools-toggle'), label=active?'取消点选':'页面工具';
-  toggle.setAttribute('aria-label',label); toggle.title=label;
-  toggle.querySelector('span').textContent=active?label:'•••';
   if (active) {
-    launcher.dataset.picking='true'; launcher.querySelector('span').textContent=label;
+    launcher.dataset.picking='true'; launcher.querySelector('span').textContent='取消点选';
   } else {
     launcher.removeAttribute('data-picking'); resetButton();
   }
+  updateToolsLabel();
 }
 function endPick(el, reopen=true, pagePoint=null) {
   if (!pick) return;
@@ -371,10 +370,13 @@ function choosePosition() {
     pick.mark?.classList.remove('walk-mark'); pick.mark=el; el?.classList.add('walk-mark');
   },options);
   const stop=e=>{e.preventDefault();e.stopImmediatePropagation();};
-  for (const name of ['pointerdown','mousedown','pointerup','mouseup','contextmenu']) document.addEventListener(name,stop,options);
-  document.addEventListener('click',e=>{stop(e);endPick(select(e.target));},options);
+  const inDebug=e=>e.target.closest?.('.modal-page-tools .page-tools');
+  for (const name of ['pointerdown','mousedown','pointerup','mouseup','contextmenu']) {
+    document.addEventListener(name,e=>{if (!inDebug(e)) stop(e);},options);
+  }
+  document.addEventListener('click',e=>{if (!inDebug(e)) {stop(e);endPick(select(e.target));}},options);
   document.addEventListener('keydown',e=>{
-    if (e.isComposing || e.keyCode===229) return;
+    if (e.isComposing || e.keyCode===229 || inDebug(e) && (e.key!=='Escape' || document.getElementById('page-tools').open)) return;
     if (e.key==='Escape') {stop(e);endPick(null);}
     else if (e.key==='Enter' || e.key===' ') {stop(e);endPick(select(e.target));}
   },options);

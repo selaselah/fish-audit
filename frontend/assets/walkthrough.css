@@ -59,7 +59,7 @@
 .walk-select-note input { width:19px; height:19px; margin:0 0 0 4px; accent-color:var(--accent); cursor:pointer; }
 #walk-history .walk-select-note ~ * { grid-column:2; }
 .walk-export { justify-content:flex-end; margin-top:10px; flex-wrap:wrap; }
-#walk-dialog:has(> .page-tools) :is(.walk-actions,.walk-export) { padding-inline-end:max(50px,calc(env(safe-area-inset-right) + 44px)); }
+#walk-dialog > .modal-page-tools { position:sticky; inset:auto 0 0 auto; margin:0 12px 8px auto; }
 #walk-copy-text { display:block; width:100%; margin-top:8px; font:400 .85rem/1.45 var(--font-ui); }
 .walk-empty { font-size:.87rem; color:var(--muted); }
 #walk-status { margin:0; padding:0 17px 12px; font:.8rem/1.5 var(--font-ui); color:var(--secondary); }

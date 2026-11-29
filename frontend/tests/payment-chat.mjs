@@ -200,14 +200,14 @@ export async function checkPaymentChat(ctx,id,live) {
     const composer=await evaluate('(()=>{const b=document.querySelector("#chat-send"),r=b.getBoundingClientRect();return r.bottom<=innerHeight && document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===b})()');
     assert.ok(composer,'composer stays on screen and clear of feedback at '+width);
     if (width<=1000) assert.ok(await evaluate(q('#page-tools-toggle')+'.getBoundingClientRect().top>='+q('.chat-scroll')+'.getBoundingClientRect().bottom && '+
-      q('#page-tools-toggle')+'.getBoundingClientRect().left>='+q('#chat-compose')+'.getBoundingClientRect().right'),'feedback leaves the last message and compose field readable');
+      q('#payment-chat-drawer .modal-page-tools')+'.getBoundingClientRect().top>='+q('#chat-compose')+'.getBoundingClientRect().bottom'),'feedback leaves the last message and compose field readable');
     if ([320,390,1440].includes(width)) {
       await openPageTools(ctx);
       assert.ok(await evaluate(q('#new-case')+'.getClientRects().length'),'debug is reachable from the same menu as feedback');
       await openFeedback(ctx);
       await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','feedback in the current payment');
       await input.click(q('#walk-close'));
-      await wait('document.activeElement.id==="page-tools-toggle" && !'+q('#page-tools')+'.open','focus returns to page tools');
+      await wait('document.activeElement.id==='+JSON.stringify(width<=1000?'walk-launch':'page-tools-toggle')+' && !'+q('#page-tools')+'.open','focus returns to the feedback trigger');
     }
     await inspect(ctx,width,width<=1000?'#payment-chat-drawer':'#payment-chat','payment-chat');
     if (width<=1000) {
@@ -215,9 +215,11 @@ export async function checkPaymentChat(ctx,id,live) {
     }
   }
   await size(ctx,1440);
+  await wait(q('#payment-chat #chat-result .chat-metric')+'?.getClientRects().length && !'+q('#payment-chat-drawer')+'.open','desktop result card after closing the drawer');
   if (bundle.report.result.counts.ok) {
-    await input.click(q('.chat-metric[data-status=ok]'));
+    await input.click(q('#chat-result .chat-metric[data-status=ok]'));
     const matched=bundle.report.findings.find(f=>f.status==='ok');
+    await wait(q('#chat-result [data-chat-finding="'+matched.id+'"] summary')+'?.getClientRects().length','matching check in the desktop card');
     await input.click(q('#chat-result [data-chat-finding="'+matched.id+'"] summary'));
     await wait(q('#chat-result [data-chat-finding="'+matched.id+'"] a[href*="finding="]')+'?.getClientRects().length','matched checks can be audited from the card');
   }

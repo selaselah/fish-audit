@@ -122,9 +122,28 @@
 .page-tools-list :is(.walk-launch,a):is(:hover,:focus-visible) { background:var(--soft); color:var(--accent-hover); }
 #desk-debug { margin-bottom:3px; padding-bottom:4px; border-bottom:1px solid var(--line); }
 #desk-debug small { display:block; padding:4px 11px 0; font:500 .75rem/1.5 var(--font-ui); color:var(--muted); }
-body.walk-docked .page-tools { inset-inline-end:calc(var(--walk-rail-width) + 14px); }
-html:has(body > .page-tools:not([hidden])) { scroll-padding-bottom:calc(68px + env(safe-area-inset-bottom)); }
-body:has(> .page-tools:not([hidden])) { padding-bottom:calc(68px + env(safe-area-inset-bottom)); }
+body.walk-docked > .page-tools { inset-inline-end:calc(var(--walk-rail-width) + 14px); }
+.modal-page-tools {
+  position:fixed; z-index:35; inset:auto max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) auto;
+  display:flex; align-items:center; width:max-content; flex:none; background:var(--surface);
+  border:1px solid var(--field-line); border-radius:9px; box-shadow:0 3px 12px #18263d20;
+}
+body.walk-docked > .modal-page-tools,body.walk-docked dialog > .modal-page-tools { inset-inline-end:calc(var(--walk-rail-width) + 14px); }
+.modal-page-tools .page-tools { position:relative; inset:auto; }
+.modal-page-tools #walk-launch,.modal-page-tools .page-tools > summary {
+  display:inline-flex; align-items:center; gap:5px; margin:0; min-height:44px; height:auto; width:auto; padding:0 10px;
+  border:0; border-radius:8px; color:var(--secondary); background:transparent; box-shadow:none;
+}
+.modal-page-tools .page-tools > summary::after { content:""; width:5px; height:5px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-1px) rotate(45deg); }
+.modal-page-tools .page-tools > summary span { font:550 .8rem/1.4 var(--font-ui); padding:0; letter-spacing:0; }
+.modal-page-tools .page-tools { border-inline-start:1px solid var(--line); }
+.modal-page-tools .page-tools:has(#desk-debug[hidden]) { display:none; }
+.modal-page-tools #desk-debug { margin:0; padding:0; border:0; }
+.modal-page-tools :is(#walk-launch,summary):is(:hover,:focus-visible),
+.modal-page-tools .page-tools[open] > summary { background:var(--soft); color:var(--accent-hover); }
+.modal-page-tools #walk-launch[data-picking] { color:var(--accent-hover); background:var(--accent-soft); }
+html:has(#page-tools:not([hidden])) { scroll-padding-bottom:calc(68px + env(safe-area-inset-bottom)); }
+body:has(#page-tools:not([hidden])) { padding-bottom:calc(68px + env(safe-area-inset-bottom)); }
 dialog button.walk-launch { position:static; display:inline-flex; width:auto; white-space:nowrap; margin-inline-start:auto; flex-shrink:0; border-color:var(--line); box-shadow:none; }
 .walk-mark,.walk-selected { outline:3px solid var(--accent)!important; outline-offset:2px; }
 .ic-eye::before { content: "\f341"; }
