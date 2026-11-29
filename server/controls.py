@@ -178,11 +178,18 @@ def execute(graph, profile=PROFILE, payment_lookup=None):
     if profile==payment_request.PROFILE:
         payment_request.check(graph,linked,record,FULL_TERMS,FULL_ACCEPTANCE)
         contracts=kinds.get("contract",[])
-        if len(contracts)==1:
+        if performance:
             with_performance()
-        else:
-            record("F04","missing","请按每行收款依据核实合同签署、验收、适用期次或其他付款前提。",
-                   [payment_request.REQUEST],doc_ids)
+        rows=graph["payment_request"]["recipients"]
+        basis={edge["from"]:edge for edge in graph["edges"] if edge["type"]=="payment_contract_basis"}
+        for number,row in enumerate(rows,1):
+            ref=payment_request.recipient_id(number)
+            link=basis.get(ref)
+            if len(contracts)==1 and link:
+                continue
+            detail="已定位本行合同，须单独核实适用条款、验收和期次。" if link else "本行尚无唯一对应合同。请核实授权代收、验收、期次或其他独立付款依据。"
+            refs=link["evidence"] if link else [ref]
+            record("F04","missing",f"第 {number} 行 · {row['name']}。"+detail,[payment_request.REQUEST,*refs],[link["to"]] if link else doc_ids)
         if not kinds.get("invoice") and not withheld_invoices(graph):
             return findings
 

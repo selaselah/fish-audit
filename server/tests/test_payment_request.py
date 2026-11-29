@@ -2,7 +2,8 @@ from collections import defaultdict
 import unittest
 
 from controls import FULL_ACCEPTANCE, FULL_TERMS
-from payment_request import check, normalize
+from payment_request import PROFILE, SCOPE_SINCE, attach, check, normalize, verify
+from performance import applicable
 
 
 class RecipientEvidenceTests(unittest.TestCase):
@@ -53,3 +54,30 @@ class RecipientEvidenceTests(unittest.TestCase):
         self.assertEqual(third_party["F02"][2][0],"missing")
         self.assertEqual(third_party["F03"][2][0],"missing")
         self.assertEqual(third_party["F02"][2][2],[])
+
+    def test_one_contract_cannot_supply_conditions_for_a_different_recipient_or_payer(self):
+        request=normalize({"payer":"演练付款主体","currency":"CNY","total":"100.00","recipients":self.rows})
+        facts=[{**fact,"doc":unit,"field":field,"status":"anchored"} for (unit,field),group in self.linked.items() for fact in group]
+        def graph():
+            return {"facts":facts,"nodes":[],"edges":[],"documents_by_kind":{"contract":["contract/1"]}}
+        scoped=graph()
+        attach(scoped,request)
+        links=lambda g:[e for e in g["edges"] if e["type"]=="payment_contract_basis"]
+        self.assertEqual([(e["from"],e["to"]) for e in links(scoped)],[("payment/recipient/1","contract/1")])
+        self.assertEqual(links(scoped)[0]["evidence"],["payment/recipient/1","contract/1/buyer","contract/1/seller","contract/1/contract_id"])
+        self.assertTrue(applicable(scoped,PROFILE))
+        verify(scoped,request,SCOPE_SINCE)
+        links(scoped)[0]["from"]="payment/recipient/2"
+        with self.assertRaisesRegex(ValueError,"归属"):
+            verify(scoped,request,SCOPE_SINCE)
+        scoped["edges"]=[e for e in scoped["edges"] if e["type"]!="payment_contract_basis"]
+        del scoped["payment_contract_scope"]
+        verify(scoped,request,"2026.11.29.15")
+        with self.assertRaisesRegex(ValueError,"重新执行"):
+            verify(scoped,request,"2026.11.29.15",signing=True)
+        for unrelated in ({**request,"payer":"另一付款方"},{**request,"recipients":[self.rows[1]]},
+                          {**request,"recipients":[{**self.rows[0],"reference":"另一合同"}]}):
+            target=graph()
+            attach(target,unrelated)
+            self.assertFalse(links(target))
+            self.assertFalse(applicable(target,PROFILE))

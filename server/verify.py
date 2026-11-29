@@ -70,10 +70,8 @@ from contract_changes import verify_sources as verify_addendum_sources
 from delegation import verify_sources as verify_delegation_sources
 from protocol import canonical, response_request
 from rule_replay import check_receipt, replay_from_git, replay_installed
-from supplements import compare_return
-
-
 import payment_request
+from supplements import compare_return
 
 
 def sha(data):
@@ -617,7 +615,7 @@ def verify(source, strict_rules=False, *, rule_checker=None, render_addenda=Fals
         require(case_id == report["case_id"] == journal["id"], "底稿归属不一致")
         if report["policy"]["profile"]==payment_request.PROFILE or "payment_request" in journal or "payment_request" in report["graph"]:
             require(isinstance(journal.get("payment_request"),dict),"付款提单记录缺失")
-            payment_request.verify(report["graph"],journal["payment_request"])
+            payment_request.verify(report["graph"],journal["payment_request"],report["policy"]["version"])
         verify_referrals(journal)
         resolved = next((p for p in journal.get("referrals",[]) if p["resolved_rev"] == revision), None)
         require(bool(resolved) == ("peer_review" in report), "复核版与签收日志的归属不符")

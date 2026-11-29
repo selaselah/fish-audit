@@ -17,6 +17,11 @@ export async function checkPaymentRequest(ctx,id) {
   const invoice=paper.graph.facts.find(f=>f.field==='buyer' && paper.graph.documents_by_kind.invoice.includes(f.unit || f.doc));
   assert.ok(invoice?.source_line?.rects?.length);
   assert.ok(paper.findings.some(f=>f.rule==='F02' && f.status==='missing' && f.evidence.includes('payment/recipient/2')));
+  if (paper.graph.payment_contract_scope) {
+    const edges=paper.graph.edges.filter(e=>e.type==='payment_contract_basis');
+    assert.deepEqual(edges.map(e=>e.from),['payment/recipient/1']);
+    assert.ok(paper.findings.some(f=>f.rule==='F04' && f.status==='missing' && f.evidence.includes('payment/recipient/2')));
+  }
   async function image(name) {
     if (!process.env.AUDIT_UI_SHOTS) return;
     const capture=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
@@ -53,6 +58,10 @@ export async function checkPaymentRequest(ctx,id) {
   assert.match(await evaluate(q('#payment-sheet')+'.textContent'),new RegExp(request.payer));
   assert.deepEqual(await evaluate('[...document.querySelectorAll(".payee-name > strong")].map(e=>e.textContent)'),request.recipients.map(r=>r.name));
   assert.deepEqual(await evaluate('[...document.querySelectorAll(".payee-amount > strong")].map(e=>e.textContent)'),request.recipients.map(r=>label(r.amount)));
+  if (paper.graph.payment_contract_scope) {
+    const scope=await evaluate(q('.performance-panel > p')+'.textContent');
+    assert.ok(scope.includes(request.recipients[0].name) && !scope.includes(request.recipients[1].name));
+  }
   await click('[...document.querySelectorAll("button")].find(e=>e.textContent==="审核本笔付款")');
   assert.equal(await evaluate(q('#review-title')+'.textContent'),'本笔付款审核');
   const lines=await evaluate('[...document.querySelectorAll(".review-payees li")].map(el=>el.textContent)');

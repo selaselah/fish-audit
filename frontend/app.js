@@ -1243,6 +1243,11 @@ function reportPanel() {
       compare.prepend(glyph('layout-sidebar-inset-reverse')); heading.append(compare);
     }
     const conditions = box('panel performance-panel',heading);
+    if (report.graph.payment_contract_scope) {
+      const links=report.graph.edges.filter(e=>e.type==='payment_contract_basis');
+      const names=links.map(link=>index.nodes.get(link.from)).filter(Boolean).map(node=>'第 '+node.line+' 行 · '+node.label);
+      if (names.length) conditions.append(el('p','合同对应收款人：'+names.join('、'),'small'));
+    }
     conditions.append(performanceOverview(performance,report.graph,Boolean(conclusion.querySelector('.queue-sources'))));
     review.append(conditions);
   }

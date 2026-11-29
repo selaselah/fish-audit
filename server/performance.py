@@ -1409,7 +1409,8 @@ def performance_findings(graph, version, *, include_unassigned_receipts,recheck_
 
 def applicable(graph,profile):
     if profile=="cn-payment-request/v1":
-        return len(graph["documents_by_kind"].get("contract",[]))==1
+        return len(graph["documents_by_kind"].get("contract",[]))==1 and (
+            "payment_contract_scope" not in graph or any(e["type"]=="payment_contract_basis" for e in graph["edges"]))
     return profile!="cn-travel-reimbursement/v1"
 
 

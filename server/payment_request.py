@@ -4,12 +4,14 @@ import hashlib
 import json
 import re
 import unicodedata
+from collections import defaultdict
 from decimal import Decimal
 
 
-FORMAT = "payment-request/1"
 PROFILE = "cn-payment-request/v1"
 REQUEST = "payment/request"
+SCOPE_FORMAT = "payment-recipient-contract/1"
+SCOPE_SINCE = "2026.11.29.16"
 RULES = {
     "F01": ("付款申请分款合计", "一笔申请使用一个付款主体和币种，各收款行金额按分加总后与独立填写的申请总额核对。"),
     "F02": ("收款对象与账户依据", "逐行比对已核原件中的付款主体、收款主体与约定账户。第三方代收需核对其授权依据。"),
@@ -83,15 +85,47 @@ def entries(request):
     return nodes,edges
 
 
+def contracts_for(contracts, value, payer, row):
+    return [unit for unit in contracts
+            if value(unit,"buyer")==key(payer) and value(unit,"seller")==key(row["name"]) and
+            (not row["reference"] or value(unit,"contract_id")==key(row["reference"]))]
+
+
+def contract_links(graph, request):
+    contracts=graph["documents_by_kind"].get("contract",[])
+    by_field=defaultdict(list)
+    for fact in graph["facts"]:
+        unit=fact.get("unit") or fact.get("doc")
+        if unit in contracts and fact["field"] in ("buyer","seller","contract_id") and fact["status"] in ("anchored","confirmed"):
+            by_field[unit,fact["field"]].append(fact)
+
+    def value(unit,field):
+        values={key(f["value"]) for f in by_field[unit,field]}
+        return next(iter(values)) if len(values)==1 else ""
+
+    links=[]
+    for number,row in enumerate(request["recipients"],1):
+        matches=contracts_for(contracts,value,request["payer"],row)
+        if len(matches)==1:
+            contract=matches[0]
+            fields=("buyer","seller","contract_id") if row["reference"] else ("buyer","seller")
+            citations=[f["id"] for field in fields for f in by_field[contract,field]]
+            recipient=recipient_id(number)
+            links.append({"from":recipient,"to":contract,"type":"payment_contract_basis","evidence":[recipient,*citations]})
+    return links
+
+
 def attach(graph,request):
     graph["payment_request"]=request
     graph["payment_request_sha256"]=checksum(request)
     nodes,edges=entries(request)
     graph["nodes"].extend(nodes)
     graph["edges"].extend(edges)
+    graph["payment_contract_scope"]=SCOPE_FORMAT
+    graph["edges"].extend(contract_links(graph,request))
 
 
-def verify(graph,request):
+def verify(graph,request,version="",*,signing=False):
     if request!=graph.get("payment_request"):
         raise ValueError("签收所据付款申请与提单原记录不一致。")
     nodes=[n for n in graph["nodes"] if n["type"] in ("payment_request","payment_recipient")]
@@ -102,6 +136,12 @@ def verify(graph,request):
         return
     if normalize(request)!=request or checksum(request)!=graph.get("payment_request_sha256") or entries(request)!=(nodes,edges):
         raise ValueError("付款申请、收款行或其摘要与所据记录不一致。")
+    links=[edge for edge in graph["edges"] if edge["type"]=="payment_contract_basis"]
+    if version>=SCOPE_SINCE or "payment_contract_scope" in graph or links:
+        if graph.get("payment_contract_scope")!=SCOPE_FORMAT or links!=contract_links(graph,request):
+            raise ValueError("合同与各收款行的归属及所引原件不一致。")
+    elif signing and len(graph["documents_by_kind"].get("contract",[]))==1 and len(contract_links(graph,request))<len(request["recipients"]):
+        raise ValueError("旧版底稿未逐行区分该合同适用的收款人，请重新执行付款审核。")
 
 
 def key(value):
@@ -139,8 +179,7 @@ def check(graph, linked, record, full_terms, accepted):
     for idx,row in enumerate(rows,1):
         ref=recipient_id(idx)
         prefix=f"第 {idx} 行 · {row['name']} · {Decimal(row['amount']):,.2f} 元。"
-        contracts=[u for u in kinds.get("contract",[]) if same_parties(u,row) and
-                   (not row["reference"] or val(u,"contract_id")==key(row["reference"]))]
+        contracts=contracts_for(kinds.get("contract",[]),val,request["payer"],row)
         refs=[REQUEST,ref,*facts_for(contracts,("buyer","seller","contract_id","contract_account"))]
         if len(contracts)!=1:
             record("F02","missing",prefix+"未唯一定位双方及本行收款依据；代收、分付或报销需另核原件。",refs,contracts)

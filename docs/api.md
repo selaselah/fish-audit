@@ -20,6 +20,8 @@
 
 工作台查询 `GET /api/inbox?object=payment`。历史资料取 `object=legacy`，省略此参数时兼容旧客户端并返回两类任务。每笔付款台账返回 `payer`、`payment_total`、`recipient_count`，详情 `GET /api/cases/{id}` 返回提单元数据和完整申请。附件分页、进度、各版报告和人工签收共用该任务 ID。本版 `report.graph.payment_request` 及其 SHA-256 与导出包内 `journal.json` 的原申请核对。每行有独立的图节点，可从 F02、F03 回到该行及其原件。[付款审核方法](audit-method.md#付款申请与收款明细)
 
+规则 `2026.11.29.16` 起，图边 `payment_contract_basis` 从收款行指向其唯一匹配的合同。证据包含该行、买方、卖方及填报合同时对应的合同号原文。履约程序只对可归属的唯一合同运行，其余收款行通过 F04 明示待核前提。签收和离线核验会重新检查图边及其引用。涉及部分未归属收款行的旧版底稿可原样复算，重新执行后可据新版作通过决定。
+
 ## 验收款补充协议的待盖章记载
 
 自规则 `2026.11.29.13` 起，能核对协议归属、变更范围、期次及双方盖章生效条款时，H04 和对应 H05 可在 `payment_change.seal_notices` 引用明写「待盖章」「未盖章」或「尚未盖章」的签章栏。`side` 指甲方（`buyer`）或乙方（`seller`），`notation` 与 `signature_ref` 记录栏内用语和事实编号。`stated_on` 与 `date_ref` 仅取同份协议同一方可核对的日期。缺少这样的日期时，两项为 `null`。

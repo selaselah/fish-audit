@@ -2573,7 +2573,7 @@ try {
       for (const key of ['requests','input_tokens','output_tokens']) assert.equal(usage[key],usageAtSignoff[key],'human review adds no model calls or tokens');
       console.log(JSON.stringify({requests:usage.requests,input_tokens:usage.input_tokens,output_tokens:usage.output_tokens}));
       console.log('Signed return on R'+revision);
-      console.log('PASS · Employee upload, live audit, operand citation, signoff, offline replay and cross-case source retrieval');
+      console.log('PASS · Employee payment application, live audit, invoice citation, peer return, offline replay and cross-case source retrieval');
     }
   }
   assert.deepEqual(faults,[]);
