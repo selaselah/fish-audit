@@ -1,8 +1,10 @@
 from collections import defaultdict
+from copy import deepcopy
 import unittest
 
 from controls import FULL_ACCEPTANCE, FULL_TERMS
-from payment_request import PROFILE, SCOPE_SINCE, attach, check, normalize, verify
+from payment_request import ACCOUNT_SINCE, PROFILE, SCOPE_SINCE, attach, check, normalize, shared_accounts, verify
+from payment_rows import locations
 from performance import applicable
 
 
@@ -54,6 +56,55 @@ class RecipientEvidenceTests(unittest.TestCase):
         self.assertEqual(third_party["F02"][2][0],"missing")
         self.assertEqual(third_party["F03"][2][0],"missing")
         self.assertEqual(third_party["F02"][2][2],[])
+
+    def test_shared_account_groups_use_the_entire_declared_number_and_distinct_names(self):
+        first, second = self.rows
+        rows = [
+            {**first,"account":"0012 003456"},
+            {**second,"account":"９８－７６３４５６"},
+            {**second,"account":"００１２－００３４５６"},
+            {**first,"account":"98763456"},
+            {**first,"account":"0012003456"},
+        ]
+        request = normalize({"payer":"演练付款主体","currency":"CNY","total":"100","recipients":rows})
+        self.assertEqual(shared_accounts(request), [("3456",[1,3,5]), ("3456",[2,4])])
+        for other in ["9876003456","****003456","尾号003456","001②003456","","012003456"]:
+            reviewed = self.findings([rows[0],{**second,"account":other}])
+            self.assertFalse(reviewed["F05"],other)
+        self.assertFalse(self.findings([rows[0],{**rows[0],"reference":"另一合同"}])["F05"])
+
+    def test_shared_account_risk_replays_against_the_instruction_and_only_its_rows(self):
+        first, second = self.rows
+        request = normalize({"payer":"演练付款主体","currency":"CNY","total":"101","recipients":[
+            {**first,"account":"0088 003456"}, {**second,"account":"００８８－００３４５６"},
+            {**first,"name":"第三方","amount":"1","account":"0089003456"}]})
+        graph={"facts":[],"nodes":[],"edges":[],"documents_by_kind":{}}
+        attach(graph,request)
+        report={"graph":graph,"findings":[]}
+        def record(rule,status,detail,evidence,scope=()):
+            report["findings"].append(dict(id=rule+"-"+str(len(report["findings"])+1),
+                                           rule=rule,status=status,detail=detail,evidence=evidence,scope=list(scope)))
+        check(graph,defaultdict(list),record,FULL_TERMS,FULL_ACCEPTANCE)
+        risk, = [f for f in report["findings"] if f["rule"]=="F05"]
+        self.assertEqual((risk["status"],risk["evidence"],risk["scope"]),("risk",["payment/recipient/1","payment/recipient/2"],[]))
+        self.assertIn("3456",risk["detail"])
+        self.assertNotIn("0088",risk["detail"])
+        self.assertEqual([risk["id"] in row["checks"] for row in locations(report)],[True,True,False])
+        verify(graph,request,ACCOUNT_SINCE,signing=True,findings=report["findings"])
+        bad=deepcopy(graph)
+        edge, = [e for e in bad["edges"] if e["type"]=="payment_shared_account"]
+        edge["to"]="payment/recipient/3"
+        with self.assertRaisesRegex(ValueError,"比对关系"):
+            verify(bad,request,ACCOUNT_SINCE,findings=report["findings"])
+        for altered in ([],[{**risk,"status":"ok"}],[{**risk,"evidence":["payment/recipient/3"]}],[{**risk,"scope":["d01"]}]):
+            with self.assertRaisesRegex(ValueError,"共用账号风险"):
+                verify(graph,request,ACCOUNT_SINCE,findings=altered)
+        previous=deepcopy(graph)
+        del previous["payment_account_comparison"]
+        previous["edges"]=[e for e in previous["edges"] if e["type"]!="payment_shared_account"]
+        verify(previous,request,SCOPE_SINCE,findings=[])
+        with self.assertRaisesRegex(ValueError,"重新执行"):
+            verify(previous,request,SCOPE_SINCE,findings=[],signing=True)
 
     def test_one_contract_cannot_supply_conditions_for_a_different_recipient_or_payer(self):
         request=normalize({"payer":"演练付款主体","currency":"CNY","total":"100.00","recipients":self.rows})

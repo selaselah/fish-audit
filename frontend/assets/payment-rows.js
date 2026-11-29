@@ -2,9 +2,54 @@
 const PaymentRows = (() => {
   let current;
   const amount=value=>'¥'+PaymentApplication.display(PaymentApplication.cents(value));
-  const names={F02:'收款依据',F03:'本期应付',F04:'付款前提',H05:'付款条件'};
+  const names={F02:'收款依据',F03:'本期应付',F04:'付款前提',F05:'共用账号',H05:'付款条件'};
   const states={ok:'相符',missing:'待补证',issue:'有问题',risk:'有风险'};
   const partyFields={buyer:'合同买方',seller:'合同卖方',contract_id:'合同编号'};
+
+  function accountSuffix(value) {
+    const digits=value.normalize('NFKC').replace(/[ -]/g,'');
+    return /^[0-9]{6,34}$/.test(digits)?digits.slice(-4):'';
+  }
+
+  function openSource(line,account=false) {
+    reveal(line?String(line):'');
+    const source=document.getElementById(line?'payment-recipient-'+line:'payment-sheet');
+    if (!source || source.hidden) return;
+    const field=account && source.querySelector('.payment-row-account');
+    if (field) field.open=true;
+    const target=field?field.querySelector('summary'):source;
+    target.focus({preventScroll:true});target.scrollIntoView({block:'center'});
+  }
+
+  function accountTable(item,graph) {
+    const rows=graph.payment_request?.recipients;
+    if (!rows) return null;
+    const table=el('table'), head=table.createTHead().insertRow(), body=table.createTBody();
+    table.setAttribute('aria-label','共同填报此账号的收款行');
+    for (const title of ['提单行','收款人','填报账号']) {const th=el('th',title);th.scope='col';head.append(th);}
+    const cells=[];
+    for (const ref of item.evidence) {
+      const match=/^payment\/recipient\/([1-9]\d*)$/.exec(ref);
+      const n=match && Number(match[1]), row=n && rows[n-1];
+      if (!row?.account) return null;
+      const tr=body.insertRow(), jump=action('第 '+n+' 行',()=>openSource(n,true),'text-button');
+      jump.setAttribute('aria-label','查看提单第 '+n+' 行的填报账号');
+      tr.insertCell().append(jump);tr.insertCell().textContent=row.name;
+      const cell=tr.insertCell(), masked='尾号 '+accountSuffix(row.account);
+      cell.textContent=masked;cells.push({cell,masked,raw:row.account});
+    }
+    const toggle=action('显示完整账号',()=>{
+      const show=toggle.getAttribute('aria-pressed')!=='true';
+      toggle.setAttribute('aria-pressed',String(show));
+      for (const {cell,masked,raw} of cells) cell.textContent=show?raw:masked;
+    },'shared-account-toggle');
+    toggle.setAttribute('aria-pressed','false');
+    const frame=box('shared-account-list',table);
+    if (cells.length>4) {frame.tabIndex=0;frame.setAttribute('role','region');frame.setAttribute('aria-label','收款明细，可滚动');}
+    const panel=box('shared-accounts',box('shared-account-heading',el('strong','原始提单'),toggle),frame);
+    panel.dataset.accountFinding=item.id;
+    return panel;
+  }
 
   function pin(caseId,rev,key,tab) {
     const params=new URLSearchParams();
@@ -82,7 +127,12 @@ const PaymentRows = (() => {
       const text=box('payee-name',name), side=box('payee-amount',el('strong',row.amount));
       if (row.entry) {
         if (row.entry.reference) text.append(el('small','填报合同号 · '+row.entry.reference));
-        if (row.entry.account) text.append(fold('填报收款账号 · 尾号 '+row.entry.account.slice(-4),el('span',row.entry.account,'mono')));
+        if (row.entry.account) {
+          const suffix=accountSuffix(row.entry.account);
+          const caption=suffix?'填报收款账号 · 尾号 '+suffix:'填报收款账号';
+          const account=fold(caption,el('span',row.entry.account,'mono'));
+          account.className='payment-row-account';text.append(account);
+        }
         else text.append(el('small','收款账号未填报'));
         if (expanded && row.location?.sources.length) {
           const links=box('row-source-links');
@@ -174,5 +224,5 @@ const PaymentRows = (() => {
     const selected=scope();
     if (selected) pin(current.caseId,current.bundle.rev,selected.key,tab);
   }
-  return {render,clear,reveal,scope,wholeButton,pinTab};
+  return {render,clear,reveal,scope,wholeButton,pinTab,accountTable,openSource};
 })();

@@ -12,11 +12,14 @@ PROFILE = "cn-payment-request/v1"
 REQUEST = "payment/request"
 SCOPE_FORMAT = "payment-recipient-contract/1"
 SCOPE_SINCE = "2026.11.29.16"
+ACCOUNT_FORMAT = "payment-declared-accounts/1"
+ACCOUNT_SINCE = "2026.11.29.17"
 RULES = {
     "F01": ("付款申请分款合计", "一笔申请使用一个付款主体和币种，各收款行金额按分加总后与独立填写的申请总额核对。"),
     "F02": ("收款对象与账户依据", "逐行比对已核原件中的付款主体、收款主体与约定账户。第三方代收需核对其授权依据。"),
     "F03": ("本笔付款的结算依据", "按收款行核对本次金额、合同编号、发票和验收。分期、部分付款和代收金额需有本期依据。"),
     "F04": ("付款前提逐项核实", "合同生效、履约和分期条件须能归属至本次申请的收款行；跨合同或其他付款依据由审核人逐项核实。"),
+    "F05": ("不同收款人填报相同账号", "逐行比较本次提单的收款人全称和所填账号。名称不同而账号相同时，核查账户户名及收款授权。"),
 }
 MONEY = re.compile(r"(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?")
 
@@ -75,6 +78,35 @@ def recipient_id(index):
     return f"payment/recipient/{index}"
 
 
+def shared_accounts(request):
+    rows = request["recipients"]
+    by_number = defaultdict(list)
+    for index, row in enumerate(rows, 1):
+        raw = row["account"]
+        if re.fullmatch(r"[0-9０-９]+(?:[ 　－-]+[0-9０-９]+)*", raw):
+            number = account_key(raw)
+            if number:
+                by_number[number].append(index)
+    return [(number[-4:], indexes) for number, indexes in by_number.items()
+            if len({key(rows[i-1]["name"]) for i in indexes}) > 1]
+
+
+def shared_account_edges(groups):
+    edges = []
+    for _, indexes in groups:
+        first = recipient_id(indexes[0])
+        for index in indexes[1:]:
+            other = recipient_id(index)
+            edges.append({"from":first, "to":other, "type":"payment_shared_account", "evidence":[first, other]})
+    return edges
+
+
+def shared_account_finding(suffix, indexes):
+    lines = "、".join(map(str, indexes))
+    detail = f"第 {lines} 行填报同一账号（尾号 {suffix}），涉及多个收款人名称。请核对账户户名及本笔付款的收款授权。"
+    return "risk", detail, [recipient_id(i) for i in indexes]
+
+
 def entries(request):
     nodes=[{"id":REQUEST,"type":"payment_request","label":request["payer"],"total":request["total"],"currency":request["currency"]}]
     edges=[]
@@ -123,15 +155,19 @@ def attach(graph,request):
     graph["edges"].extend(edges)
     graph["payment_contract_scope"]=SCOPE_FORMAT
     graph["edges"].extend(contract_links(graph,request))
+    graph["payment_account_comparison"]=ACCOUNT_FORMAT
+    graph["edges"].extend(shared_account_edges(shared_accounts(request)))
 
 
-def verify(graph,request,version="",*,signing=False):
+def verify(graph,request,version="",*,signing=False,findings=None):
     if request!=graph.get("payment_request"):
         raise ValueError("签收所据付款申请与提单原记录不一致。")
     nodes=[n for n in graph["nodes"] if n["type"] in ("payment_request","payment_recipient")]
     edges=[e for e in graph["edges"] if e["type"]=="allocates_payment"]
+    shared=[e for e in graph["edges"] if e["type"]=="payment_shared_account"]
+    issued=[f for f in (findings or []) if f["rule"]=="F05"]
     if request is None:
-        if nodes or edges or "payment_request_sha256" in graph:
+        if nodes or edges or shared or issued or "payment_request_sha256" in graph or "payment_account_comparison" in graph:
             raise ValueError("付款节点缺少提单原记录。")
         return
     if normalize(request)!=request or checksum(request)!=graph.get("payment_request_sha256") or entries(request)!=(nodes,edges):
@@ -142,6 +178,17 @@ def verify(graph,request,version="",*,signing=False):
             raise ValueError("合同与各收款行的归属及所引原件不一致。")
     elif signing and len(graph["documents_by_kind"].get("contract",[]))==1 and len(contract_links(graph,request))<len(request["recipients"]):
         raise ValueError("旧版底稿未逐行区分该合同适用的收款人，请重新执行付款审核。")
+    groups=shared_accounts(request)
+    if version>=ACCOUNT_SINCE or "payment_account_comparison" in graph or shared or issued:
+        if graph.get("payment_account_comparison")!=ACCOUNT_FORMAT or shared!=shared_account_edges(groups):
+            raise ValueError("收款账号比对关系与本版原始付款行不一致。")
+        if findings is not None:
+            expected=[(*shared_account_finding(suffix, rows), []) for suffix, rows in groups]
+            saved=[(f["status"],f["detail"],f["evidence"],f["scope"]) for f in issued]
+            if saved!=expected:
+                raise ValueError("共用账号风险或所引付款行与提单原记录不一致。")
+    elif signing and groups:
+        raise ValueError("该付款申请中不同收款人填报了相同账号，请重新执行审核后核对账户归属。")
 
 
 def key(value):
@@ -215,3 +262,5 @@ def check(graph, linked, record, full_terms, accepted):
             comparable=(all(v==Decimal(row["amount"]) for v in amounts) and val(units[-1],"acceptance_result").rstrip("。") in accepted)
         record("F03","ok" if comparable else "missing",prefix+("同号合同、发票与验收单金额相符，合同载明一次全额结算，验收记载合格。" if comparable else
                "全额结算对应关系尚未成立。请逐笔核实分期、部分付款、共同分摊或尚待满足的验收条件。"),basis,units)
+    for suffix, indexes in shared_accounts(request):
+        record("F05", *shared_account_finding(suffix, indexes))

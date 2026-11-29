@@ -136,3 +136,34 @@ export async function checkRowFeedback(ctx,cid,wid) {
   assert.equal(await evaluate(q('#payment-sheet .payee-name > strong')+'.textContent'),'演练运输方');
   console.log('PASS · '+(wid?'企业':'本机')+'走查意见回到 R1 付款行 2 和资料处理记录');
 }
+
+export async function checkSharedAccounts(ctx,cid,wid) {
+  const {root,call,evaluate,wait}=ctx, input=browserInput(ctx);
+  const prefix=wid?'/w/'+wid:'', base='/api'+prefix+'/cases/'+cid;
+  const bundle=await evaluate('fetch('+JSON.stringify(base+'/reports/1')+').then(r=>r.json())');
+  const finding=bundle.report.findings.find(f=>f.rule==='F05');
+  assert.deepEqual(finding.evidence,['payment/recipient/1','payment/recipient/2']);
+  const expected=bundle.report.graph.payment_request.recipients.slice(0,2);
+  const link=root+prefix+'/workpaper/'+cid+'?rev=1', card='.shared-accounts[data-account-finding="'+finding.id+'"]';
+  await call('Page.navigate',{url:link+'&payrow=1&finding='+finding.id});
+  await wait(q(card)+'?.getClientRects().length','shared account finding open on the first row');
+  const values=()=>evaluate('[...document.querySelectorAll('+JSON.stringify(card+' tbody tr')+')].map(r=>[r.cells[1].textContent,r.cells[2].textContent])');
+  assert.deepEqual(await values(),expected.map(row=>[row.name,'尾号 7314']));
+  for (const width of [320,390,768,820,1024,1440]) {
+    await size(ctx,width);
+    assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'comparison fits '+width);
+    if ([390,1440].includes(width)) await inspect(ctx,width,card,'shared-account');
+  }
+  await size(ctx,390);await input.click(q(card+' .shared-account-toggle'));
+  assert.deepEqual(await values(),expected.map(row=>[row.name,row.account]));
+  await input.click(q(card+' tbody tr:nth-child(2) button'));
+  await wait(q('#payment-row-picker')+'.value==="2" && '+q('#payment-recipient-2 .payment-row-account')+'?.open && document.activeElement==='+q('#payment-recipient-2 .payment-row-account summary'),'return to original declared account');
+  await call('Page.navigate',{url:link+'&payrow=2&finding='+finding.id});
+  await wait(q(card)+'?.getClientRects().length','second recipient has the same finding');
+  if (bundle.payment_rows.length>2) {
+    await call('Page.navigate',{url:link+'&payrow=3'});
+    await wait(q('#payment-row-picker')+'?.value==="3"','unrelated payee selected');
+    assert.equal(await evaluate(q(card)),null);
+  }
+  console.log('PASS · 共用账号核对、保留填报格式、原始提单行定位和六种屏宽');
+}

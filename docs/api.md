@@ -36,6 +36,10 @@
 
 规则 `2026.11.29.16` 起，图边 `payment_contract_basis` 从收款行指向其唯一匹配的合同。证据包含该行、买方、卖方及填报合同时对应的合同号原文。履约程序只对可归属的唯一合同运行，其余收款行通过 F04 明示待核前提。签收和离线核验会重新检查图边及其引用。涉及部分未归属收款行的旧版底稿可原样复算，重新执行后可据新版作通过决定。
 
+规则 `2026.11.29.17` 起，结构化付款图谱写入 `payment_account_comparison=payment-declared-accounts/1`。对每个涉及多个收款人名称的相同填报账号，第一行以 `payment_shared_account` 边关联组内其余各行，每条边引用两端的提单行编号。比较 6 至 34 位全数字账号，保留前导零，接受数字间的全半角空格与连字符。
+
+每组产生一项 `F05`，状态为 `risk`。`evidence` 按提单顺序列出组内所有 `payment/recipient/{n}`，`scope` 为空。所涉各行的 `payment_rows[].checks` 均含该发现编号，原始账号可在本版 `graph.payment_request.recipients` 中核对。离线验包及申请通过时从提单原记录复核关系、风险、所据行号和文字。旧版可用当时的规则复算。旧提单如有这类共用账号，申请通过前需重新执行审核。
+
 ### 底稿中的付款行
 
 `GET /api/cases/{id}/reports/{rev}` 及其企业工作区接口在外层返回 `payment_rows`。服务端从已校验摘要的同一版 `report` 生成导航，归档与签收继续使用原报告摘要。固定链接 `/workpaper/{id}?rev=2&payrow=2` 可直接打开第二名收款人。企业使用 `/w/{wid}/workpaper/{id}`。

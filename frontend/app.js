@@ -714,13 +714,10 @@ function citation(ref,finding) {
   }
   const source = index?.nodes.get(ref);
   if (source?.type==='payment_request' || source?.type==='payment_recipient') {
-    const row=source.type==='payment_recipient', target=row?'payment-recipient-'+source.line:'payment-sheet';
+    const row=source.type==='payment_recipient';
     const amount=PaymentApplication.display(PaymentApplication.cents(row?source.amount:source.total));
-    return action((row?'申请第 '+source.line+' 行':'付款申请')+' · '+source.label+' · ¥'+amount,()=>{
-      PaymentRows.reveal(row?String(source.line):'');
-      const element=document.getElementById(target);
-      if (element && !element.hidden) {element.focus({preventScroll:true});element.scrollIntoView({block:'center'});}
-    },'ref');
+    return action((row?'申请第 '+source.line+' 行':'付款申请')+' · '+source.label+' · ¥'+amount,
+      ()=>PaymentRows.openSource(row?source.line:null,finding?.rule==='F05'),'ref');
   }
   if (['pdf_signature_purpose','signed_inspection_reference','inspection_report_reading','inspection_report_date','inspection_receipt_line'].includes(source?.type))
     return SignaturePurposes.citation(state.bundle.report,finding,ref,state.bundle.rev) || el('span','签名原因与所属原件待核','small');
@@ -980,6 +977,10 @@ function finding(item,rowScope) {
   const heading = item.stage ? item.stage.name + (item.stage.share ? ' · ' + item.stage.share + '%' : '') +
     (item.execution_basis ? ' 扣款凭证' : item.rule === 'H05' ? ' 实付时点' : item.rule==='H06'?' 回单合计':' 付款条件') : item.execution_basis?'扣款凭证':item.title;
   const node = box('finding-body',el('p', item.detail, 'finding-detail'),el('p', '执行依据 · ' + item.basis, 'muted'));
+  if (item.rule==='F05') {
+    const accounts=PaymentRows.accountTable(item,state.bundle.report.graph);
+    if (accounts) {node.append(accounts);return finishFinding(item,heading,node);}
+  }
   if (rowScope) {
     const originalRefs=item.evidence.filter(id=>rowScope.refs.has(id));
     if (originalRefs.length) node.append(lazyFold('核对本行引文（'+originalRefs.length+'）',

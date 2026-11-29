@@ -98,7 +98,7 @@ SOURCES = {
     "follow-up": {**EVIDENCE, "locator": "第十五条",
                   "summary": "不同来源的材料相互矛盾或可靠性存疑时，应考虑调整检查或追加程序。"},
 }
-MAPPING = {"F01":["payment"], "F02":["payment","evidence-quality"], "F03":["payment","receipt"], "F04":["payment","follow-up"],
+MAPPING = {"F01":["payment"], "F02":["payment","evidence-quality"], "F03":["payment","receipt"], "F04":["payment","follow-up"], "F05":["payment","follow-up"],
            "H01":["contract-effect","written-mandate","contract-signing","branch-activities","seal-authority","electronic-signature","purchase-records"],"H02":["receipt","received-specifications","acceptance-roles","contract-change","batch-delivery","exchange-records","evidence-quality"],
            "H03":["payment","purchase-records"],"H04":["payment","receipt","contract-change","batch-delivery","warranty-period","payment-time"],
            "H06":["payment","installment-tracking","evidence-quality"],

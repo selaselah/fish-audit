@@ -996,7 +996,7 @@ class Store:
                 instruction=json.loads(instruction_json or "null")
                 if not instruction:
                     raise ValueError("付款申请原记录缺失。")
-                payment_instructions.verify(paper["graph"],instruction,paper["policy"]["version"],signing=True)
+                payment_instructions.verify(paper["graph"],instruction,paper["policy"]["version"],signing=True,findings=paper["findings"])
                 if not payment_instructions.balanced(instruction):
                     raise ValueError("申请总额与收款行合计不符，请退回更正。")
             except (ValueError,KeyError,TypeError) as error:

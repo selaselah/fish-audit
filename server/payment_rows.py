@@ -31,10 +31,11 @@ def declared_rows(graph, findings, facts, request):
     known = set(recipients)
     checks = defaultdict(list)
     for finding in findings:
-        if finding["rule"] in ("F02", "F03", "F04"):
+        if finding["rule"] in ("F02", "F03", "F04", "F05"):
             addressed = known.intersection(finding["evidence"])
-            if len(addressed) == 1:
-                checks[addressed.pop()].append(finding)
+            if len(addressed) == 1 or finding["rule"] == "F05":
+                for recipient in addressed:
+                    checks[recipient].append(finding)
 
     links = defaultdict(list)
     uses = Counter()
