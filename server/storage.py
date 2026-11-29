@@ -28,6 +28,7 @@ from payment_history import LIMIT as PAYMENT_HISTORY_LIMIT, canonical, cited_fac
 import payment_index
 import payment_execution
 from performance import verify_findings as verify_performance
+from payment_amendments import verify_order_evidence
 from quality_labels import verify_report as verify_quality_numbers
 from quality_references import verify_report as verify_quality_references
 from acceptance_authority import verify_sources as verify_acceptance_authority
@@ -1042,6 +1043,7 @@ class Store:
                 verify_quality_numbers(paper,page_text)
                 try:
                     verify_performance(paper,signing=True)
+                    verify_order_evidence(paper)
                     verify_quality_references(paper, page_text, signing=True)
                     verify_delegation_sources(paper, page_text, signing=True)
                     verify_addendum_sources(paper, page_text, signing=True)

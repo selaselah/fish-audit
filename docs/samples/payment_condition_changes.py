@@ -9,10 +9,12 @@ from quality_addenda import FIELDS as AGREEMENT_FIELDS, TITLE
 from quality_reinspection import reconcile_training_pages
 from receipt_before_payment import FIELDS as RECEIPT_FIELDS
 from run import BASE, get, submit
+from stage_transfers import LABELS as BANK_FIELDS, TITLES as BANK_TITLES
 
 
 CASES = {"later":"付款后补充收票前提", "earlier":"变更已生效，实付早于收票",
-         "same_day":"补充协议生效与实付同日", "unsigned":"第二期变更乙方尚待盖章"}
+         "same_day":"补充协议生效与实付同日", "unsigned":"第二期变更乙方尚待盖章",
+         "split":"两笔验收款分别支付在补充协议生效前后"}
 FIELDS = {**AGREEMENT_FIELDS, **RECEIPT_FIELDS, "原付款条款":"previous_payment_stage",
           "变更后付款条款":"revised_payment_stage"}
 OLD_TERM = "第二期：最终验收合格后支付60%"
@@ -26,8 +28,9 @@ def materials(seed, mode):
     records = documents(code, "complete")
     common = records["采购合同"][:4]
     records["采购发票"] = [*common,("发票号码",number),("开票日期","2026年9月18日")]
-    if mode in ("earlier","same_day"):
-        records["验收报告"].extend([("签收发票号码",number),("收票日期","2026年9月22日"),("收票方签章",BUYER+"（已盖章）")])
+    if mode in ("earlier","same_day","split"):
+        received = "2026年9月24日" if mode=="split" else "2026年9月22日"
+        records["验收报告"].extend([("签收发票号码",number),("收票日期",received),("收票方签章",BUYER+"（已盖章）")])
     change = [("补充协议编号","YL-BG-"+code),("原合同编号",common[0][1]),*common[1:],
               ("变更范围","仅新增第二期验收款收票前提，其余条款不变"),
               ("原付款条款",OLD_TERM),("变更后付款条款",NEW_TERM),
@@ -37,14 +40,21 @@ def materials(seed, mode):
     if mode=="unsigned":
         change.append(("乙方签章","待盖章"))
     else:
-        day={"earlier":18,"same_day":21,"later":22}[mode]
+        day={"earlier":18,"same_day":21,"later":22,"split":22}[mode]
         change.extend([("乙方签章",SELLER+"（已盖章）"),("乙方盖章日期",f"2026年9月{day}日")])
     records[TITLE]=change
+    if mode=="split":
+        records["采购合同"].extend([("币种","人民币"),("金额单位","元")])
+        bank=records.pop("银行付款回单")
+        for i,(name,amount,paid) in enumerate(zip(BANK_TITLES,("25,000.00","35,000.00"),("2026年9月21日","2026年9月23日")),1):
+            values={"付款金额":amount,"付款日期":paid}
+            records[name]=[(label,values.get(label,value)) for label,value in bank]+[
+                ("交易流水号",f"YL-{code}-{i}"),("币种","人民币"),("金额单位","元")]
     folder=ROOT / "验收款条款变更" / code
     folder.mkdir(parents=True,exist_ok=True)
     font=embedded_font("ProspectivePaymentChangeCJK")
     for title,rows in records.items():
-        pdf(folder/(title+".pdf"),title,rows,font=font)
+        pdf(folder/(title+".pdf"),BANK_TITLES.get(title,title),rows,font=font)
     return folder,records
 
 
@@ -52,7 +62,29 @@ def check(report, mode):
     def statuses(rule):
         return [f["status"] for f in report["findings"] if f["rule"]==rule]
     phases=[f for f in report["findings"] if f["rule"]=="H04"]
-    payment,=[f for f in report["findings"] if f["rule"]=="H05"]
+    payments=[f for f in report["findings"] if f["rule"]=="H05"]
+    agreements=report["graph"].get("addendum_pdf_sources",{}).get("records",[])
+    if any(r["state"]=="typeset" for r in agreements):
+        # These generated PDFs contain printed signature columns. The title supplied at intake is a claim.
+        by_day={f["payment_change"]["paid_on"]:f for f in payments}
+        expected={"split":{"2026-09-21":-1,"2026-09-23":1},
+                  "earlier":{"2026-09-21":3},"later":{"2026-09-21":-1},
+                  "same_day":{"2026-09-21":0},"unsigned":{"2026-09-21":None}}[mode]
+        assert len(payments)==len(by_day) and by_day.keys()==expected.keys()
+        for when,days in expected.items():
+            pay=by_day[when]
+            change=pay["payment_change"]
+            assert change["applies"]=="pending" and change["effective_on"] is None and pay["status"]=="missing"
+            if days is None or report["policy"]["version"]<"2026.11.29.12":
+                assert "recorded_order" not in change
+            else:
+                assert change["recorded_order"]=={"latest_on":max(change["buyer_on"],change["seller_on"]),"days":days,
+                        "evidence":[change["buyer_date_ref"],change["seller_date_ref"],change["paid_ref"]]}
+        assert len({p["payment_change"]["paid_ref"] for p in payments})==len(payments)
+        assert phases[1]["payment_change"]["applies"]=="pending" and phases[1]["status"]=="missing"
+        assert report["result"]["human_required"]
+        return
+    payment,=payments
     condition, timing, edition = {"later":("missing","ok","original"),"earlier":("ok","risk","amended"),
                                   "same_day":("ok","missing","same_day"),"unsigned":("missing","missing","pending")}[mode]
     assert statuses("H01")==statuses("H02")==statuses("H03")==["ok"], [(f['rule'],f['detail']) for f in report['findings'] if f['status']!='ok']
@@ -78,7 +110,8 @@ if __name__=="__main__":
         else:
             print(folder)
     for cid,mode,folder,records in queue:
-        reconcile_training_pages(cid,folder,records,case_titles=CASES.values(),field_labels=FIELDS,
+        reconcile_training_pages(cid,folder,records,case_titles=CASES.values(),
+                                 field_labels={**BANK_FIELDS,**FIELDS} if mode=="split" else FIELDS,printed_titles=BANK_TITLES,
                                  document_types={TITLE:"contract_addendum","采购发票":"invoice"})
         report=confirm_printed_records(cid,folder,records)
         check(report,mode)

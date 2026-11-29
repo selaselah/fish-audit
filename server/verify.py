@@ -21,6 +21,7 @@ from payment_notes import note_refs
 from payment_reference import LEGACY_FORMAT as FIRST_REFERENCE_FORMAT, SUPPORTED as REFERENCE_FORMATS, check as check_references, issued_format
 from peer_review import journal_decision, verify_referrals, verify_review
 from performance import LABELS as PERFORMANCE_FIELDS, verify_findings as verify_performance
+from payment_amendments import verify_order_evidence
 from performance_versions import DATE_FORMATS
 from quality_labels import verify_report as verify_quality_numbers
 from quality_references import verify_report as verify_quality_references
@@ -272,6 +273,7 @@ def verify_transcription(fact, page_calls, nodes, subject, *, note_policy=None):
 
 def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,submitted=None,signed=None):
     verify_performance(report)
+    verify_order_evidence(report)
     def page_text(doc, page):
         return bundle.read(f"{page_dir}/{doc}/{page}.txt").decode()
     verify_quality_numbers(report, page_text)

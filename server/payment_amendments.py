@@ -3,6 +3,7 @@
 import hashlib
 import re
 from collections import defaultdict
+from datetime import date
 from unicodedata import normalize
 
 import invoice_conditions
@@ -19,6 +20,7 @@ AGREEMENT = {"contract_addendum","base_contract_ref","addendum_number",*PARTIES,
              "revised_payment_stage","change_timing","change_effect_clause","change_state","buyer_signature","seller_signature",
              "buyer_sealed_on","seller_sealed_on"}
 SINCE = "2026.11.25.24"
+RECORDED_ORDER_SINCE = "2026.11.29.12"
 
 
 def sources(graph, read_text):
@@ -179,7 +181,7 @@ def resolve(graph, contract, changes, *, base_decision, unassigned):
     return decision("双方签章及适用时点有据，协议仅为本期新增收票前提。")
 
 
-def at_payment(change, graph, contract, bank, paid):
+def at_payment(change, graph, contract, bank, paid, *, compare_seal_dates=True):
     from payment_windows import located_day
     from warranty_terms import bank_identity
     dated,ref = located_day(bank,"paid_on")
@@ -197,6 +199,11 @@ def at_payment(change, graph, contract, bank, paid):
         return {**entry,"detail":"需核实本笔回单的原始付款日期、交易状态和归属，确定当时适用的条款。"}
     when = paid.isoformat()
     entry["paid_on"] = when
+    if compare_seal_dates and change["scope_clear"] and change["buyer_on"] and change["seller_on"]:
+        refs = [change["buyer_date_ref"],change["seller_date_ref"],ref]
+        if all(r and r in entry["evidence"] for r in refs):
+            latest = max(change["buyer_on"],change["seller_on"])
+            entry["recorded_order"] = {"latest_on":latest,"days":(paid-date.fromisoformat(latest)).days,"evidence":refs}
     if change["applies"]!="amended":
         return entry
     cutover = change["effective_on"]
@@ -213,7 +220,37 @@ def attach(item, entry):
     if item["rule"]=="H05":
         details["amended"] = "付款时协议已生效，依变更后的验收及收票条款核对。"
     detail = details.get(entry["applies"],entry["detail"])
+    if order := entry.get("recorded_order"):
+        days = order["days"]
+        relation = f"早于协议所列较晚盖章日 {order['latest_on']} 共 {-days} 天" if days<0 else (
+            f"晚于协议所列较晚盖章日 {order['latest_on']} 共 {days} 天" if days>0 else "与协议所列较晚盖章日相同，日内先后待核")
+        detail += f" 回单付款日 {entry['paid_on']} {relation}。"
     if entry["applies"] in ("pending","same_day") and item["status"]=="ok":
         item.update(status="missing",detail=detail)
     else:
         item["detail"] += " " + detail
+
+
+def verify_order_evidence(report):
+    def dated(item):
+        return "recorded_order" in item.get("payment_change",{})
+
+    findings = [f for f in report["findings"] if dated(f)]
+    expert = report.get("calls",{}).get("expert") or {}
+    procedures = [p for p in expert.get("input",{}).get("procedures",[]) if dated(p)]
+    if not findings and not procedures:
+        return
+    if not expert.get("response_id") or len(findings)!=len(procedures):
+        raise ValueError("专家输入缺少本笔付款与协议所列盖章日的核对记录")
+    links={(e["type"],e["from"],e["to"]) for e in report["graph"]["edges"]
+           if e["type"] in ("records","supports_result") and e["evidence"]==[e["to"] if e["type"]=="records" else e["from"]]}
+    for f in findings:
+        c=f["payment_change"]
+        refs=c["recorded_order"]["evidence"]
+        if (f["rule"]!="H05" or refs!=[c["buyer_date_ref"],c["seller_date_ref"],c["paid_ref"]] or len(set(refs))!=3 or
+                any(r not in f["evidence"] or ("supports_result",r,"finding/"+f["id"]) not in links or
+                    ("records",r.rsplit("/",1)[0],r) not in links for r in refs)):
+            raise ValueError("盖章栏及本笔回单日期缺少对应原行或发现依据")
+        if not any(p.get("rule")==f["rule"] and p.get("stage")==f.get("stage") and p.get("status")==f["status"] and
+                   p.get("observation")==f["detail"] and p.get("evidence")==f["evidence"] and p.get("payment_change")==c for p in procedures):
+            raise ValueError("专家引用的盖章日期、付款回单或所列日差与本项发现不符")

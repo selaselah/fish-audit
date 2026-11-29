@@ -750,9 +750,9 @@ def receipts_without_schedule(graph, contracts, plan_evidence, plan_units):
         yield result("H05","missing",detail,[*refs,*pages,*plan_evidence,*contract_pages],[*plan_units,unit])
 
 
-def compute(graph, version=FORMAT, *, include_unassigned_receipts=True, recheck_payment_opinions=False):
+def compute(graph, version=FORMAT, *, include_unassigned_receipts=True, recheck_payment_opinions=False, compare_seal_dates=True):
     results = performance_findings(graph,version,include_unassigned_receipts=include_unassigned_receipts,
-                                  recheck_payment_opinions=recheck_payment_opinions)
+                                  recheck_payment_opinions=recheck_payment_opinions,compare_seal_dates=compare_seal_dates)
     if version == FORMAT:
         records = contract_comments.checks(graph, results)
         plan = next((f for f in results if f["rule"] == "H03"), None)
@@ -798,7 +798,7 @@ def compute(graph, version=FORMAT, *, include_unassigned_receipts=True, recheck_
     return results
 
 
-def performance_findings(graph, version, *, include_unassigned_receipts,recheck_payment_opinions=False):
+def performance_findings(graph, version, *, include_unassigned_receipts,recheck_payment_opinions=False,compare_seal_dates=True):
     kinds = graph["documents_by_kind"]
     def materials(kind):
         return [Material(graph, unit) for unit in kinds.get(kind, ())]
@@ -1303,7 +1303,7 @@ def performance_findings(graph, version, *, include_unassigned_receipts,recheck_
         row, check = matching[0]
         transfer_change = None
         if check.get("payment_change"):
-            transfer_change = payment_amendments.at_payment(check["payment_change"],graph,contract,bank,paid)
+            transfer_change = payment_amendments.at_payment(check["payment_change"],graph,contract,bank,paid,compare_seal_dates=compare_seal_dates)
             if transfer_change["applies"]=="original":
                 check = prior_checks[row["ref"]]
         refs += check["evidence"] + contract.evidence("effect_on")
@@ -1417,7 +1417,8 @@ def verify_findings(report, *, signing=False):
         verify_number_links(report["graph"])
     include_receipts = policy.get("version", "") >= RECEIPT_COVERAGE_SINCE
     expected = [] if profile == "cn-travel-reimbursement/v1" else compute(
-        report["graph"], marker, include_unassigned_receipts=include_receipts)
+        report["graph"], marker, include_unassigned_receipts=include_receipts,
+        compare_seal_dates=policy.get("version","")>=payment_amendments.RECORDED_ORDER_SINCE)
     found = [f for f in report["findings"] if f["rule"] in RULES]
     if len(found) != len(expected):
         raise ValueError("合同履约程序数量与证据图谱不符")
