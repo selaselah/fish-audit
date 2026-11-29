@@ -1554,7 +1554,6 @@ function renderCase(forcePanel = false) {
   const data = state.detail;
   OriginalReader.sync();
   $('#case-title').textContent = data.title;
-  $('#case-meta').textContent = data.payment_request ? '付款审核 · '+profileName(data.payment_request.scope) : '历史资料底稿 · '+profileName(data.profile);
   $('#case-submitter').textContent=data.submitter_name || '原提单未记录';
   $('#case-department').textContent=data.submitter_department || '原提单未记录';
   const arrival=$('#case-arrival');arrival.dateTime=data.created;
@@ -1651,7 +1650,7 @@ function clearCaseView() {
   PaymentRows.clear();
   for (const id of ['case-submitter','case-department','case-arrival']) $('#'+id).textContent='';
   $('#supplement-family').hidden = true; $('#supplement-family').replaceChildren();
-  for (const id of ['case-panel','case-title','case-meta','case-status','progress-panel','page-content'])
+  for (const id of ['case-panel','case-title','case-status','progress-panel','page-content'])
     $('#'+id).replaceChildren();
   $('#report-tools').hidden = true;
 }

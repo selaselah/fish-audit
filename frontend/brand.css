@@ -137,7 +137,11 @@ body.walk-docked > .modal-page-tools,body.walk-docked dialog > .modal-page-tools
 .modal-page-tools .page-tools > summary::after { content:""; width:5px; height:5px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-1px) rotate(45deg); }
 .modal-page-tools .page-tools > summary span { font:550 .8rem/1.4 var(--font-ui); padding:0; letter-spacing:0; }
 .modal-page-tools .page-tools { border-inline-start:1px solid var(--line); }
-.modal-page-tools .page-tools:has(#desk-debug[hidden]) { display:none; }
+.page-diagnostics { display:none; }
+.modal-page-tools .page-diagnostics { display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px 12px; margin:0; padding:8px 10px; font-size:.8rem; }
+.page-diagnostics dt { color:var(--muted); }
+.page-diagnostics dd { margin:0; overflow-wrap:anywhere; color:var(--ink); font-family:var(--font-number); }
+.modal-page-tools .page-diagnostics:has(+ #desk-debug:not([hidden])) { border-bottom:1px solid var(--line); }
 .modal-page-tools #desk-debug { margin:0; padding:0; border:0; }
 .modal-page-tools :is(#walk-launch,summary):is(:hover,:focus-visible),
 .modal-page-tools .page-tools[open] > summary { background:var(--soft); color:var(--accent-hover); }

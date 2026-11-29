@@ -44,7 +44,7 @@ const Team = {
     $('#workspace-home').href = this.current ? '/?workspace='+this.current.id+'#workspaces' : '/#workspaces';
     $('#nav-apply').hidden = this.current?.role !== 'employee' || ['contract','contracts'].includes(view);
     $('#nav-apply').href = this.hash('apply');
-    $('#payment-subnav').hidden = !paymentView || view==='desk';
+    $('#payment-subnav').hidden = !paymentView || !['library','rules'].includes(view);
     $('#desk-banner').hidden = view!=='desk';
     $('#desk-debug').hidden = this.session.mode!=='local' || !!this.current;
     $('#payment-ledger-link').hidden = guest;

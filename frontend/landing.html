@@ -61,12 +61,6 @@
       <a class="fish-wordmark" href="/" aria-label="Fish Audit 产品首页"><img src="/assets/fish-mark.png" width="36" height="36" alt="">Fish Audit</a>
       <nav class="section-nav" aria-label="产品导航"><a href="#workflow">付款案例</a><a href="#start">新建付款申请</a></nav>
       <div class="nav-actions"><a class="login-link" href="/app#account">员工登录</a>
-        <details id="workspaces" class="workspace-picker"><summary class="button compact">选择工作台<i class="ui-glyph ic-chevron-down" aria-hidden="true"></i></summary>
-          <nav aria-label="选择工作台">
-            <a id="home-payment" data-workspace-entry="desk" href="/app#desk"><i class="ui-glyph ic-receipt" aria-hidden="true"></i><span><strong>付款审核</strong><small>财务人员</small></span></a>
-            <a id="home-contracts" data-workspace-entry="contracts" href="/app#contracts"><i class="ui-glyph ic-journal-text" aria-hidden="true"></i><span><strong>合同审核</strong><small>法务人员</small></span></a>
-          </nav>
-        </details>
         <details class="mobile-menu"><summary>菜单</summary><nav aria-label="移动产品导航"><a href="#workflow">付款案例</a><a href="#start">新建付款申请</a><a href="/app#account">员工登录</a></nav></details>
       </div>
     </div>
@@ -77,7 +71,10 @@
         <div class="hero-copy">
           <h1 id="hero-title">中小企业的<br><em>AI 付款审核</em></h1>
           <p class="lead">一笔付款可有多个收款人，最多 100 行。AI 核对合同、发票和验收单，审核人对照原页签收。</p>
-          <div class="hero-actions"><a class="button" href="/app#desk" data-workspace-entry="desk">进入付款审核</a><a class="text-link open-sample-review" href="/showcase/acceptance.pdf" target="_blank" rel="noopener" data-ref="d04/p1/f11">试核验收原件 <i aria-hidden="true" class="ui-glyph ic-arrows-angle-expand"></i></a></div>
+          <nav id="workspaces" class="hero-actions" aria-label="选择工作台" tabindex="-1">
+            <a id="home-payment" class="button" href="/app#desk" data-workspace-entry="desk">进入付款审核</a>
+            <a id="home-contracts" class="button secondary" href="/app#contracts" data-workspace-entry="contracts">进入合同审核</a>
+          </nav>
           <p class="formats" aria-label="支持上传的资料格式">PDF（含扫描件） · 照片 · Word</p>
         </div>
         <div class="specimen document-mat app-frame" data-ui="purchase-workpaper" data-visual id="sample" data-evidence-integrity="sha256-sSybT5S1wXZk033l0JrnkLgplwaNptT2h2DgG99lYn4=" role="region" aria-label="交互演示，切换文件核对证据">

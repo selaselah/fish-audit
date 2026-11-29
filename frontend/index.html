@@ -149,7 +149,6 @@
       <a href="#desk" id="payment-ledger-link">付款台账</a>
       <a href="#library" id="nav-library">证据检索</a>
       <a href="#rules" id="nav-rules">规则依据</a>
-      <span id="payment-mobile-tools"><button id="payment-chat-open" type="button" aria-haspopup="dialog" aria-controls="payment-chat-drawer" hidden>AI 助手</button></span>
     </nav>
     <section id="account" hidden>
       <div class="heading"><h1 id="account-title">企业工作区</h1></div>
@@ -229,8 +228,11 @@
     <section id="rules" hidden><a class="back" href="#desk">返回工作台</a><div class="heading"><div><h1>规则依据</h1></div></div><div id="catalog"></div></section>
     <section id="case" hidden>
       <div id="case-paper">
-      <a class="back" href="#desk">返回任务台账</a>
-      <div class="heading"><div><p class="eyebrow" id="case-meta"></p><h1 id="case-title" data-case-field="提单标题"></h1></div><span id="case-status"></span></div>
+      <div class="paper-actions">
+        <a class="back" id="case-back" href="#desk" aria-label="返回付款台账"><i aria-hidden="true" class="ui-glyph ic-chevron-down"></i>返回</a>
+        <button id="payment-chat-open" type="button" aria-haspopup="dialog" aria-controls="payment-chat-drawer" hidden>AI 助手</button>
+      </div>
+      <div class="heading"><h1 id="case-title" data-case-field="提单标题" tabindex="-1"></h1><span id="case-status"></span></div>
       <dl id="case-basics" aria-label="提单信息">
         <div id="case-submitter-field" data-case-field="提单人"><dt>提单人</dt><dd id="case-submitter"></dd></div>
         <div id="case-department-field" data-case-field="提单部门"><dt>提单部门</dt><dd id="case-department"></dd></div>
@@ -298,7 +300,7 @@
     </section>
     <p id="network-error" role="alert" hidden></p>
   </main>
-  <dialog id="payment-chat-drawer" aria-labelledby="payment-chat-title"></dialog>
+  <dialog id="payment-chat-drawer" aria-labelledby="payment-chat-title" closedby="any"></dialog>
   <dialog id="payment-row-dialog" aria-labelledby="payment-row-dialog-title">
     <div class="dialog-head"><h2 id="payment-row-dialog-title">付款行依据</h2>
       <button type="button" class="icon-button" data-close aria-label="关闭付款行依据"><i class="ui-glyph ic-x-lg" aria-hidden="true"></i></button></div>

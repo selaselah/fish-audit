@@ -21,6 +21,13 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
   }
   async function save() {await press('#walk-save');await wait('!'+q('#walk-dialog')+'.open','saved and returned to the site');}
   const mouse=selector=>browserInput(ctx).click(q(selector));
+  async function checkGlobalTools(surface) {
+    const view=await evaluate(`['#walk-launch','#page-tools-toggle'].map(id=>{
+      const control=${q(surface)}.querySelector(id), r=control.getBoundingClientRect();
+      return r.height>=44 && r.top>=0 && r.bottom<=innerHeight && control.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    })`);
+    assert.deepEqual(view,[true,true],surface+' keeps both buttons in view and clickable');
+  }
   async function dock() {
     await mouse('#walk-dock');
     await wait(q('#walk-rail')+'?.matches(":popover-open") && !'+q('#walk-dialog')+'.open','non-modal recorder');
@@ -175,9 +182,10 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     await mouse('#upload-dialog [data-close]');await wait('!'+q('#upload-dialog')+'.open && '+q('#page-tools-feedback > #walk-launch'),'back at the workbench');
     await size(ctx,1440);await open();await dock();
     await mouse('#walk-pick');
-    await wait(q('#page-tools-toggle')+'.getAttribute("aria-label")==="取消点选"','cancel picking from page tools');
-    await mouse('#page-tools-toggle');
-    await wait(q('#walk-rail')+'?.matches(":popover-open") && '+q('#page-tools-toggle')+'.getAttribute("aria-label")==="页面工具"','cancelling returns to the same recorder');
+    await wait(q('.modal-page-tools #walk-launch')+'?.dataset.picking==="true" && '+q('#page-tools-toggle')+'.textContent==="Debug"','both actions remain available while pointing from the side panel');
+    await openPageTools(ctx);await wait(q('.page-diagnostics dd')+'.textContent==="walk-rail"','diagnostics identify the open side panel');
+    await browserInput(ctx).key('Escape');await mouse('#walk-launch');
+    await wait(q('#walk-rail')+'?.matches(":popover-open") && !'+q('#walk-launch')+'.dataset.picking','cancelling returns to the same recorder');
     await type('请在台账里显示原件数量。');
     await evaluate(q('#walk-text')+'.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",isComposing:true,bubbles:true,cancelable:true}));true');
     assert.ok(await evaluate(q('#walk-rail')+'.matches(":popover-open")'),'dismissing a Chinese input candidate leaves the side panel open');
@@ -248,13 +256,16 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     await mouse('#desk-time-head');
     await mouse('[data-preview-case="'+caseId+'"]');
     await wait(q('#case-preview .preview-open')+'?.isConnected','task preview has loaded');
-    assert.ok(await evaluate(q('#case-preview #walk-launch')+'.getClientRects().length && '+q('#case-preview #page-tools-toggle')+'.textContent==="Debug" && !'+q('#page-tools')+'.open'),'both global actions visible before opening the menu');
+    await evaluate(q('#preview-body')+'.scrollTop='+q('#preview-body')+'.scrollHeight');
+    await checkGlobalTools('#case-preview');
+    assert.ok(await evaluate(q('#case-preview #page-tools-toggle')+'.textContent==="Debug" && !'+q('#page-tools')+'.open'),'Debug is named before opening the menu');
     await openPageTools(ctx);
     await wait(q('#case-preview #new-case')+'?.getClientRects().length','preview exposes local debug');
     await browserInput(ctx).key('Escape');
     assert.ok(await evaluate(q('#case-preview')+'.open && !'+q('#page-tools')+'.open'),'Escape closes only Debug');
     await mouse(globalFeedback);
     await wait(q('#walk-dialog')+'?.open && !'+q('#walk-save')+'.disabled','global feedback opens over the preview');
+    await checkGlobalTools('#walk-dialog');
     assert.ok(await evaluate(q('#walk-save')+'.getBoundingClientRect().bottom<='+q('#walk-dialog .modal-page-tools')+'.getBoundingClientRect().top'),'global tools leave the whole save button clickable');
     await mouse('#walk-pick');await wait(q('#case-preview #walk-launch')+'?.dataset.picking==="true"','pick a control in the preview');
     await openPageTools(ctx);await browserInput(ctx).key('Escape');
@@ -321,7 +332,11 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     const wid=await evaluate(`fetch('/api/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({login:'weekend-walker',name:'演练员',password:'synthetic-password-17',workspace:'演练企业'})}).then(r=>r.json()).then(r=>r.selected)`);
     assert.match(wid,/^[0-9a-f]{32}$/);await navigate('/app#w/'+wid+'/desk');await wait('typeof Team!=="undefined" && Team.current?.id==='+JSON.stringify(wid),'private workspace');
     await open();
-    assert.ok(await evaluate(q('#walk-dialog #walk-launch')+'.getClientRects().length && !'+q('#page-tools-toggle')+'.getClientRects().length && !'+q('#new-case')+'.getClientRects().length'),'enterprise recorder shows feedback and scopes debug to local mode');
+    await checkGlobalTools('#walk-dialog');
+    await openPageTools(ctx);
+    await wait(q('.page-diagnostics dd')+'.textContent==="walk-dialog" && !'+q('#new-case')+'.getClientRects().length','enterprise diagnostics identify the current window while the local intake stays hidden');
+    await browserInput(ctx).key('Escape');
+    await wait(q('#walk-dialog')+'.open && !'+q('#page-tools')+'.open','return to the same enterprise recorder');
     await history(0);await press('#walk-compose');await type('这条意见属于企业走查。');await save();
     await open();await history(1);assert.equal(await evaluate(q('#walk-history li p')+'.textContent'),'这条意见属于企业走查。');
     await press('#walk-compose');await dock();await type('企业范围内的未提交意见');

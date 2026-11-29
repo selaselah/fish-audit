@@ -42,7 +42,8 @@ const PaymentReviewDesk = (() => {
     const viewport=box('payment-original-scroll');viewport.tabIndex=0;
     viewport.setAttribute('role','region');viewport.setAttribute('aria-label','付款原页，可滚动阅读');
     const message=el('p','','small');message.setAttribute('role','status');
-    panel.append(picker,box('payment-original-frame',viewport,zoom),message);
+    heading.append(picker);
+    panel.append(box('payment-original-frame',viewport,zoom),message);
     selectPage=ref=>{
       if (!options.has(ref)) return;
       picker.value=ref;zoom.hidden=false;

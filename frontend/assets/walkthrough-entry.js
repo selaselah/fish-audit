@@ -16,13 +16,31 @@ modalTools.setAttribute('role','group');
 modalTools.setAttribute('aria-label','页面工具');
 for (const control of [launcher,pageTools,modalTools]) control.dataset.walkthroughUi='';
 
+const diagnostics=document.createElement('dl');
+diagnostics.className='page-diagnostics';
+diagnostics.setAttribute('aria-label','页面诊断');
+diagnostics.innerHTML='<dt>当前窗口</dt><dd></dd><dt>视口尺寸</dt><dd></dd>';
+pageTools.querySelector('.page-tools-list').prepend(diagnostics);
+const [surfaceName,viewportSize]=diagnostics.querySelectorAll('dd');
+function openMenu() {
+  return [...document.querySelectorAll('.ledger-column[open],.mobile-menu[open]')].find(menu=>menu.getClientRects().length);
+}
+function refreshDiagnostics() {
+  if (!pageTools.open || pageTools.parentElement!==modalTools) return;
+  const panel=modalTools.closest('dialog') || openMenu() || document.getElementById('walk-rail');
+  surfaceName.textContent=panel?.id || panel?.querySelector('summary')?.textContent.trim() || document.title;
+  viewportSize.textContent=innerWidth+' × '+innerHeight;
+}
+pageTools.addEventListener('toggle',refreshDiagnostics);
+addEventListener('resize',refreshDiagnostics);
+
 export function updateToolsLabel() {
   const inGroup=pageTools.parentElement===modalTools;
   const picking=Boolean(launcher.dataset.picking);
   const label=inGroup?'Debug':picking?'取消点选':'页面工具';
   const caption=inGroup || picking?label:'•••';
   toolsToggle.setAttribute('aria-label',label);
-  toolsToggle.title=inGroup?'本机调试':label;
+  toolsToggle.title=inGroup?'查看页面诊断':label;
   const span=toolsToggle.querySelector('span');
   if (span.textContent!==caption) span.textContent=caption;
 }
@@ -70,8 +88,8 @@ function placeLauncher() {
     const label=schedule?(name || '当前记录')+'原件':'返回签认时序';
     if (openTiming.textContent!==label) openTiming.textContent=label;
   } else timingAction=null;
-  const popup=[...document.querySelectorAll('.ledger-column[open],#workspaces[open],.mobile-menu[open]')].some(panel=>panel.getClientRects().length);
-  const toolsParent=surface?.querySelector('.preview-footer,.chat-bottom') || surface || (popup && document.body);
+  const docked=document.body.classList.contains('walk-docked');
+  const toolsParent=surface?.querySelector('.preview-footer,.chat-bottom') || surface || ((docked || openMenu()) && document.body);
   if (toolsParent && modalTools.parentElement!==toolsParent) {
     pageTools.open=false;
     toolsParent.append(modalTools);
@@ -97,7 +115,7 @@ function trackDialog(panel) {
 }
 document.addEventListener('toggle', event => {
   const panel = event.target;
-  if (panel.matches?.('.paper-procedure-details,.ledger-column,#workspaces,.mobile-menu')) {placeLauncher();return;}
+  if (panel.matches?.('.paper-procedure-details,.ledger-column,.mobile-menu')) {placeLauncher();return;}
   if (panel instanceof HTMLDialogElement) trackDialog(panel);
 }, true);
 for (const panel of document.querySelectorAll('dialog[open]')) openModals.push(panel);
@@ -105,6 +123,7 @@ for (const panel of document.querySelectorAll('dialog[open]')) openModals.push(p
 new MutationObserver(records=>{
   for (const {target} of records) if (target instanceof HTMLDialogElement) trackDialog(target);
 }).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
+new MutationObserver(placeLauncher).observe(document.body,{attributes:true,attributeFilter:['class']});
 addEventListener('payment-chat-visibility',placeLauncher);
 placeLauncher();
 // Navigation can remove an open workpaper dialog without dispatching its close or toggle event.
@@ -174,6 +193,10 @@ function returnToControl() {
   if (path==='#desk' || path.endsWith('/desk')) {
     if (['desk-filters','filter-count','reset-filters'].includes(anchor)) targetId='desk-time-head';
     if (['payment-subnav','payment-ledger-link'].includes(anchor)) targetId='queue-all';
+    if (['nav-library','nav-rules'].includes(anchor)) targetId='quick-open';
+  } else if (/^#(?:w\/[a-f0-9]{32}\/)?case\//.test(path)) {
+    if (anchor==='case-meta') targetId='case-title';
+    if (['payment-subnav','payment-ledger-link'].includes(anchor)) targetId='case-back';
     if (['nav-library','nav-rules'].includes(anchor)) targetId='quick-open';
   }
   const comparison=anchor.startsWith('revision-') && params.get('view')==='revision-comparison'

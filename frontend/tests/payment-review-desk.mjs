@@ -12,6 +12,15 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
     await size(ctx,width);
     if (height) await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<600});
     await evaluate('scrollTo({top:0,behavior:"instant"})');
+    const layout=await evaluate(`(()=>{
+      const rect=id=>document.getElementById(id).getBoundingClientRect();
+      const tabs=rect('payment-row-nav'), sheet=rect('payment-sheet'), original=rect('payment-original'), outcome=rect('payment-outcome');
+      return {stacked:tabs.bottom<=sheet.top && sheet.bottom<=original.top && original.bottom<=outcome.top &&
+        sheet.left===original.left && sheet.right===original.right && original.right===outcome.right,
+        chatColumn:rect('payment-chat').width>0 && rect('payment-chat').left>=original.right,
+        chatTrigger:rect('payment-chat-open').width>0, back:rect('case-back').height>0 && document.getElementById('payment-subnav').hidden};
+    })()`);
+    assert.deepEqual(layout,{stacked:true,chatColumn:width>1000,chatTrigger:width<=1000,back:true},'one workpaper column and a responsive assistant at '+width);
     const inView=await evaluate('["#payment-request-summary","#payment-row-content tr","#payment-original .payment-original-frame","#payment-outcome .primary"].every(s=>{const r=document.querySelector(s).getBoundingClientRect();return r.top>=0 && r.height>0 && r.bottom<=innerHeight})');
     assert.ok(inView,'payer, original and decision are in the first viewport at '+width);
     const clickable=await evaluate('["#payment-original .original-zoom-label","#payment-outcome .primary"].every(s=>{const b=document.querySelector(s),r=b.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("button")===b})');

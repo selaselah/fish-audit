@@ -7,7 +7,7 @@ function restoreWorkspaceLink() {
   return false;
 }
 if (!restoreWorkspaceLink()) {
-  document.documentElement.classList.add('m-enter');
+  if (location.hash!=='#workspaces') document.documentElement.classList.add('m-enter');
   window.addEventListener('hashchange', restoreWorkspaceLink);
   const startForm=document.querySelector('.audit-start'), startPreview=startForm.querySelector('.start-preview');
   function showStartProfile() {
@@ -45,48 +45,37 @@ if (!restoreWorkspaceLink()) {
   const queueSection=()=>{ if (!navigationFrame) navigationFrame=requestAnimationFrame(markSection); };
   window.addEventListener('scroll',queueSection,{passive:true}); window.addEventListener('resize',queueSection);
   window.addEventListener('pageshow',queueSection); queueSection();
-  const picker=document.getElementById('workspaces');
   const workspace=new URLSearchParams(location.search).get('workspace');
   if (!workspace) {
     const menu=document.getElementById('page-tools');
     let checking=false;
     async function localActions() {
-      if (checking || !menu.open && !document.querySelector('dialog[open],#workspaces[open],.mobile-menu[open]')) return;
+      if (checking || !menu.open) return;
       checking=true;
       try {
         const response=await fetch('/api/session',{cache:'no-store'});
         if (response.ok) {
           const session=await response.json();
           document.getElementById('desk-debug').hidden=session.mode!=='local';
-          document.removeEventListener('toggle',localActions,true);
+          menu.removeEventListener('toggle',localActions);
         }
       } catch {} finally {checking=false;}
     }
-    document.addEventListener('toggle',localActions,true);
+    menu.addEventListener('toggle',localActions);
     localActions();
   }
-  if (/^[a-f0-9]{32}$/.test(workspace)) {
-    for (const a of document.querySelectorAll('[data-workspace-entry]')) a.href='/app#w/'+workspace+'/'+a.dataset.workspaceEntry;
+  const mobileMenu=document.querySelector('.mobile-menu');
+  mobileMenu.addEventListener('click',event=>{if (event.target.closest('a')) mobileMenu.open=false;});
+  function closeOutside(event) {
+    if (mobileMenu.open && !mobileMenu.contains(event.target) && !event.target.closest('[data-walkthrough-ui]')) mobileMenu.open=false;
   }
-  function showWorkspaceEntry() {
-    if (location.hash==='#workspaces') {
-      picker.open=true;picker.querySelector('summary').focus({preventScroll:true});
+  document.addEventListener('pointerdown',closeOutside);
+  document.addEventListener('focusin',closeOutside);
+  document.addEventListener('keydown',event=>{
+    if (mobileMenu.open && event.key==='Escape' && !event.isComposing && !event.target.closest('[data-walkthrough-ui]') && !document.querySelector('dialog[open]')) {
+      event.preventDefault();mobileMenu.open=false;mobileMenu.querySelector('summary').focus();
     }
-  }
-  showWorkspaceEntry();window.addEventListener('hashchange',showWorkspaceEntry);
-  for (const menu of [picker,document.querySelector('.mobile-menu')]) {
-    menu.addEventListener('click',event=>{if (event.target.closest('a')) menu.open=false;});
-    function closeOutside(event) {
-      if (menu.open && !menu.contains(event.target) && !event.target.closest('[data-walkthrough-ui]')) menu.open=false;
-    }
-    document.addEventListener('pointerdown',closeOutside);
-    document.addEventListener('focusin',closeOutside);
-    document.addEventListener('keydown',event=>{
-      if (menu.open && event.key==='Escape' && !event.isComposing && !event.target.closest('[data-walkthrough-ui]') && !document.querySelector('dialog[open]')) {
-        event.preventDefault();menu.open=false;menu.querySelector('summary').focus();
-      }
-    });
-  }
+  });
   function enableTabs(tabs, changed) {
     function selectTab(tab, userAction=false) {
       for (const item of tabs) {

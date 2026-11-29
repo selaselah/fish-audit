@@ -194,6 +194,8 @@ export async function checkPaymentChat(ctx,id,live) {
     await checkFlatRows(ctx,'#payment-row-content > tr',task.payment_request.recipients.length);
     if (width<=1000) {
       await input.click(q('#payment-chat-open'));await wait(q('#payment-chat-drawer')+'.open','mobile conversation');
+      const edges=await evaluate('(()=>{const r=document.querySelector("#payment-chat-drawer").getBoundingClientRect();return [r.left,r.right,innerWidth]})()');
+      assert.ok(edges[0]>0 && edges[1]===edges[2],'the drawer opens from the right and leaves a visible backdrop');
     } else {
       assert.ok(await evaluate(q('#payment-chat')+'.getBoundingClientRect().left >= '+q('#case-paper')+'.getBoundingClientRect().right'));
     }
@@ -211,7 +213,10 @@ export async function checkPaymentChat(ctx,id,live) {
     }
     await inspect(ctx,width,width<=1000?'#payment-chat-drawer':'#payment-chat','payment-chat');
     if (width<=1000) {
-      await input.key('Escape');await wait('!'+q('#payment-chat-drawer')+'.open && document.activeElement.id==="payment-chat-open"','return to payment after chat');
+      if (width===390) {
+        for (const type of ['mousePressed','mouseReleased']) await call('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,x:4,y:160});
+      } else await input.key('Escape');
+      await wait('!'+q('#payment-chat-drawer')+'.open && document.activeElement.id==="payment-chat-open"','return to payment after chat');
     }
   }
   await size(ctx,1440);

@@ -11,7 +11,8 @@ export async function checkContractModules(ctx,wid) {
   async function chooseWorkspace(entry,page) {
     assert.equal(await evaluate(q('header nav a:is([href="#desk"],[href$="/desk"],[href="#contracts"],[href$="/contracts"])')),null);
     await click(q('#workspace-home'));
-    await wait(q('#workspaces')+'?.open','product home workspace choices');
+    await wait('document.readyState==="complete" && '+q('main #workspaces #home-payment')+'?.getClientRects().length && '+q('main #workspaces #home-contracts')+'?.getClientRects().length','both workspace choices visible in the home page content');
+    assert.equal(await evaluate(q('header [data-workspace-entry],header #workspaces')),null);
     const target=q('#home-'+entry);
     assert.equal(await evaluate(target+'.hash'),(wid?'#w/'+wid+'/':'#')+page);
     await click(target);

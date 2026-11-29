@@ -253,7 +253,12 @@ def create_app(store, worker):
 
     @app.get("/")
     def product_home():
-        return send_file(FRONTEND / "landing.html")
+        page = FRONTEND / "landing.html"
+        workspace = request.args.get("workspace", "")
+        if re.fullmatch(r"[a-f0-9]{32}", workspace):
+            # Opening a workspace link in a new tab must work before the landing scripts have loaded.
+            return re.sub(r'href="/app#(desk|contracts)"', rf'href="/app#w/{workspace}/\1"', page.read_text(encoding="utf-8"))
+        return send_file(page)
 
     @app.get("/app")
     def workspace():

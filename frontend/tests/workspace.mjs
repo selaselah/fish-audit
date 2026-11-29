@@ -2368,7 +2368,7 @@ try {
     await evaluate('document.querySelector("#nav-account").click()');
     await wait('document.querySelectorAll("#account-panel .line a").length===2','two companies');
     await call('Page.navigate',{url:root+'/#workspaces'});
-    await wait('document.querySelector("#workspaces")?.open','public workspace choices');
+    await wait('document.querySelector("main #workspaces #home-contracts")?.getClientRects().length','public workspace choices in the home page content');
     await evaluate('document.querySelector("#home-contracts").click()');
     await wait('document.querySelectorAll("#account-panel .line a").length===2 && document.querySelector("#account-panel .line a").textContent==="进入合同审核"','choose a company for the legal workspace');
     const legal=first.replace('/desk','/contracts');

@@ -89,8 +89,11 @@
 :is(#walk-dialog,#walk-rail) #walk-retry { margin:0 17px 12px; }
 .walk-launch[data-picking=true] { background:var(--accent); color:white; }
 .walk-docked {
-  --walk-rail-width:clamp(320px,24vw,380px);
+  --walk-rail-width:0px;
   margin-inline-end:var(--walk-rail-width);
+}
+@media (min-width:1280px) {
+  .walk-docked { --walk-rail-width:clamp(320px,24vw,380px); }
 }
 .walk-docked .site-header { inset-inline-end:var(--walk-rail-width); }
 .walk-docked dialog:modal {
