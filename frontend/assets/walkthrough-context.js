@@ -186,7 +186,8 @@ export function captureContext(owner, element, pagePoint) {
     }
   }
   const bankSource=element?.closest('[data-bank-role-source]');
-  const editionField=element?.closest('[data-edition-field]'), edition=editionField?.closest('[data-edition-finding]') ||
+  const editionField=element?.closest('[data-edition-field]'), sealGroup=element?.closest('.edition-seal-notice[data-seal-side]');
+  const edition=(editionField || sealGroup)?.closest('[data-edition-finding]') ||
     (!element && owner?.matches('#performance-index[open]') && owner.querySelector('.payment-edition-card'));
   if (edition?.isConnected && context.tab==='report' && edition.dataset.caseId===context.case_id &&
       edition.dataset.rev===String(context.rev) && state.bundle?.rev===context.rev && state.bundle.report.case_id===context.case_id) {
@@ -195,6 +196,12 @@ export function captureContext(owner, element, pagePoint) {
     if (source && editionField.dataset.source===source.fact.id) {
       return {screen:'case',case_id:report.case_id,rev:context.rev,tab:'report',dialog:'page-dialog',doc:source.fact.doc,
         page:source.fact.page,line:source.line,params:{fact:source.fact.id},target:source.doc.name};
+    }
+    if (!editionField && sealGroup && proof?.c.seal_notices?.some(n=>n.side===sealGroup.dataset.sealSide) &&
+        sealGroup.id==='amendment-seal-'+finding.id+'-'+sealGroup.dataset.sealSide && edition.closest('#performance-index[open]')) {
+      const party=sealGroup.dataset.sealSide==='buyer'?'甲方':'乙方', draft=element.closest('[data-edition-draft]');
+      return {screen:'case',case_id:report.case_id,rev:context.rev,tab:'report',params:{view:'payment-checks',stage:finding.id},
+        anchor:sealGroup.id,target:party+'签章'+(draft?' · 起草补件意见':'核对栏')};
     }
     if (proof && edition.closest('#performance-index[open]')) context.params={view:'payment-checks',stage:finding.id};
   }

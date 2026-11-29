@@ -18,6 +18,7 @@ export async function checkPaymentEdition(ctx,cid,requested) {
     assert.equal(await evaluate(q(card+' .payment-edition-head strong')+'.textContent'),labels[c.applies]);
     assert.equal(await evaluate(q(card+' > .edition-original')+'.dataset.source'),c[main]);
     assert.equal(await evaluate('Boolean('+q(card+' .edition-date-order')+')'),Boolean(c.recorded_order));
+    assert.equal(await evaluate(q(card)+'.querySelectorAll(".edition-seal-notice").length'),c.seal_notices?.length || 0);
     for (const width of [1440,1024,768,390,320]) {
       await size(ctx,width);assert.ok(await evaluate(q(card)+'.scrollWidth<='+q(card)+'.clientWidth+1'));
       if (width===1440 || width===390) await inspect(ctx,width,card,'payment-edition-'+f.id);
@@ -32,6 +33,32 @@ export async function checkPaymentEdition(ctx,cid,requested) {
     await wait(q('#walk-excerpt blockquote')+'?.textContent==='+JSON.stringify(fact.source_line.text),'pin selected payment row');
     await wait('(()=>{const r='+button+'.getBoundingClientRect(),sheet='+q('#walk-dialog')+'.getBoundingClientRect();return r.top>=0 && r.bottom<=sheet.top})()','selected row stays above the phone recorder');
     await click(q('#walk-close'));
+    for (const notice of c.seal_notices || []) {
+      const group=card+' .edition-seal-notice[data-seal-side="'+notice.side+'"]', target=q(group+' [data-source="'+notice.signature_ref+'"]');
+      const mark=report.graph.facts.find(f=>f.id===notice.signature_ref), day=report.graph.facts.find(f=>f.id===notice.date_ref);
+      assert.equal(await evaluate(target+'.querySelector("strong").textContent'),notice.notation);
+      assert.equal(await evaluate(q(group)+'.querySelectorAll("[data-source]").length'),day?2:1);
+      if (day) assert.equal(await evaluate(q(group+' [data-source="'+day.id+'"] strong')+'.textContent'),notice.stated_on);
+      await click(q('#walk-launch'));await wait(q('#walk-dialog[open]')+' && !'+q('#walk-save')+'.disabled','recorder on negative signing column');
+      await click(q('#walk-pick'));await click(target);
+      await wait(q('#walk-excerpt blockquote')+'?.textContent==='+JSON.stringify(mark.quote),'feedback on this exact signing column');
+      await wait('(()=>{const r='+target+'.getBoundingClientRect();return r.top>=0 && r.bottom<='+q('#walk-dialog')+'.getBoundingClientRect().top})()','signing column stays above recorder');
+      await click(q('#walk-close'));
+      const draft=q(group+' .edition-seal-draft'), editable=task.rev===rev && task.status==='ready' && task.can_review!==false;
+      assert.equal(await evaluate('Boolean('+draft+')'),editable);
+      const anchor='amendment-seal-'+f.id+'-'+notice.side, context=control=>evaluate('import("/assets/walkthrough-context.js").then(m=>m.captureContext('+q('#performance-index')+','+control+'))');
+      const noticeContext=await context(q(group));assert.equal(noticeContext.anchor,anchor);assert.equal(noticeContext.params.stage,f.id);
+      if (editable) {
+        const position=await context(draft);
+        assert.equal(position.anchor,anchor);assert.deepEqual(position.params,{view:'payment-checks',stage:f.id});
+        await click(draft);await wait(q('#review-dialog[open]')+' && '+q('#review-decision input:checked')+'?.value==="return"','return draft, awaiting human decision');
+        const value=await evaluate(q('#review-note')+'.value');
+        assert.ok(value.includes('R'+rev+' '+f.id) && value.includes('签署记录'));
+        for (const basis of [mark,day].filter(Boolean)) assert.ok(value.includes('《'+basis.name+'》第 '+basis.page+' 页第 '+basis.source_line.number+' 行“'+basis.quote+'”'));
+        await key('Escape');await wait('!'+q('#review-dialog')+'.open','dismiss draft');
+        const after=await (await fetch(api)).json();assert.deepEqual([after.status,after.rev,after.decisions],[task.status,task.rev,task.decisions]);
+      }
+    }
     const others=related.filter(v=>v.rule==='H05' && f.rule==='H05' && v.id!==f.id && v.stage.clause_ref===f.stage.clause_ref);
     if (others.length) {
       const other=others[0], control=q(card+' [data-edition-receipt="'+other.id+'"]');
@@ -42,6 +69,8 @@ export async function checkPaymentEdition(ctx,cid,requested) {
     }
     const edits=['r.graph.edges=r.graph.edges.filter(e=>e.type!=="payment_amendment_basis")','r.calls.expert.input.procedures=[]','delete r.calls.pages'];
     if (c.recorded_order) edits.push('f.payment_change.recorded_order.days+=1;r.calls.expert.input.procedures.find(p=>p.rule===f.rule && p.payment_change?.paid_ref===f.payment_change.paid_ref).payment_change.recorded_order.days+=1');
+    if (c.seal_notices?.some(n=>n.date_ref)) edits.push('r.graph.edges=r.graph.edges.filter(e=>e.type!=="compares_amendment_seal_date")');
+    if (c.seal_notices?.length) edits.push('const p=r.calls.expert.input.procedures.find(p=>p.rule===f.rule && p.observation===f.detail);p.payment_change.seal_notices[0].signature_ref=f.payment_change.seal_notices[0].signature_ref=f.payment_change.effect_ref');
     for (const edit of edits) {
       const valid=await evaluate('(()=>{const r=structuredClone(state.bundle.report),f=r.findings.find(f=>f.id==='+JSON.stringify(f.id)+');'+edit+';return Boolean(PaymentEditionReview.bind(r,f))})()');
       assert.equal(valid,false);

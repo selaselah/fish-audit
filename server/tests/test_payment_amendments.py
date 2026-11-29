@@ -181,6 +181,42 @@ class PaymentAmendmentTests(unittest.TestCase):
         _,findings=fixture(edit=unsigned,omit=[(2,"乙方签章：演练乙（已盖章）")])
         self.assertFalse(any(f.get("payment_change",{}).get("seal_notices") for f in findings))
 
+    def test_walkthrough_draft_requires_the_party_and_stage_in_the_issued_report(self):
+        from hashlib import sha256
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from uuid import uuid4
+        from graph import link_procedures
+        from main import create_app
+        from storage import Store,encode,stamp
+
+        g,findings=fixture(edit=lambda i,k,l,v:"待盖章" if i==2 and k=="seller_signature" else v)
+        pay,=by_rule(findings,"H05");cid="d"*32
+        cited=[f for f in findings if f.get("payment_change",{}).get("seal_notices")]
+        procedures=[{**{k:f[k] for k in ("rule","stage","status","evidence","payment_change")},"observation":f["detail"]} for f in cited]
+        calls={"pages":[],"expert":{"response_id":"example","model":"example","input":{"procedures":procedures}}}
+        link_procedures(g,findings,calls)
+        paper={"case_id":cid,"policy":VERSION,"findings":findings,"calls":calls,"graph":g}
+        with TemporaryDirectory() as temp:
+            store=Store(Path(temp));store.create(cid,"签章补件走查",[],cid,cid,PERFORMANCE)
+            with store.connect(True) as db:
+                for rev in (1,2):
+                    if rev==2:
+                        g["edges"]=[e for e in g["edges"] if e["type"]!="compares_amendment_seal_date"]
+                    payload=encode(paper)
+                    db.execute("INSERT INTO reports VALUES(?,?,?,?,?)",(cid,rev,stamp(),sha256(payload.encode()).hexdigest(),payload))
+            client=create_app(store,None).test_client()
+            def note(side,stage,rev=1,**extra):
+                context={"screen":"case","case_id":cid,"rev":rev,"tab":"report","params":{"view":"payment-checks","stage":stage},
+                         "anchor":"amendment-seal-"+stage+"-"+side,**extra}
+                return client.post("/api/walkthrough",json={"id":uuid4().hex,"text":"请保留补件依据","context":context}).status_code
+            self.assertEqual(note("seller",pay["id"]),201)
+            self.assertEqual(note("buyer",pay["id"]),404)
+            self.assertEqual(note("seller",by_rule(findings,"H04")[0]["id"]),404)
+            self.assertEqual(note("seller",pay["id"],2),409)
+            self.assertEqual(note("seller",pay["id"],params={"view":"payment-checks","stage":cited[0]["id"]}),400)
+            self.assertEqual(len(client.get("/api/walkthrough").json["notes"]),1)
+
     def test_preserve_disputed_or_ambiguous_bank_records(self):
         g,fs=fixture(omit=[(5,"回单备注：交易已撤销")])
         self.assertNotEqual(by_rule(fs,"H05")[0]["status"],"ok")

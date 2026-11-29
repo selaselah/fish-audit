@@ -75,6 +75,9 @@
 .edition-receipt strong,.edition-original strong { font-size:.86rem; font-variant-numeric:tabular-nums; }
 .edition-receipt[aria-pressed=true] { color:var(--accent-hover); background:var(--accent-soft); border-color:var(--accent-line); }
 .edition-date-order { margin:6px 0 0; font-size:.85rem; color:var(--ink); }
+.edition-seal-notice { margin:7px 0; padding:7px 8px; border-inline-start:3px solid var(--attention-line); background:var(--attention-soft); }
+.edition-seal-notice > strong { font-size:.86rem; color:var(--attention); }
+.edition-seal-notice .edition-seal-draft { margin-top:5px; min-height:44px; }
 .edition-original { position:relative; grid-template-columns:minmax(0,1fr) auto; gap:1px 6px; align-items:baseline; }
 .edition-original :is(small,strong) { grid-column:1; }
 .edition-original .ui-glyph { grid-column:2; grid-row:1 / span 2; align-self:center; color:var(--accent-hover); font-size:.75rem; }

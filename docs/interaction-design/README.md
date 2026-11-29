@@ -6,10 +6,12 @@
 
 周末走完一轮，打开「已记录」。整份清单可直接「复制给 Codex」。清单积累了不同时段的意见时，点「选择意见 → 按周末选」，选中日期即可带出北京时间那个周六和周日的意见，还可以逐条调整。复制和下载 Markdown 都保留所选意见的现场链接。本机走查也可以直接告诉 Codex「按本机这个周末的走查意见修改」。企业工作区里的清单仅自己可见。[按周末选择的手机实拍](walkthrough-weekend-mobile.webp)
 
-同一期验收款分两次付时，可在「分期与付款」里按回单日期和文件名切换。这份水印底稿里，9 月 21 日和 23 日两张回单的付款日期都在第 9 行。要反馈第二张，选「2026-09-23」，点「提意见 → 点选控件」，再点「本笔付款」。点「乙方盖章栏」则会把意见定位到补充协议第 16 行。从「已记录」返回时会打开当时选中的文件、底稿版本和原行。[试走第二张回单](http://127.0.0.1:8000/workpaper/f2ede7c11cd448b78a2063b6ffbcc23e?rev=12&view=payment-checks&stage=H05-9) · [桌面切换两张回单](payment-amendment-receipts.webp) · [手机上对盖章日期提意见](payment-amendment-feedback.webp)
+试走第二期验收款时，打开「乙方签章与日期待核」。点「待盖章」看协议第 15 行，点旁边的日期看第 16 行。要改进这个位置，点「提意见 → 点选控件」，再选签章原文或日期。有补件建议时，点「起草补件意见」可编辑带原文的草稿，确认后才会退回材料。要反馈补件按钮本身，也可以点选它。从走查清单重开，会定位到当时那一版的乙方核对栏。[试走这笔验收款](http://127.0.0.1:8000/workpaper/6c652a1426164f43b023c5ef5295c66a?rev=7&view=payment-checks&stage=H05-8) · [桌面比较两栏](amendment-seal-review.webp) · [手机上对待盖章原文提意见](amendment-seal-feedback.webp)
 
 <details>
 <summary>其他原件和控件的走查示例</summary>
+
+同一期验收款分两次付时，可在「分期与付款」里按回单日期和文件名切换。这份水印底稿里，9 月 21 日和 23 日两张回单的付款日期都在第 9 行。要反馈第二张，选「2026-09-23」，点「提意见 → 点选控件」，再点「本笔付款」。点「乙方盖章栏」则会把意见定位到补充协议第 16 行。从「已记录」返回时会打开当时选中的文件、底稿版本和原行。[试走第二张回单](http://127.0.0.1:8000/workpaper/f2ede7c11cd448b78a2063b6ffbcc23e?rev=12&view=payment-checks&stage=H05-9) · [桌面切换两张回单](payment-amendment-receipts.webp) · [手机上对盖章日期提意见](payment-amendment-feedback.webp)
 
 试走第二期验收款时，点「提意见 → 点选控件」，再点代收委托书上的「截止」，就能对第 12 行的截止日期留意见。终验页也可以直接选「附加限制 · 不含终验签认和付款审批」。两条意见各自记住底稿版本和原行，从清单点回可核对完整原页。[第二期代收期限](http://127.0.0.1:8000/workpaper/f8da31575e6142e197e5e6b9ca47db1f?rev=10&view=payment-checks&stage=H05-8) · [代收人签认终验](http://127.0.0.1:8000/workpaper/3b4c9da6c36943088d08a8e71cf5ad94?rev=11&view=acceptance-checks) · [桌面委托书核对](report-mandate-payment.webp) · [手机上评论终验权限](report-mandate-acceptance-feedback.webp)
 

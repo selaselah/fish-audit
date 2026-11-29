@@ -109,6 +109,7 @@ function returnToControl() {
   const board=params.get('view')==='board-decision' && anchor.startsWith('board-');
   const receipt=params.get('view')==='payment-checks' && /^(?:quality|retest|inspection-use|payment-approval|payment-clock|contract-approver|approver-change|installment-count|mandate-date)-/.test(anchor);
   const party=anchor.startsWith('party-reading-');
+  const amendmentSeal=/^amendment-seal-(H0[45]-[1-9]\d*)-(buyer|seller)$/.exec(anchor);
   const purpose=/^signature-purpose-(H0[1245]-[1-9]\d*)-(d\d{2,8})(?:-r([1-9]\d{0,7}))?$/.exec(anchor);
   const proof=/^(stage-)?proof-(H05-[1-9]\d*)-d\d+-p[1-9]\d*-l[1-9]\d*$/.exec(anchor);
   const timing=/^timing-(H05-[1-9]\d*)-(?:signer-date|joint-clock)-d\d+-p[1-9]\d*-l[1-9]\d*$/.exec(anchor);
@@ -136,6 +137,12 @@ function returnToControl() {
         comparison.dataset.rev!==params.get('rev') || comparison.dataset.prior!==params.get('prior') ||
         (params.has('entry') && comparison.dataset.entry!==params.get('entry')))) return false;
     const el = document.getElementById(anchor);
+    if (amendmentSeal) {
+      const card=el?.closest('#performance-index[open] .payment-edition-card');
+      if (!card || url.hash!==location.hash || card.dataset.caseId!==path.split('/').at(-1) || card.dataset.rev!==params.get('rev') ||
+          params.get('view')!=='payment-checks' || params.get('stage')!==amendmentSeal[1] ||
+          card.dataset.editionFinding!==amendmentSeal[1] || el.dataset.sealSide!==amendmentSeal[2]) return false;
+    }
     if (purpose) {
       const view={H01:'contract-checks',H02:'acceptance-checks'}[purpose[1].slice(0,3)] || 'payment-checks';
       if (!el?.matches('#performance-index[open] summary[data-signature-purpose]') || url.hash!==location.hash ||
@@ -204,7 +211,7 @@ function returnToControl() {
     return true;
   }
   observer.observe(document.body, {subtree:true, childList:true, attributes:true, attributeFilter:['hidden','open']});
-  if (!locate() && !comparison && !board && !receipt && !party && !limits && !form && !proof && !timing && !purpose)
+  if (!locate() && !comparison && !board && !receipt && !party && !limits && !form && !proof && !timing && !purpose && !amendmentSeal)
     fallbackTimer = setTimeout(release,6000);
 }
 addEventListener('hashchange', returnToControl);

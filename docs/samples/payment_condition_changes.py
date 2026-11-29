@@ -85,6 +85,9 @@ def check(report, mode):
                 assert notice["side"]=="seller" and notice["notation"]=="待盖章" and fact["field"]=="seller_signature"
                 assert fact["quote"]==fact["source_line"]["text"]=="乙方签章：待盖章"
                 assert notice["date_ref"]==change["seller_date_ref"] and notice["stated_on"]==("2026-09-22" if seal_risk else None)
+                links=[e for e in report["graph"]["edges"] if e["type"]=="compares_amendment_seal_date" and e["from"]==fact["id"]]
+                assert links==([{"type":"compares_amendment_seal_date","from":fact["id"],"to":notice["date_ref"],
+                                 "evidence":[change["effect_ref"],fact["id"],notice["date_ref"]]}] if seal_risk else [])
             else:
                 assert "seal_notices" not in change
             if days is None or report["policy"]["version"]<"2026.11.29.12":

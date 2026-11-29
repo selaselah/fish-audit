@@ -3,6 +3,7 @@
 import json
 import re
 
+import payment_amendments
 import payment_execution
 import signature_purposes
 import signer_clock
@@ -36,6 +37,7 @@ COMPARISON_DATE_PIN = re.compile(r"revision-((?:old|new)-H0[245]-[1-9][0-9]{0,7}
 PAYMENT_PROOF_PIN = re.compile(r"(stage-)?proof-(H05-[1-9][0-9]{0,7})-(d[0-9]{2,8})-p([1-9][0-9]{0,7})-l([1-9][0-9]{0,7})")
 SIGNER_PIN = re.compile(r"timing-(H05-[1-9][0-9]{0,7})-(signer-date|joint-clock)-(d[0-9]{2,8})-p([1-9][0-9]{0,7})-l([1-9][0-9]{0,7})")
 MANDATE_DATE_PIN = re.compile(r"mandate-date-(H0[45]-[1-9][0-9]{0,7})-(buyer|seller)-(signed_on|granted_on)-(d[0-9]{2,8})-p([1-9][0-9]{0,7})-l([1-9][0-9]{0,7})")
+AMENDMENT_SEAL_PIN = re.compile(r"amendment-seal-(H0[45]-[1-9][0-9]{0,7})-(buyer|seller)")
 
 
 def check_context(value):
@@ -79,6 +81,11 @@ def check_context(value):
         raise CaseError("走查原页位置不完整。", 400)
     params = result.get("params", {})
     anchor = result.get("anchor", "")
+    if anchor.startswith("amendment-seal-"):
+        pin=AMENDMENT_SEAL_PIN.fullmatch(anchor)
+        if (not pin or screen!="case" or not result.get("rev") or result.get("tab")!="report" or
+                {"doc","dialog"}.intersection(result) or params!={"view":"payment-checks","stage":pin[1]}):
+            raise CaseError("签章补件意见与所选底稿、期款或签署方不符。",400)
     if anchor.startswith("signature-purpose-"):
         pin=PURPOSE_PIN.fullmatch(anchor)
         if not pin or screen!="case" or not result.get("rev") or result.get("tab")!="report" or {"doc","dialog"}.intersection(result):
@@ -405,6 +412,18 @@ def save_note(store, workspace, author, role, data):
             if (len(facts)!=1 or "doc" in context and (facts[0][0],facts[0][1])!=(context["doc"],context["page"])
                     or "line" in context and not PARTY_PIN.fullmatch(anchor) and facts[0][2]!=context["line"]):
                 raise CaseError("这版引文与所选资料、页码或原行不符。",404)
+        if pin:=AMENDMENT_SEAL_PIN.fullmatch(anchor):
+            issued=db.execute("SELECT content FROM reports WHERE case_id=? AND rev=?",(context["case_id"],context["rev"])).fetchone()
+            paper=json.loads(issued[0])
+            finding=next((f for f in paper["findings"] if f["id"]==pin[1]),{})
+            notices=finding.get("payment_change",{}).get("seal_notices",[])
+            if (paper["policy"].get("version","")<payment_amendments.SEAL_NOTICE_SINCE or
+                    sum(n["side"]==pin[2] for n in notices)!=1):
+                raise CaseError("该版期款检查未列出这一方的签章补件依据。",404)
+            try:
+                payment_amendments.verify_order_evidence(paper)
+            except (ValueError,KeyError,TypeError) as error:
+                raise CaseError("该版签章补件依据与图谱或专家输入不符。",409) from error
         if pin:=PURPOSE_PIN.fullmatch(anchor):
             issued=db.execute("SELECT content FROM reports WHERE case_id=? AND rev=?",(context["case_id"],context["rev"])).fetchone()
             paper=json.loads(issued[0])
