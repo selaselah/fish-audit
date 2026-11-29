@@ -103,3 +103,42 @@
 .walk-point-instructions button,.walk-point-locate { min-height:44px; padding:5px 9px; flex:none; color:var(--accent-hover); }
 .walk-point-instructions button { border:0; background:transparent; }
 .walk-point-locate { border:1px solid var(--line); border-radius:5px; background:var(--surface); }
+
+.attachment-workspace { display:grid; grid-template-columns:minmax(210px,.38fr) minmax(0,1fr); gap:14px; align-items:start; }
+.attachment-workspace .source-library { padding:14px; min-width:0; }
+.attachment-workspace .archive-file { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 8px; }
+.attachment-workspace .archive-open { grid-column:1/-1; text-align:start; width:100%; min-width:0; }
+.attachment-workspace .archive-open[aria-pressed=true] { color:var(--accent); background:var(--accent-soft); }
+.attachment-workspace .archive-download { justify-self:start; }
+.attachment-workspace .archive-open:not([aria-pressed=true]) ~ :is(.archive-download,.archive-info) { display:none; }
+.attachment-preview { min-width:0; border:1px solid var(--line); border-radius:10px; background:var(--surface); }
+.attachment-toolbar { display:flex; align-items:center; gap:8px; padding:9px 12px; flex-wrap:wrap; }
+.attachment-toolbar h3 { flex:1; min-width:0; overflow-wrap:anywhere; font-size:.94rem; }
+.attachment-toolbar :is(select,button),.attachment-keys summary { min-height:44px; }
+.attachment-frame { position:relative; }
+.attachment-scroll { height:clamp(320px,62dvh,780px); overflow:auto; overscroll-behavior:contain; padding:10px; background:var(--soft); border-block:1px solid var(--line); }
+.attachment-plane { position:relative; width:min(100%,800px); margin:auto; }
+.attachment-plane img { display:block; width:100%; height:auto; }
+.attachment-plane svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.attachment-plane rect { fill:#ffcd4f61; stroke:#835310; stroke-width:2; }
+.attachment-keys { position:absolute; top:10px; right:14px; width:max-content; max-width:calc(100% - 28px); }
+.attachment-keys[open] { width:min(350px,calc(100% - 28px)); }
+.attachment-keys > summary { margin-left:auto; width:fit-content; display:flex; align-items:center; gap:6px; padding:5px 11px; list-style:none; border-radius:8px; border:1px solid var(--field-line); background:var(--surface); color:var(--ink); font-size:.86rem; font-weight:600; }
+.attachment-keys > summary::-webkit-details-marker { display:none; }
+.attachment-keys[open] summary .ic-chevron-down { transform:rotate(180deg); }
+.attachment-key-body { margin-top:4px; padding:9px; background:var(--surface); border:1px solid var(--line); border-radius:8px; box-shadow:0 4px 18px #1a294521; }
+.attachment-key-body input { width:100%; min-height:44px; }
+.attachment-options { max-height:min(34dvh,350px); overflow:auto; overscroll-behavior:contain; margin-top:6px; }
+.attachment-options h4 { padding:8px 6px 3px; color:var(--muted); font-size:.8rem; overflow-wrap:anywhere; }
+.attachment-fact { width:100%; display:flex; justify-content:space-between; align-items:center; gap:8px; text-align:start; min-height:44px; border:0; border-radius:4px; padding:5px 7px; }
+.attachment-fact > div { min-width:0; }
+.attachment-fact small { display:block; font-weight:400; color:var(--muted); overflow-wrap:anywhere; }
+.attachment-fact > small { flex:none; }
+.attachment-caption { margin:0; padding:8px 12px; font-size:.85rem; color:var(--secondary); overflow-wrap:anywhere; }
+@media(max-width:680px) {
+  .attachment-workspace { grid-template-columns:minmax(0,1fr); gap:8px; }
+  .attachment-workspace .source-library { max-height:195px; overflow:auto; }
+  .attachment-workspace .archive-heading { margin-bottom:5px; }
+  .attachment-toolbar h3 { flex-basis:100%; }
+  .attachment-scroll { height:54dvh; padding:6px; }
+}

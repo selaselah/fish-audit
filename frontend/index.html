@@ -7,7 +7,7 @@
   <meta name="description" content="采购财会资料的核验、证据勾稽与审计底稿验收。">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
-  <title>Fish Audit · 财会审计工作台</title>
+  <title>Fish Audit · 审核工作台</title>
   <link rel="icon" href="/assets/fish-mark.png" type="image/png">
   <link rel="stylesheet" href="/brand.css">
   <link rel="stylesheet" href="/style.css">
@@ -109,6 +109,8 @@
   <script src="/provenance.js" defer></script>
   <script src="/supplements.js" defer></script>
   <script src="/checkpoints.js" defer></script>
+  <script src="/assets/payment-application.js" defer></script>
+  <script src="/assets/attachment-preview.js" defer></script>
   <script src="/peer-review.js" defer></script>
   <link rel="stylesheet" href="/assets/original-reader.css">
   <script src="/assets/original-reader.js" defer></script>
@@ -124,7 +126,7 @@
       <a class="skip" href="#content">跳到工作区</a>
       <a class="brand fish-wordmark" href="/" aria-label="Fish Audit 产品首页"><img src="/assets/fish-mark.png" width="36" height="36" alt="">Fish Audit</a>
       <nav class="primary-nav" aria-label="主导航">
-        <a href="#desk" id="nav-desk">审计工作台</a>
+        <a href="#desk" id="nav-desk">审核工作台</a>
         <a href="#library" id="nav-library">证据检索</a>
         <a href="#rules" id="nav-rules">规则依据</a>
         <a href="#team" id="nav-team" hidden>企业成员</a>
@@ -143,28 +145,26 @@
     </section>
     <section id="team" hidden><div class="heading"><h1>企业成员</h1></div><div id="team-panel"></div></section>
     <section id="desk" hidden>
-      <div class="heading"><div><p class="eyebrow" id="workspace-name"></p><h1>审计工作台</h1></div>
-        <button class="primary" id="new-case"><i aria-hidden="true" class="ui-glyph ic-plus-lg"></i> 新建审计</button></div>
+      <div class="heading"><div><p class="eyebrow" id="workspace-name"></p><h1>审核工作台</h1></div>
+        <button class="primary" id="new-case"><i aria-hidden="true" class="ui-glyph ic-plus-lg"></i> 新建付款申请</button></div>
       <div class="desk-stack">
       <nav class="queue-overview" aria-label="工作队列">
         <div id="desk-metrics" class="queue-strip" role="group" aria-label="当前检索范围内的任务概况">
-          <button type="button" class="queue-total" data-filter="all" data-metric="all" aria-pressed="true"><span>全部审计任务</span><strong>—</strong></button>
-          <button type="button" data-metric="active" data-filter="active"><span>处理中</span><strong>—</strong></button>
-          <button type="button" data-metric="ready" data-filter="ready"><span>待验收</span><strong>—</strong></button>
-          <button type="button" data-metric="attention" data-filter="attention"><span>有疑点待验收</span><strong>—</strong></button>
-          <button type="button" data-metric="in_review" data-filter="in_review"><span>待复核</span><strong>—</strong></button>
-          <button type="button" data-metric="closed" data-filter="closed"><span>已归档</span><strong>—</strong></button>
-          <button type="button" data-metric="failed" data-filter="failed" hidden><span>已中断</span><strong>—</strong></button>
+          <button type="button" id="queue-all" class="queue-total" data-filter="all" data-metric="all" aria-pressed="true"><span>全部审核任务</span><strong>—</strong></button>
+          <button type="button" id="queue-processing" data-metric="processing" data-filter="processing"><span>处理中</span><strong>—</strong></button>
+          <button type="button" id="queue-pending-review" data-metric="pending_review" data-filter="pending_review"><span>待复核</span><strong>—</strong></button>
+          <button type="button" id="queue-returned" data-metric="returned" data-filter="returned"><span>已驳回</span><strong>—</strong></button>
+          <button type="button" id="queue-approved" data-metric="approved" data-filter="approved"><span>已通过</span><strong>—</strong></button>
         </div>
       </nav>
       <section class="board" aria-labelledby="queue-title">
         <div class="board-head"><div class="queue-heading"><h2 id="queue-title">任务台账</h2><span id="queue-count"></span></div>
           <div class="desk-actions"><div id="desk-views" class="desk-views" role="group" aria-label="任务视图">
-            <button type="button" data-desk-view="board" aria-pressed="true"><i aria-hidden="true" class="ui-glyph ic-layout-sidebar-inset-reverse"></i>建议看板</button>
+            <button type="button" data-desk-view="board" aria-pressed="true"><i aria-hidden="true" class="ui-glyph ic-layout-sidebar-inset-reverse"></i>AI 建议</button>
             <button type="button" data-desk-view="list" aria-pressed="false"><i aria-hidden="true" class="ui-glyph ic-card-checklist"></i>台账</button>
           </div><label class="search-field"><i aria-hidden="true" class="ui-glyph ic-search"></i><span class="visually-hidden">搜索任务、提交人或编号</span><input type="search" id="case-search" maxlength="100" placeholder="搜索任务、提交人或编号" aria-keyshortcuts="/"><kbd aria-hidden="true">/</kbd></label>
             <details class="desk-filters" id="desk-filters"><summary><i aria-hidden="true" class="ui-glyph ic-sliders2"></i>筛选<span id="filter-count" hidden></span></summary>
-              <div class="selects"><label>审计范围<select id="desk-profile" aria-label="审计范围"><option value="">全部范围</option><option value="cn-procurement-full-settlement/v1">采购与付款</option><option value="cn-contract-performance/v1">合同履约与分期</option><option value="cn-travel-reimbursement/v1">差旅报销</option><option value="cn-bank-contract-payment/v1">付款回单核对</option></select></label>
+              <div class="selects"><label>审核对象<select id="desk-object"><option value="payment">付款申请</option><option value="legacy">历史资料底稿</option></select></label><label>核对范围<select id="desk-profile" aria-label="审计范围"><option value="">全部范围</option><option value="cn-procurement-full-settlement/v1">采购与付款</option><option value="cn-contract-performance/v1">合同履约与分期</option><option value="cn-travel-reimbursement/v1">差旅报销</option><option value="cn-bank-contract-payment/v1">付款回单核对</option></select></label>
               <label>排序<select id="desk-sort" aria-label="排序"><option value="updated">最近更新</option><option value="created">最近提交</option></select></label><label id="desk-density-label" class="density-choice"><span>显示卡片详情</span><input id="desk-density" type="checkbox" role="switch"></label><button type="button" id="reset-filters">恢复默认</button></div>
             </details></div>
         </div>
@@ -190,11 +190,17 @@
     <section id="case" hidden>
       <a class="back" href="#desk">返回任务台账</a>
       <div class="heading"><div><p class="eyebrow" id="case-meta"></p><h1 id="case-title"></h1></div><span id="case-status"></span></div>
+      <dl id="case-basics" aria-label="提单信息">
+        <div id="case-submitter-field" data-case-field="提单人"><dt>提单人</dt><dd id="case-submitter"></dd></div>
+        <div id="case-department-field" data-case-field="提单部门"><dt>提单部门</dt><dd id="case-department"></dd></div>
+        <div id="case-arrival-field" data-case-field="流程到达日期"><dt>流程到达日期</dt><dd><time id="case-arrival" title="资料首次进入本系统的北京时间"></time></dd></div>
+      </dl>
+      <section id="payment-sheet" aria-label="本次付款" tabindex="-1" hidden></section>
       <div id="progress-panel" class="board progress-panel" aria-live="polite"></div>
-      <details id="file-progress" class="panel file-progress" hidden>
-        <summary><strong>逐份资料进度</strong><span class="checkpoint-count"></span><span id="checkpoint-totals"></span></summary>
-        <div id="checkpoint-files"></div>
-      </details>
+      <button id="file-progress" type="button" aria-haspopup="dialog" aria-controls="checkpoint-dialog" hidden>
+        <i class="ui-glyph ic-file-earmark-text" aria-hidden="true"></i><strong>逐份资料进度</strong>
+        <span class="checkpoint-count"></span><i class="ui-glyph ic-layout-sidebar-inset-reverse" aria-hidden="true"></i>
+      </button>
       <section id="supplement-family" class="panel" aria-label="补件往来" hidden></section>
       <div id="report-tools" hidden><nav class="tabs" aria-label="底稿视图" id="tabs"></nav>
         <div class="report-versions"><span id="revision-launch" hidden></span><label class="version"><span>底稿版本</span> <select id="version"></select></label></div></div>
@@ -203,6 +209,11 @@
     </section>
     <p id="network-error" role="alert" hidden></p>
   </main>
+  <dialog id="checkpoint-dialog" aria-labelledby="checkpoint-title">
+    <header class="checkpoint-header"><h2 id="checkpoint-title" tabindex="-1">资料处理记录</h2>
+      <button type="button" class="icon-button" data-close aria-label="关闭资料处理记录" autofocus><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button></header>
+    <div class="checkpoint-body"><p id="checkpoint-totals"></p><div id="checkpoint-files"></div></div>
+  </dialog>
   <dialog id="quick-dialog" aria-labelledby="quick-title">
     <h2 class="visually-hidden" id="quick-title">快速定位</h2>
     <div class="quick-input"><i class="ui-glyph ic-search" aria-hidden="true"></i>
@@ -222,7 +233,7 @@
   </dialog>
   <dialog id="upload-dialog" aria-labelledby="upload-heading">
     <form id="upload-form">
-      <div class="dialog-head"><div><h2 id="upload-heading">新建审计</h2><small id="intake-workspace" class="small"></small></div><button class="icon-button" type="button" data-close aria-label="关闭资料提交"><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button></div>
+      <div class="dialog-head"><div><h2 id="upload-heading">新建付款申请</h2><small id="intake-workspace" class="small"></small></div><button class="icon-button" type="button" data-close aria-label="关闭资料提交"><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button></div>
       <div class="intake-fields"><label>任务名称<input id="upload-title" required maxlength="100" placeholder="例如 档案柜采购 · 十月验收"></label>
       <label>审计范围<select id="upload-profile">
         <option value="cn-procurement-full-settlement/v1" data-icon="inboxes" data-scope="发票与全额结算">采购与付款</option>
@@ -230,7 +241,14 @@
         <option value="cn-travel-reimbursement/v1" data-icon="receipt" data-scope="报销单与具名发票">差旅报销</option>
         <option value="cn-bank-contract-payment/v1" data-icon="card-checklist" data-scope="账户与银行流水">付款回单核对</option>
       </select></label></div>
-      <fieldset class="intake-scopes" hidden><legend>审计范围</legend><div id="intake-scopes"></div></fieldset>
+      <div class="request-pair"><label>提单人<input id="upload-submitter" maxlength="50" required></label><label>提单部门<input id="upload-department" maxlength="80" required></label></div>
+      <fieldset id="payment-entry"><legend>本次付款</legend>
+        <div class="request-pair"><label>付款主体<input id="payment-payer" maxlength="120" required></label>
+          <label>申请总额（人民币元）<input id="payment-total" inputmode="decimal" required></label></div>
+        <div id="payment-rows"></div>
+        <div class="payment-form-foot"><button type="button" id="add-payee">＋ 添加收款人</button><output id="payment-balance" aria-live="polite"></output></div>
+      </fieldset>
+      <fieldset class="intake-scopes" hidden><legend>付款依据核对重点</legend><div id="intake-scopes"></div></fieldset>
       <div id="supplement-fields" hidden>
         <blockquote id="return-reason"></blockquote>
         <fieldset id="retain-files"><legend>沿用前案原件</legend></fieldset>
@@ -267,6 +285,7 @@
     <form id="peer-form">
       <div class="dialog-head"><h2 id="peer-title">复核签收</h2><button class="plain" type="button" data-close>关闭</button></div>
       <p id="peer-origin" class="note"></p>
+      <div id="peer-payment" hidden></div>
       <fieldset class="peer-fields"><legend>本次复核依据</legend><p class="small">勾选已核对的审计发现。可打开原版证据查看引文与页图。</p><div id="peer-findings"></div></fieldset>
       <label>复核决定<select id="peer-decision" required><option value="">请选择决定</option><option value="approve">通过</option><option value="return">退回补件</option></select></label>
       <label>复核人<input id="peer-reviewer" required maxlength="50" autocomplete="name"></label>
@@ -294,6 +313,6 @@
       </form>
     </div>
   </dialog>
-  <noscript>请启用 JavaScript 以使用审计工作台。</noscript>
+  <noscript>请启用 JavaScript 以使用审核工作台。</noscript>
 </body>
 </html>

@@ -53,6 +53,27 @@ class EnterpriseFlow(unittest.TestCase):
         self.assertEqual(response.status_code,202,response.json)
         return response.json["id"]
 
+    def test_payment_request_uses_workspace_actor_and_scopes_recipient_details(self):
+        owner,wid,headers=self.register("payment-owner")
+        outsider,other,external=self.register("outside-payment")
+        endpoint="/api/w/"+wid+"/payment-requests"
+        instruction={"payer":"演练甲单位","total":"30.00","currency":"CNY","recipients":[
+            {"name":"演练乙供应商","amount":"20.00","account":"000100"},
+            {"name":"演练丙承运方","amount":"10.00"}]}
+        def form(**extra):
+            return {"title":"两行分付","submitter_department":"财务部","payment_request":json.dumps(instruction),
+                    "files":(io.BytesIO(self.source),"水印.jpg"),**extra}
+        self.assertEqual(owner.post(endpoint,headers=headers,data=form(submitter_name="借用他人姓名")).status_code,400)
+        created=owner.post(endpoint,headers=headers,data=form())
+        self.assertEqual(created.status_code,202,created.json)
+        cid=created.json["id"]
+        detail=owner.get("/api/w/"+wid+"/cases/"+cid).json
+        self.assertEqual((detail["submitter_name"],detail["submitter_department"]),("payment-owner","财务部"))
+        self.assertEqual(len(detail["payment_request"]["recipients"]),2)
+        self.assertNotIn("000100",owner.get("/api/w/"+wid+"/inbox?object=payment").get_data(as_text=True))
+        self.assertIn(outsider.post(endpoint,headers=external,data=form()).status_code,(403,404))
+        self.assertEqual(outsider.get("/api/w/"+other+"/cases/"+cid).status_code,404)
+
     def checked_invoice(self,client,wid,headers,key):
         cid = self.submit(client,wid,headers,key)
         base = "/api/w/"+wid+"/cases/"+cid

@@ -105,6 +105,7 @@ function caseArgument(name) {
   return id;
 }
 const paymentCase = caseArgument('--payment-case');
+const paymentRequest = caseArgument('--payment-request');
 const supplementCase = caseArgument('--supplement-case');
 const peerCase = caseArgument('--peer-case');
 const fieldCase = caseArgument('--field-case');
@@ -190,7 +191,7 @@ const acceptanceRoster=process.argv.includes('--acceptance-roster'), publicRoste
 const receiptPdf=caseArgument('--acceptance-pdf-case');
 const publicTest=publicRelease || publicAcceptanceOriginals || publicOriginals || publicAddendum || publicWarrantyRegister || publicPeriod || publicStandards || publicPurchase || publicRoster || publicProof || publicClock || publicTiming || publicBank || product || ruleCatalog || publicInspection || publicContractComments || publicWordComments || publicSuppliers || publicPdf || publicFolios;
 const scopeCase=caseArgument('--scope-case'), publicTopics=process.argv.includes('--public-audit-topics');
-const seeded = [purposeCase,registerCase,numberCase,formCase,partyCase,useCase,retestCase,qualityCase,boardCase,revisionCase,privateAcceptanceOriginals,privateWarrantyRegister,traceCase,periodCase,advanceGuaranteeCase,batchStandardCase,mandateOriginalCase,mandatePdfCase,batchCase,receiptPdf,acceptanceRoster,publicTopics,scopeCase,publicTest,proofCase,signerClock,signerTiming,originalCase,citedOriginal,bankAcceptance,previewQueue,contractCommentCase,commentCase,supplierCase,pdfCase,calendarCase,wordCase,folioCase,priorCase,trailCase,timingCase,trialCase,intakeScopes,entityCase,navCase,designCase,compareCase,mandateCase,mandateCalendarCase,bankPartyCase,warrantyCase,ticketCase,photoCase,signingCase,inspectionCase,phaseEvidenceCase,paymentChangeCase,paymentEditionCase,paymentOpinionCase,releaseCase,sampleDesk,paymentCase,supplementCase,peerCase,fieldCase,installmentCase,replayCase,recoveringCase,
+const seeded = [paymentRequest,purposeCase,registerCase,numberCase,formCase,partyCase,useCase,retestCase,qualityCase,boardCase,revisionCase,privateAcceptanceOriginals,privateWarrantyRegister,traceCase,periodCase,advanceGuaranteeCase,batchStandardCase,mandateOriginalCase,mandatePdfCase,batchCase,receiptPdf,acceptanceRoster,publicTopics,scopeCase,publicTest,proofCase,signerClock,signerTiming,originalCase,citedOriginal,bankAcceptance,previewQueue,contractCommentCase,commentCase,supplierCase,pdfCase,calendarCase,wordCase,folioCase,priorCase,trailCase,timingCase,trialCase,intakeScopes,entityCase,navCase,designCase,compareCase,mandateCase,mandateCalendarCase,bankPartyCase,warrantyCase,ticketCase,photoCase,signingCase,inspectionCase,phaseEvidenceCase,paymentChangeCase,paymentEditionCase,paymentOpinionCase,releaseCase,sampleDesk,paymentCase,supplementCase,peerCase,fieldCase,installmentCase,replayCase,recoveringCase,
                 privateOriginals,privateAddendum,reviewDecisionCase,invoiceConflict,invoiceSource,invoiceApproval,claimPairCase,invoiceCodeHistory,maskedInvoice,legacyMask,legacyTransfer,partialTransfer,visibilityCase,accountReview,performanceCase,qualityImageCase,reinspectionGap,brokenPayment,waitingCase,pointCase].some(Boolean);
 const legacyCase = legacyMask || legacyTransfer;
 const isolatedPaperOrigin=(registerCase && process.env.AUDIT_ISOLATED_REGISTER_ORIGIN) || (numberCase && process.env.AUDIT_ISOLATED_NUMBER_ORIGIN) || (formCase && process.env.AUDIT_ISOLATED_FORM_ORIGIN) || (partyCase && process.env.AUDIT_ISOLATED_PARTY_ORIGIN) || (useCase && process.env.AUDIT_ISOLATED_USE_ORIGIN) || (retestCase && process.env.AUDIT_ISOLATED_RETEST_ORIGIN) || (qualityCase && process.env.AUDIT_ISOLATED_QUALITY_ORIGIN) || (warrantyCase && process.env.AUDIT_ISOLATED_WARRANTY_ORIGIN) || (revisionCase && process.env.AUDIT_ISOLATED_COMPARISON_ORIGIN) || (boardCase && process.env.AUDIT_ISOLATED_BOARD_ORIGIN);
@@ -371,6 +372,9 @@ try {
     await checkPrior({root,call,evaluate,wait},priorCase,process.env.AUDIT_PRIOR_REV);
   } else if (navCase) {
     await checkNavigation({root,call,evaluate,wait},navCase);
+  } else if (paymentRequest) {
+    const {checkPaymentRequest}=await import('./payment-request.mjs');
+    await checkPaymentRequest({root,call,evaluate,wait},paymentRequest);
   } else if (designCase) {
     await checkReviewDesign({root,call,evaluate,wait},designCase);
   } else if (traceCase) {
@@ -1906,7 +1910,7 @@ try {
     assert.deepEqual((await get('')).decisions,[]);
     if (process.argv.includes('--live')) {
       await click('保留 R1 并重新审计','document.querySelector("#review-error")');
-      await wait('document.querySelector("#version").value==="2" && document.querySelector("#case-status").textContent==="待验收"','recalculated I02',240000);
+      await wait('document.querySelector("#version").value==="2" && document.querySelector("#case-status").textContent==="待复核"','recalculated I02',240000);
       const next=await get('/reports/2');
       assert.ok(next.report.findings.some(f=>f.rule==='I02' && f.status==='risk'));
       assert.equal(next.report.graph.prior_invoices[0].case_id,prior);
@@ -2031,7 +2035,7 @@ try {
       assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'database wait at '+width);
     }
     await writeFile(process.env.SYNTHETIC_WRITER_OBSERVED,'visible');
-    await wait('document.querySelector("#version").value==="1" && document.querySelector("#case-status").textContent==="待验收"','same job completed after the writer released',30000);
+    await wait('document.querySelector("#version").value==="1" && document.querySelector("#case-status").textContent==="待复核"','same job completed after the writer released',30000);
     assert.ok(await evaluate('!document.querySelector("#progress-panel").textContent.includes("等待数据库写入")'));
     console.log('PASS · Desktop and mobile showed the storage wait and resumed at the first completed workpaper');
   } else if (recoveringCase) {
@@ -2043,7 +2047,7 @@ try {
     await call('Page.navigate',{url:root+'/w/'+workspace+'/workpaper/'+recoveringCase});
     await wait('document.querySelector("#checkpoint-totals")?.textContent.includes("R1 专家响应已保存")','persisted expert checkpoint');
     assert.ok(await evaluate('document.querySelector("#progress-panel progress").value===96 && document.querySelector("#report-tools").hidden'));
-    await evaluate('document.querySelector("#checkpoint-files details").open=true');
+    await evaluate('document.querySelector("#file-progress").click();document.querySelector("#checkpoint-files details")?.querySelector("summary").click()');
     for (const width of [1440,1024,820,768,390,320]) {
       await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<600});
       assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1 && !!document.querySelector("#checkpoint-files a")'),'saved expert response at '+width);
@@ -2275,6 +2279,8 @@ try {
     assert.ok(await evaluate('document.querySelector("#case-title").textContent==='+JSON.stringify(match.title)));
     console.log('PASS · '+rule+' links a signed payment to its exact historical revision and printed transfer reference across six viewport widths');
   } else if (sampleDesk) {
+    await wait('!document.querySelector("#desk").hidden && !!document.querySelector("#desk-object")','workbench scope');
+    await evaluate('document.querySelector("#desk-object").value="legacy";document.querySelector("#desk-object").dispatchEvent(new Event("change"))');
     await wait('!!document.querySelector(".case-link")','seeded workbench');
     for (const width of [1440,1024,820,768,390,320]) {
       await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<600});
@@ -2343,7 +2349,9 @@ try {
       const {root:dom} = await call('DOM.getDocument');
       const {nodeId} = await call('DOM.querySelector',{nodeId:dom.nodeId,selector:'#upload-files'});
       await call('DOM.setFileInputFiles',{nodeId,files:[file]});
-      await evaluate('document.querySelector("#upload-title").value="合成演练 · 三单合订"; document.querySelector("#upload-form").requestSubmit()');
+      await evaluate('document.querySelector("#upload-title").value="合成演练 · 三单合订";document.querySelector("#upload-department").value="演练采购部";document.querySelector("#payment-payer").value="青禾演练采购中心";document.querySelector("#payment-total").value="11300.00";document.querySelector("#add-payee").click()');
+      const allocations=[{name:'云桥演练设备中心',amount:'10000.00',reference:'YL-HT-071'},{name:'演练运输服务中心',amount:'1300.00'}];
+      await evaluate('for (const [i,row] of '+JSON.stringify(allocations)+'.entries()) for (const [key,value] of Object.entries(row)) document.querySelectorAll("#payment-rows fieldset")[i].querySelector("[data-field="+key+"]").value=value;document.querySelector("#upload-form").requestSubmit()');
       await wait('location.hash.includes("/case/") && !!document.querySelector("#progress-panel progress")','submitted');
       const activePath = await evaluate('Team.cases()+"/"+state.detail.id');
       await evaluate('document.querySelector("#nav-desk").click()');
@@ -2353,18 +2361,19 @@ try {
       await wait('performance.getEntriesByType("resource").filter(r=>new URL(r.name).pathname==='+JSON.stringify(activePath)+').length>=2','automatic progress refresh');
       await evaluate('document.querySelector(".preview-open").click()');
       await wait('document.querySelector("#checkpoint-totals")?.textContent.includes("已分页 3 页") && !!document.querySelector(".checkpoint-active")','saved pagination and active model page',120000);
-      await evaluate('window.trainingProgressRow=document.querySelector(".checkpoint-document");window.trainingProgressRow.open=true');
+      await evaluate('document.querySelector("#file-progress").click();window.trainingProgressRow=document.querySelector(".checkpoint-more");window.trainingProgressRow.open=true');
       const range = await evaluate('fetch(document.querySelector(".checkpoint-pages a").href,{headers:{Range:"bytes=0-7"}}).then(async r=>[r.status,(await r.arrayBuffer()).byteLength,!!r.headers.get("ETag")])');
       assert.deepEqual(range,[206,8,true]);
       await wait('[...document.querySelectorAll(".checkpoint-pages span")].some(s=>s.textContent.includes("已记录视觉复检"))','stored visual check',240000);
-      await wait('document.querySelector("#case-status")?.textContent==="待验收"','multimodal audit', 540000);
-      assert.ok(await evaluate('window.trainingProgressRow===document.querySelector(".checkpoint-document") && window.trainingProgressRow.open'));
+      await wait('document.querySelector("#case-status")?.textContent==="待复核"','multimodal audit', 540000);
+      assert.ok(await evaluate('window.trainingProgressRow===document.querySelector(".checkpoint-more") && window.trainingProgressRow.open'));
       assert.ok(await evaluate('document.querySelector("#checkpoint-totals").textContent.includes("已提取 3 页") && !document.querySelector(".checkpoint-active")'));
       for (const width of [1440,1024,820,768,320,390]) {
         await call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<600});
         assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'expanded employee progress at '+width);
       }
       console.log('PASS · Saved per-page extraction and visual checks, verified live preview and preserved expanded document');
+      await evaluate('document.querySelector("#checkpoint-dialog [data-close]").click()');
       assert.ok(await evaluate('document.querySelector("#report-tools").hidden'),'employee scope');
       await evaluate('document.querySelector("#quick-open").click()');
       await wait('document.querySelector("#quick-dialog").open','employee commands');
@@ -2401,14 +2410,16 @@ try {
       console.log(JSON.stringify({gaps:report.report.graph.gaps, pending:report.report.graph.facts.filter(f=>!['anchored','confirmed'].includes(f.status)).map(f=>[f.page,f.field,f.status]), rules:report.report.findings.filter(f=>f.status!=='ok').map(f=>[f.rule,f.detail])}));
       assert.ok(term || report.report.graph.gaps.some(printedTerm),'the printed payment term is cited or marked as an extraction gap');
       const status = rule => report.report.findings.find(f=>f.rule===rule)?.status;
-      assert.equal(status('M02'),termVerified?'ok':'missing','the amount comparison depends on the verified full-settlement term');
+      assert.equal(status('F01'),'ok','the submitted total matches its two recipients');
+      assert.deepEqual(report.report.graph.payment_request.recipients.map(r=>r.amount),['10000.00','1300.00']);
+      assert.deepEqual(report.report.findings.filter(f=>f.rule==='F03').map(f=>f.status),['missing','missing'],'the single supplier packet does not establish the split amount or a second payee');
       assert.ok(['missing','risk'].includes(status('H01')),'the unsigned contract has outstanding effectiveness evidence');
       assert.ok(['missing','risk'].includes(status('H02')),'the delivery form lacks signed evidence of final acceptance');
       assert.equal(status('H04'),'missing','payment still needs the contract and final acceptance');
-      const calcCount = report.report.findings.flatMap(f=>f.calculations || []).length;
-      assert.ok(calcCount >= (termVerified ? 3 : 1), 'operand-linked audit');
-      await evaluate('const detailEl = document.querySelector("#case-panel .formula .ref"); for (let a=detailEl.parentElement; a; a=a.parentElement) if(a.tagName==="DETAILS") a.open=true; detailEl.click()');
-      await wait('document.querySelector("#page-dialog").open && !!document.querySelector(".evidence-row.located")','operand citation');
+      const billFact=report.report.graph.facts.find(f=>f.field==='buyer' && f.page===2 && f.source_line);
+      assert.ok(billFact);
+      await evaluate('window.openFixturePage=()=>openPage('+JSON.stringify(billFact.doc)+','+billFact.page+','+JSON.stringify(billFact.id)+');openFixturePage()');
+      await wait('document.querySelector("#page-dialog").open && !!document.querySelector(".evidence-row.located")','invoice buyer citation');
       const sourceUrl = await wait('document.querySelector("#page-dialog img")?.naturalWidth && document.querySelector("#page-dialog .source-tools > a").href','verified source image loaded');
       assert.equal(new URL(sourceUrl).searchParams.get('rev'),'1');
       const page = /\/documents\/(d[0-9]+)\/pages\/([0-9]+)$/.exec(new URL(sourceUrl).pathname);
@@ -2418,14 +2429,14 @@ try {
       await evaluate('document.querySelector("#page-dialog").close()');
       try {
         await writeFile(temporaryPage,Buffer.from('changed local test fixture'));
-        await evaluate('detailEl.click()');
-        await wait('document.querySelector("#page-dialog [role=alert]")?.textContent.includes("原页加载失败")','changed test image refused');
+        await evaluate('openFixturePage()');
+        await wait('document.querySelector("#page-dialog .source-error")?.textContent.includes("摘要不符")','altered page refused with its integrity error');
         assert.ok(await evaluate('!document.querySelector("#page-dialog input:enabled")'));
       } finally {
         await writeFile(temporaryPage,savedPage);
         await evaluate('if(document.querySelector("#page-dialog").open) document.querySelector("#page-dialog").close()');
       }
-      await evaluate('detailEl.click()');
+      await evaluate('openFixturePage()');
       await wait('!!document.querySelector("#page-dialog input:enabled")','verified bytes restored for review');
       await evaluate('document.querySelector("#page-dialog").close()');
       let revision = 1;
@@ -2447,7 +2458,7 @@ try {
         } finally { await writeFile(originalFile,bytes); }
         await evaluate('document.querySelector("#review-form").requestSubmit()');
         revision++;
-        await wait('document.querySelector("#version").value==="2" && document.querySelector("#case-status").textContent==="待验收"','confirmed report rebuilt',240000);
+        await wait('document.querySelector("#version").value==="2" && document.querySelector("#case-status").textContent==="待复核"','confirmed report rebuilt',240000);
         await evaluate('location.hash='+JSON.stringify(detail+'?rev=2&fact='+encodeURIComponent(bill.id)));
         await wait('document.querySelector("#page-dialog").open && !!document.querySelector(".located .field-source-check")','field source receipt in the workpaper');
         const certificate = await evaluate('(()=>{const d=document.querySelector(".located .field-source-check");d.open=true;return [d.textContent,d.querySelector("a").href]})()');
@@ -2464,16 +2475,17 @@ try {
         await click('记录所选引文的核图意见','document.querySelector("#page-dialog")');
         await evaluate('document.querySelector("#review-decision input[value=dispute]").click();document.querySelector("#review-note").value="合成演练，审计员对该合同结算条款的取值提出异议。";document.querySelector("#review-form").requestSubmit()');
         revision++;
-        await wait('document.querySelector("#version").value==='+JSON.stringify(String(revision))+' && document.querySelector("#case-status").textContent==="待验收"','recalculated workpaper after dispute',240000);
+        await wait('document.querySelector("#version").value==='+JSON.stringify(String(revision))+' && document.querySelector("#case-status").textContent==="待复核"','recalculated workpaper after dispute',240000);
         const revised = await evaluate('fetch("/api/w/'+path[1]+'/cases/'+path[3]+'/reports/'+revision+'").then(r=>r.json()).then(b=>b.report)');
         assert.equal(revised.graph.facts.find(f=>f.id===term.id)?.status,'disputed');
-        assert.equal(revised.findings.find(f=>f.rule==='M02')?.status,'missing');
+        assert.equal(revised.findings.find(f=>f.rule==='F03')?.status,'missing');
         assert.equal(revised.result.verdict,'review');
       }
-      await click('填写验收意见');
+      await click('审核本笔付款');
+      assert.equal(await evaluate('document.querySelectorAll("#review-context .review-payees li").length'),2);
       const note = disputeTerm ? '合成演练，对结算条款取值有异议，请复核。' : '合成演练，请复核合同生效与终验签认的依据。';
       await evaluate('document.querySelector("#review-decision input[value=escalate]").click();document.querySelector("#review-note").value='+JSON.stringify(note)+';document.querySelector("#review-form").requestSubmit()');
-      await wait('document.querySelector("#case-status").textContent==="待复核"','auditor referral');
+      await wait('document.querySelector("#case-status").textContent==="待第二人复核"','auditor referral');
       assert.equal(await evaluate('fetch("/api/w/'+path[1]+'/cases/'+path[3]+'").then(r=>r.json()).then(c=>c.decisions.at(-1).decision)'),'escalate');
       const usageUrl = '/api/workspaces/'+path[1]+'/team';
       const usageAtSignoff = await evaluate('fetch('+JSON.stringify(usageUrl)+').then(r=>r.json()).then(d=>d.usage)');
@@ -2491,9 +2503,9 @@ try {
       await wait('document.querySelector("#account-title")?.textContent==="加入企业"','auditor invited');
       if (!await evaluate('!!document.querySelector("#account input[name=name]")')) await click('创建账号并接受邀请');
       await entry({name:'陆复核',login:'ui.second.auditor',password});
-      await wait('document.querySelector("[data-metric=in_review] strong")?.textContent==="1" && !document.querySelector("#desk").hidden','peer inbox');
-      await evaluate('document.querySelector("[data-metric=in_review]").click()');
-      await wait('document.querySelector("[data-filter=in_review]").getAttribute("aria-pressed")==="true" && document.querySelectorAll(".case-link").length===1','filtered review queue');
+      await wait('document.querySelector("[data-metric=pending_review] strong")?.textContent==="1" && !document.querySelector("#desk").hidden','peer inbox');
+      await evaluate('document.querySelector("[data-metric=pending_review]").click()');
+      await wait('document.querySelector("[data-filter=pending_review]").getAttribute("aria-pressed")==="true" && document.querySelectorAll(".case-link").length===1','filtered review queue');
       await evaluate('document.querySelector(".case-link").click()');
       await wait('!!document.querySelector(".peer-panel button")','independent reviewer can sign');
       await click('填写复核意见');
@@ -2502,7 +2514,8 @@ try {
       const peerNote = disputeTerm ? '合成演练，请补交载明结算条款的资料。' : '合成演练，请补交双方签署的合同和已签认的终验资料。';
       await evaluate('document.querySelector("#peer-note").value='+JSON.stringify(peerNote)+';document.querySelector("#peer-decision").value="return";document.querySelector("#peer-form").requestSubmit()');
       await wait('document.querySelector("#peer-error").textContent.includes("勾选")','actual findings required');
-      const peerRule = disputeTerm ? 'M02' : 'H01';
+      assert.equal(await evaluate('document.querySelectorAll("#peer-payment li").length'),2);
+      const peerRule = disputeTerm ? 'F03' : 'H01';
       const selected = await evaluate('(()=>{const row=[...document.querySelectorAll(".peer-finding")].find(r=>r.textContent.includes('+JSON.stringify(peerRule)+'));row.querySelector("input").click();return [row.querySelector("input").value,row.querySelector("a").href]})()');
       assert.equal(new URL(selected[1]).searchParams.get('rev'),String(revision));
       assert.equal(new URL(selected[1]).searchParams.get('finding'),selected[0]);
@@ -2512,7 +2525,7 @@ try {
       }
       await evaluate('document.querySelector("#peer-form").requestSubmit()');
       revision++;
-      await wait('!document.querySelector("#peer-dialog").open && document.querySelector("#case-status").textContent==="已归档" && document.querySelector("#version").value==='+JSON.stringify(String(revision)),'independent peer signed');
+      await wait('!document.querySelector("#peer-dialog").open && document.querySelector("#case-status").textContent==="已驳回" && document.querySelector("#version").value==='+JSON.stringify(String(revision)),'independent peer signed');
       const history = await evaluate('fetch("/api/w/'+path[1]+'/cases/'+path[3]+'").then(r=>r.json()).then(c=>c.decisions)');
       assert.deepEqual(history.map(s=>s.decision),['escalate','return']);
       assert.notEqual(history[0].actor,history[1].actor);

@@ -4,7 +4,8 @@ const state = {cases: [], filter: 'all', detail: null, bundle: null, tab: 'repor
 let displayedPaper = null;
 const ruleChecks = new WeakMap();
 const labels = {
-  queued: '排队中', running: '处理中', ready: '待验收', in_review: '待复核', closed: '已归档', failed: '已中断',
+  queued: '排队中', running: '处理中', ready: '待复核', in_review: '待第二人复核', closed: '已归档', failed: '处理已中断',
+  pending_review: '待复核', approved: '已通过', returned: '已驳回',
   prepare: '资料分页', extract: '多模态解析', graph: '证据建图', controls: '规则执行', expert: '专家复核',
   attestation: '人工核图', pass: '建议通过', review: '需要人工校验', reject: '建议不通过',
   ok: '相符', issue: '问题', risk: '风险', missing: '证据不足', anchored: '已匹配文字层',
@@ -15,8 +16,8 @@ const tabs = {report: '审计结论', evidence: '原件与引文', graph: '知�
 const travelProfile = 'cn-travel-reimbursement/v1';
 const bankProfile = 'cn-bank-contract-payment/v1';
 const performanceProfile = 'cn-contract-performance/v1';
-const profileName = profile => IntakeProfiles.find(p=>p.id===profile)?.label || profile;
-const tone = {ready: 'risk', in_review: 'risk', closed: 'ok', failed: 'issue', pass: 'ok', review: 'risk', reject: 'issue',
+const profileName = profile => profile===PaymentApplication.profile?'付款申请':IntakeProfiles.find(p=>p.id===profile)?.label || profile;
+const tone = {ready: 'risk', in_review: 'risk', pending_review: 'risk', approved: 'ok', returned: 'issue', failed: 'issue', pass: 'ok', review: 'risk', reject: 'issue',
   visual: 'risk', unsupported: 'issue', disputed: 'issue', confirmed: 'ok', anchored: 'ok'};
 const statusName = value => labels[value] || value;
 function appendHumanReview(row, result, className) {
@@ -52,6 +53,11 @@ function tag(value) {
   const badge = el('span', statusName(value), 'tag ' + (tone[value] || value));
   badge.dataset.state = value;
   return badge;
+}
+function caseStatus(task) {
+  if (task.status !== 'closed') return tag(task.status);
+  const decision = task.decision || task.decisions?.find(d=>d.rev===task.rev)?.decision;
+  return tag(task.workflow_status || ({approve:'approved',return:'returned'})[decision] || 'pending_review');
 }
 function action(label, callback, className = '') {
   const node = el('button', label, className);
@@ -116,24 +122,23 @@ function peekButton(row,sequence) {
 function renderList() {
   const list = $('#case-list');
   const visible = state.cases;
-  const header = box('ledger-header ledger-row', ...['任务名称','处理状态','审计结果', $('#desk-sort').value === 'updated' ? '最近更新' : '提交时间',''].map(label => el('span', label)));
+  const header = box('ledger-header ledger-row', ...['任务名称','审核状态','AI 建议', $('#desk-sort').value === 'updated' ? '最近更新' : '提交时间',''].map(label => el('span', label)));
   list.replaceChildren(header);
   for (const row of visible) {
     const {title,training} = caseName(row);
-    const metadata = el('span', [training ? '合成演练' : '', profileName(row.profile)].filter(Boolean).join(' · '), 'small case-meta');
-    const status = box('', tag(row.status));
+    const metadata = el('span', [training ? '合成演练' : '',row.payer ? row.payer+' · ¥'+PaymentApplication.display(PaymentApplication.cents(row.payment_total))+' · '+row.recipient_count+' 行收款':profileName(row.profile)].filter(Boolean).join(' · '), 'small case-meta');
+    const status = box('', caseStatus(row));
     if (row.status === 'running') status.append(el('small', row.progress + '%', 'small'));
-    const result = row.decision ? '人工' + statusName(row.decision) :
-      (row.verdict ? statusName(row.verdict) : '等待结果');
+    const result = row.verdict ? statusName(row.verdict) : '尚无建议';
     const verdict = box('row-result', el('span',result));
-    verdict.dataset.verdict = row.decision || row.verdict || '';
+    verdict.dataset.verdict = row.verdict || '';
     if (row.issues || row.risks) verdict.append(el('small',
       [row.issues ? row.issues+' 项问题' : '', row.risks ? row.risks+' 项风险' : ''].filter(Boolean).join(' · '),'small'));
     const icon = box('case-glyph',glyph(row.profile===bankProfile || row.profile===travelProfile ? 'receipt' : 'journal-text'));
     list.append(box('ledger-row', box('case-name',icon,box('',title,metadata)), status, verdict,
       el('span', time($('#desk-sort').value==='updated' ? row.updated : row.created), 'small row-date'),peekButton(row,visible)));
   }
-  if (!visible.length) list.append(el('p', state.filter === 'all' && !$('#case-search').value && !$('#desk-profile').value ? '还没有任务，选择「新建审计」上传资料。' : '当前筛选条件下没有任务。', 'empty'));
+  if (!visible.length) list.append(el('p', state.filter === 'all' && !$('#case-search').value && !$('#desk-profile').value ? '还没有任务，选择「新建付款申请」上传资料。' : '当前筛选条件下没有任务。', 'empty'));
   for (const button of document.querySelectorAll('[data-filter]')) {
     button.setAttribute('aria-pressed', String(button.dataset.filter === state.filter));
   }
@@ -708,6 +713,14 @@ function citation(ref,finding) {
     return Team.paperLink(label,prior.case_id,'button ref',new URLSearchParams({rev:String(prior.rev),fact:prior.fact}));
   }
   const source = index?.nodes.get(ref);
+  if (source?.type==='payment_request' || source?.type==='payment_recipient') {
+    const row=source.type==='payment_recipient', target=row?'payment-recipient-'+source.line:'payment-sheet';
+    const amount=PaymentApplication.display(PaymentApplication.cents(row?source.amount:source.total));
+    return action((row?'申请第 '+source.line+' 行':'付款申请')+' · '+source.label+' · ¥'+amount,()=>{
+      const element=document.getElementById(target);
+      if (element && !element.hidden) {element.focus({preventScroll:true});element.scrollIntoView({block:'center'});}
+    },'ref');
+  }
   if (['pdf_signature_purpose','signed_inspection_reference','inspection_report_reading','inspection_report_date','inspection_receipt_line'].includes(source?.type))
     return SignaturePurposes.citation(state.bundle.report,finding,ref,state.bundle.rev) || el('span','签名原因与所属原件待核','small');
   if (['acceptance_signer_date','acceptance_clock_line'].includes(source?.type)) {
@@ -808,9 +821,11 @@ function sourceList() {
   const graph = state.bundle?.report.graph;
   const documents = graph?.documents || state.detail.documents;
   const panel = box('panel source-library',box('archive-heading',el('h2','提交资料'),el('small',documents.length+' 份原件')));
+  let preview;
   for (const item of documents) {
     const pages = OriginalReader.pageNumbers(item,graph);
-    const open = action('',()=>openPage(item.id,pages[0]),'archive-open');
+    const open = action('',()=>preview?preview.show(item,pages[0]):openPage(item.id,pages[0]),'archive-open');
+    open.dataset.attachment=item.id;open.id='attachment-nav-'+item.id;
     open.disabled = !pages.length;
     const format = item.ext.slice(1).toUpperCase();
     const icon = box('archive-icon',glyph('file-earmark-text'),el('small',format));
@@ -828,6 +843,10 @@ function sourceList() {
     info.setAttribute('aria-label','存证摘要 '+item.name); info.title = '存证摘要';
     info.setAttribute('aria-expanded','false'); info.setAttribute('aria-controls',receipt.id); info.append(glyph('receipt'));
     panel.append(box('source-doc archive-file',open,download,info,receipt));
+  }
+  if (graph && state.tab==='evidence') {
+    preview=AttachmentPreview.create(panel,graph,documents);
+    return preview.root;
   }
   return panel;
 }
@@ -1206,7 +1225,7 @@ function reportPanel() {
       human.append(invoiceApproval(state.bundle.invoice_approval,decision.invoice_check_hash));
     conclusion.append(human);
   } else if (state.detail.status === 'ready' && state.detail.rev === state.bundle.rev) {
-    header.append(action('填写验收意见', () => openReview(null), 'primary'));
+    header.append(action(report.graph.payment_request?'审核本笔付款':'填写验收意见', () => openReview(null), 'primary'));
   } else header.append(el('span',state.detail.rev===state.bundle.rev?'当前状态暂不能验收':'历史底稿','paper-readonly'));
   const priorities = priorityFindings(report.findings);
   if (priorities.length) conclusion.append(priorityQueue(priorities,report,state.bundle.rev));
@@ -1215,7 +1234,7 @@ function reportPanel() {
   if (peer) review.append(peer);
   if (report.supplement) review.append(returnComparison(report,state.bundle.rev));
   if (performance.length) {
-    const heading=box('performance-heading',el('h2','合同履约审查'));
+    const heading=box('performance-heading',el('h2',report.graph.payment_request?'本次付款的合同与验收依据':'合同履约审查'));
     const acceptance=performance.find(f=>f.rule==='H02');
     const index=graphIndex(report.graph);
     if (acceptance && index.nodes.has('finding/'+acceptance.id) &&
@@ -1503,8 +1522,13 @@ function renderCase(forcePanel = false) {
   const data = state.detail;
   OriginalReader.sync();
   $('#case-title').textContent = data.title;
-  $('#case-meta').textContent = profileName(data.profile) + ' · ' + time(data.created) + ' 提交';
-  $('#case-status').replaceChildren(tag(data.status));
+  $('#case-meta').textContent = data.payment_request ? '付款审核 · '+profileName(data.payment_request.scope) : '历史资料底稿 · '+profileName(data.profile);
+  $('#case-submitter').textContent=data.submitter_name || '未记录';
+  $('#case-department').textContent=data.submitter_department || '未记录';
+  const arrival=$('#case-arrival');arrival.dateTime=data.created;
+  arrival.textContent=new Date(data.created).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+  PaymentApplication.render(data,state.bundle);
+  $('#case-status').replaceChildren(caseStatus(data));
   const progress = $('#progress-panel');
   progress.hidden = !!state.bundle && ['ready','closed','in_review'].includes(data.status) && !data.error && !data.waiting_for_database;
   progress.replaceChildren(box('panel-head', el('strong', statusName(data.stage)), el('span', data.progress + '%', 'mono')));
@@ -1582,6 +1606,8 @@ function clearCaseView() {
   OriginalReader.sync();
   displayedPaper = null;
   PageProgress.reset();
+  $('#payment-sheet').hidden=true;$('#payment-sheet').replaceChildren();delete $('#payment-sheet').dataset.sheet;
+  for (const id of ['case-submitter','case-department','case-arrival']) $('#'+id).textContent='';
   $('#supplement-family').hidden = true; $('#supplement-family').replaceChildren();
   for (const id of ['case-panel','case-title','case-meta','case-status','progress-panel','page-content'])
     $('#'+id).replaceChildren();
@@ -1910,6 +1936,8 @@ function reviewContext(facts) {
   const version = el('span','R'+rev,'review-version');
   version.setAttribute('aria-label','底稿版本 R'+rev);
   context.replaceChildren(box('review-case-heading',glyph('journal-text'),el('strong',state.detail.title),version));
+  const request=report.graph.payment_request;
+  if (request && !facts) context.append(PaymentApplication.summary(request));
   if (facts) {
     const chosen = el('ul','','review-source-list');
     const index = graphIndex(report.graph);
@@ -1938,14 +1966,16 @@ function reviewContext(facts) {
 function openReview(facts,reviewVisibility=false) {
   state.review = {id: state.detail.id, rev: state.bundle.rev, facts};
   $('#review-error').textContent = '';
-  $('#review-title').textContent = facts ? '记录原图核验' : '人工验收';
+  $('#review-title').textContent = facts ? '记录原图核验' : state.bundle.report.graph.payment_request?'本笔付款审核':'人工验收';
   reviewContext(facts);
   const decisions = $('#review-decision'); decisions.replaceChildren();
   decisions.closest('fieldset').disabled=false;
-  $('#review-legend').textContent = facts ? '原图核验决定' : '验收决定';
+  const instruction=state.bundle.report.graph.payment_request;
+  $('#review-legend').textContent = facts ? '原图核验决定' : instruction?'整笔付款决定':'验收决定';
   for (const value of facts ? ['confirm','dispute'] : ['approve','return','escalate']) {
     const {label,icon} = reviewDecisions[value];
     const radio = el('input'); radio.type='radio'; radio.name='decision'; radio.value=value; radio.required=true;
+    if (value==='approve' && instruction) radio.disabled=PaymentApplication.difference(instruction)!==0n;
     radio.checked=reviewVisibility && value==='confirm';
     const tile = el('label','','review-choice');
     tile.append(glyph(icon),radio,el('span',label)); decisions.append(tile);
@@ -2217,7 +2247,11 @@ $('#upload-form').addEventListener('submit', async event => {
   const workspace=Team.current?.id;
   const files = [...$('#upload-files').files]; const data = new FormData();
   data.append('title', $('#upload-title').value);
-  data.append('profile', $('#upload-profile').value);
+  const payment=!$('#payment-entry').disabled;
+  data.append('profile', payment?PaymentApplication.profile:$('#upload-profile').value);
+  if (payment) data.append('payment_request',JSON.stringify(PaymentApplication.read()));
+  if (!Team.current && $('#upload-submitter').value.trim()) data.append('submitter_name',$('#upload-submitter').value.trim());
+  if ($('#upload-department').value.trim()) data.append('submitter_department',$('#upload-department').value.trim());
   const button = $('#submit-files'); button.disabled = true; button.textContent = '正在提交…';
   try {
     const parent = state.intakeParent;
@@ -2231,7 +2265,7 @@ $('#upload-form').addEventListener('submit', async event => {
       for (const input of retained) data.append('retain',input.value);
     }
     state.key ||= crypto.randomUUID();
-    const url = Team.cases()+(parent?'/'+parent.id+'/supplements':'');
+    const url = parent?Team.cases()+'/'+parent.id+'/supplements':Desk.tenantPath('payment-requests');
     const {id} = await api(url, {method:'POST', headers:{'Idempotency-Key':state.key}, body:data});
     if (workspace !== Team.current?.id) return;
     $('#upload-dialog').close(); resetIntake(); location.hash = Team.hash('case/' + id);
@@ -2240,6 +2274,7 @@ $('#upload-form').addEventListener('submit', async event => {
 });
 for (const button of document.querySelectorAll('[data-close]')) button.addEventListener('click', () => button.closest('dialog').close());
 Desk.bind();
+PaymentApplication.bind();
 PeerReview.bind();
 $('#version').addEventListener('change', () => { chooseRevision(Number($('#version').value)); refresh(); });
 window.addEventListener('hashchange', () => {

@@ -20,9 +20,8 @@
     const inCase = visible($('#case')) && state.detail && route.page === 'case/'+state.detail.id && route.id === (Team.current?.id || null);
     if (inCase) {
       if (visible($('#progress-panel'))) add('当前任务','查看处理进度','clock-history',()=>jump($('#progress-panel')));
-      if (visible($('#file-progress'))) add('当前任务','逐份资料进度','file-earmark-text',()=>{
-        const panel=$('#file-progress'); panel.open=true; jump(panel.querySelector('summary'));
-      }, '', '解析 页数 进度');
+      if (visible($('#file-progress'))) add('当前任务',$('#file-progress strong').textContent,'file-earmark-text',
+        ()=>$('#file-progress').click(), '', '逐份资料进度 资料处理记录 解析 页数 进度');
       if (paper) {
         const guarantees=paper.report.findings.filter(f=>f.advance_guarantee);
         const payments=guarantees.filter(f=>f.rule==='H05');
@@ -79,9 +78,9 @@
         }
       }
     }
-    if (visible($('#new-case'))) add('工作区','新建审计','plus-lg',()=>$('#new-case').click(), '', '上传 PDF Word 图片 发票 合同');
+    if (visible($('#new-case'))) add('工作区','新建付款申请','plus-lg',()=>$('#new-case').click(), '', '上传 PDF Word 图片 发票 合同');
     if (visible($('#desk'))) {
-      for (const [filter,label,icon,words] of [['active','查看处理中任务','clock-history','进度'],['attention','有疑点待验收','eye','问题 风险 缺件'],['in_review','查看待复核任务','clipboard-check','人工']]) {
+      for (const [filter,label,icon,words] of [['processing','查看处理中任务','clock-history','进度 中断'],['pending_review','查看待复核任务','clipboard-check','人工 问题 风险 缺件'],['returned','查看已驳回任务','exclamation-diamond','退回 补件'],['approved','查看已通过任务','shield-check','通过']]) {
         const button=document.querySelector('[data-metric="'+filter+'"]');
         if (visible(button)) add('工作区',label,icon,()=>{button.click();button.focus();},button.querySelector('strong').textContent+' 项',words);
       }

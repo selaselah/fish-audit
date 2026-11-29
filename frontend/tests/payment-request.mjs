@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import {writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {accessibility,browserInput,size} from './review-screen.mjs';
+
+const q=selector=>'document.querySelector('+JSON.stringify(selector)+')';
+const label=raw=>'¥'+new Intl.NumberFormat('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(raw));
+
+// Read-only walkthrough of the watermarked two-recipient payment and three-page combined attachment.
+export async function checkPaymentRequest(ctx,id) {
+  const {root,call,evaluate,wait}=ctx,{click}=browserInput(ctx);
+  const response=await fetch(root+'/api/cases/'+id);
+  assert.equal(response.status,200);
+  const task=await response.json(), request=task.payment_request;
+  assert.ok(task.title.startsWith('合成演练') && request.recipients.length===2);
+  const rev=task.rev, paper=(await (await fetch(root+'/api/cases/'+id+'/reports/'+rev)).json()).report;
+  const invoice=paper.graph.facts.find(f=>f.field==='buyer' && paper.graph.documents_by_kind.invoice.includes(f.unit || f.doc));
+  assert.ok(invoice?.source_line?.rects?.length);
+  assert.ok(paper.findings.some(f=>f.rule==='F02' && f.status==='missing' && f.evidence.includes('payment/recipient/2')));
+  async function image(name) {
+    if (!process.env.AUDIT_UI_SHOTS) return;
+    const capture=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+    await writeFile(join(process.env.AUDIT_UI_SHOTS,name+'.png'),Buffer.from(capture.data,'base64'));
+  }
+  const widths=[1440,1024,820,768,390,320];
+  await call('Page.navigate',{url:root+'/app#desk'});
+  await wait(q('#queue-all strong')+'?.textContent.match(/^[0-9]/)','payment inbox');
+  assert.equal(await evaluate(q('#desk-object')+'.value'),'payment');
+  const counts=(await (await fetch(root+'/api/inbox?object=payment')).json()).counts;
+  for (const key of ['all','processing','pending_review','returned','approved']) {
+    assert.equal(await evaluate(q('[data-metric='+key+'] strong')+'.textContent'),counts[key].toLocaleString('zh-CN'));
+  }
+  assert.equal(counts.all,counts.processing+counts.pending_review+counts.returned+counts.approved);
+  for(const width of widths) {
+    await size(ctx,width);
+    if (width===1440 || width===390) await accessibility(ctx,'付款审核工作台 '+width);
+  }
+  await size(ctx,1440);
+  await click(q('#new-case'));
+  await wait(q('#upload-dialog')+'.open','payment application');
+  assert.equal(await evaluate('document.querySelectorAll("#payment-payer").length'),1);
+  await evaluate(q('#payment-total')+'.value="0.30";'+q('#add-payee')+'.click()');
+  await evaluate('[...document.querySelectorAll("#payment-rows [data-field=amount]")].forEach((el,i)=>{el.value=i?"0.20":"0.10";el.dispatchEvent(new Event("input",{bubbles:true}))})');
+  assert.equal(await evaluate(q('#payment-balance')+'.textContent'),'已分配 ¥0.30');
+  await evaluate(q('#payment-total')+'.value="0.29";'+q('#payment-total')+'.dispatchEvent(new Event("input",{bubbles:true}))');
+  assert.equal(await evaluate(q('#payment-balance')+'.textContent'),'已分配 ¥0.30 · 差额 ¥−0.01');
+  await click(q('#upload-dialog [data-close]'));
+  await call('Page.navigate',{url:root+'/workpaper/'+id+'?rev='+rev});
+  await wait(q('#payment-sheet')+'?.getClientRects().length && '+q('#version')+'?.value==='+JSON.stringify(String(rev)),'issued payment');
+  assert.equal(await evaluate(q('#case-submitter')+'.textContent'),task.submitter_name);
+  assert.equal(await evaluate(q('#case-department')+'.textContent'),task.submitter_department);
+  assert.equal(await evaluate(q('#case-arrival')+'.dateTime'),task.created);
+  assert.match(await evaluate(q('#payment-sheet')+'.textContent'),new RegExp(request.payer));
+  assert.deepEqual(await evaluate('[...document.querySelectorAll(".payee-name > strong")].map(e=>e.textContent)'),request.recipients.map(r=>r.name));
+  assert.deepEqual(await evaluate('[...document.querySelectorAll(".payee-amount > strong")].map(e=>e.textContent)'),request.recipients.map(r=>label(r.amount)));
+  await click('[...document.querySelectorAll("button")].find(e=>e.textContent==="审核本笔付款")');
+  assert.equal(await evaluate(q('#review-title')+'.textContent'),'本笔付款审核');
+  const lines=await evaluate('[...document.querySelectorAll(".review-payees li")].map(el=>el.textContent)');
+  request.recipients.forEach((r,i)=>assert.ok(lines[i].includes(r.name) && lines[i].includes(label(r.amount))));
+  await click(q('#review-dialog [data-close]'));
+  for (const width of widths) {
+    await size(ctx,width);
+    if ([1440,390].includes(width)) {
+      await evaluate('window.scrollTo({top:0,behavior:"instant"})');
+      await image('payment-request-'+width);
+      await click(q('#file-progress'));
+      await wait(q('#checkpoint-dialog')+'.open','file processing record');
+      await image('processing-records-'+width);
+      await click(q('#checkpoint-dialog [data-close]'));
+    }
+  }
+  await click(q('#tabs [data-tab=evidence]'));
+  await wait(q('.attachment-plane img')+'?.naturalWidth>0','preview first page');
+  for (const width of widths) {
+    await size(ctx,width);
+    await click(q('#attachment-keys summary'));
+    await wait(q('#attachment-keys')+'.open && '+q('[data-attachment-fact]')+'?.getClientRects().length','searchable original fields');
+    const field=q('#attachment-keys input');
+    await evaluate(field+'.value="发票抬头";'+field+'.dispatchEvent(new Event("input"))');
+    await click(q('[data-attachment-fact="'+invoice.id+'"]'));
+    await wait(q('.attachment-plane img')+'?.naturalWidth>0 && '+q('.attachment-caption')+'.textContent.includes("发票抬头")','invoice page loaded');
+    assert.equal(await evaluate(q('#attachment-page')+'.value'),String(invoice.page));
+    assert.equal(await evaluate(q('.archive-open[aria-pressed=true]')+'.dataset.attachment'),invoice.doc);
+    assert.equal(await evaluate('document.querySelectorAll(".attachment-plane svg rect").length'),invoice.source_line.rects.length);
+    if ([1440,390].includes(width)) {
+      await accessibility(ctx,'双栏原件与发票抬头 '+width);
+      await evaluate(q('.attachment-workspace')+'.scrollIntoView({block:"start",behavior:"instant"})');
+      await image('payment-sources-'+width);
+    }
+  }
+  console.log('PASS · 一笔付款、多个收款人、分币差额、整笔签收、处理记录、六种屏宽及合订原件页行导航');
+}

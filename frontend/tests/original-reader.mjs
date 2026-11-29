@@ -205,12 +205,13 @@ export async function checkOriginalReader(ctx,id,revision) {
     await press('#page-dialog [data-close]');
     await press('#tabs [data-tab="evidence"]');
     const tile=all('.archive-file')+'.find(n=>n.querySelector(".archive-name strong").textContent==='+JSON.stringify(doc.name)+')';
+    await evaluate(tile+'.querySelector(".archive-open").click()');
     assert.equal(await evaluate(all('.archive-file')+'.length'),report.graph.documents.length);
     if (doc.pages===3) await inspect(ctx,width,'.source-library','original-file-list');
     await evaluate(tile+'.querySelector(".archive-info").click()');
     assert.equal(await evaluate(tile+'.querySelector(".archive-hash:not([hidden]) code").textContent'),doc.sha256);
     assert.equal(await evaluate(tile+'.querySelector(".archive-download").href'),base+'/documents/'+doc.id+'/original?rev='+rev);
-    await evaluate(tile+'.querySelector(".archive-open").click()'); await pageLoaded(1);
+    await press('#attachment-full'); await pageLoaded(1);
     assert.equal(await evaluate(all('.evidence-row input:checked')+'.length'),0);
     assert.equal(await evaluate(picker+'.value'),'');
     if (width===1024) {
@@ -232,6 +233,7 @@ export async function checkOriginalReader(ctx,id,revision) {
     const single = report.graph.documents.find(d=>d.pages===1);
     if (single && width===1440) {
       await evaluate(all('.archive-file')+'.find(n=>n.querySelector("strong").textContent==='+JSON.stringify(single.name)+').querySelector(".archive-open").click()');
+      await press('#attachment-full');
       await wait(dialog+'.open && '+q('.page-image')+'?.naturalWidth>0','one-page original');
       assert.ok(await evaluate(q('#reader-navigation')+'.hidden && !document.querySelector(".reader-return")'));
       await press('#page-dialog [data-close]');

@@ -48,8 +48,12 @@ const PeerReview = {
     this.pending = {url:Team.cases()+'/'+detail.id+'/peer-review',rev:pin.rev,
       report_hash:pin.report_hash, signoff_hash:pin.signoff_hash};
     $('#peer-form').reset(); $('#peer-error').replaceChildren();
-    $('#peer-decision option[value="approve"]').disabled=false;
     $('#peer-origin').textContent = detail.title+' · R'+pin.rev+' · '+first.reviewer+' 转交：'+first.note;
+    const payment=$('#peer-payment'), request=bundle.report.graph.payment_request;
+    $('#peer-decision option[value="approve"]').disabled=!!request && PaymentApplication.difference(request)!==0n;
+    payment.hidden=!request;
+    payment.replaceChildren();
+    if (request) payment.append(PaymentApplication.summary(request));
     $('#peer-reviewer').value = Team.current ? Team.session.user.name : '';
     $('#peer-reviewer').readOnly = !!Team.current;
     const list = $('#peer-findings'); list.replaceChildren();

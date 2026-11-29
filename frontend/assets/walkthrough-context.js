@@ -1,11 +1,12 @@
 import {pointLabel} from './walkthrough-point.js';
 
-const screens = {home:'产品首页',desk:'审计工作台',case:'审计底稿',library:'证据检索',rules:'规则依据',team:'企业成员',account:'企业登录'};
-const sections = {main:'',sample:'采购底稿演示',payments:'分期案例',workflow:'采购审计案例',start:'新建审计'};
+const screens = {home:'产品首页',desk:'审核工作台',case:'审计底稿',library:'证据检索',rules:'规则依据',team:'企业成员',account:'企业登录'};
+const sections = {main:'',sample:'采购底稿演示',payments:'分期案例',workflow:'采购付款案例',start:'新建付款申请'};
+const deskQueues = {processing:'处理中',pending_review:'待复核',returned:'已驳回',approved:'已通过'};
 const caseTabs = {report:'审计结论',evidence:'原件与引文',graph:'知识图谱',activity:'执行记录'};
 const dialogs = {'page-dialog':'资料原页','sample-review':'演练原件','sample-compare':'原件对照','upload-dialog':'上传资料',
   'review-dialog':'人工验收','peer-dialog':'复核签收','amend-dialog':'补录原文','case-preview':'任务速览',
-  'quick-dialog':'快速定位','case-finder':'查找案例'};
+  'quick-dialog':'快速定位','case-finder':'查找案例','checkpoint-dialog':'资料处理记录'};
 const homeKeys = ['scene','slip','copy','edition','batch','record','pdf','carrier'];
 const caseKeys = ['view','stage','instrument','receipt','ticket','call','agreement','acceptance','finding','fact','prior','entry','filing','part'];
 const identifier = /^[a-zA-Z][a-zA-Z0-9_-]{0,95}$/;
@@ -66,6 +67,8 @@ export function captureContext(owner, element, pagePoint) {
     const route = Team.route();
     const screen = ['case','desk','library','rules','team','account'].find(id => !document.getElementById(id).hidden) || 'desk';
     context = {screen};
+    if (screen==='desk' && document.getElementById('desk-object').value==='legacy') context.object='legacy';
+    if (screen==='desk' && Object.hasOwn(deskQueues,state.filter)) context.queue=state.filter;
     if (screen==='desk' && owner?.id==='upload-dialog') {
       const profile=IntakeProfiles.find(p=>p.id===document.getElementById('upload-profile').value);
       if (profile) context.intake=profile.key;
@@ -77,6 +80,16 @@ export function captureContext(owner, element, pagePoint) {
       if (state.bundle?.report.case_id === cid) {
         context.rev = state.bundle.rev;
         context.tab = state.tab;
+        const attachment = element?.closest('[data-attachment-fact]');
+        if (attachment && state.tab==='evidence') {
+          const graph=graphIndex(state.bundle.report.graph), fact=graph.facts.get(attachment.dataset.attachmentFact);
+          if (fact && factID.test(fact.id)) {
+            const source={screen:'case',case_id:cid,rev:context.rev,tab:'evidence',dialog:'page-dialog',
+              doc:fact.doc,page:fact.page,params:{fact:fact.id},target:fileLabel(graph.documents.get(fact.doc)?.name)};
+            if (fact.source_line?.number>0) source.line=fact.source_line.number;
+            return source;
+          }
+        }
         context.params = knownParams(route.params, caseKeys);
         const view=context.params.view;
         const viewTab=view==='entities'?'graph':['execution','replay'].includes(view)?'activity':'report';
@@ -271,6 +284,7 @@ export function captureContext(owner, element, pagePoint) {
       doc:selected.fact.doc,page:selected.fact.page,line:selected.line,params:{fact:selected.fact.id},target:fileLabel(selected.doc.name)};
   }
   if (Object.hasOwn(dialogs, owner?.id)) context.dialog = owner.id;
+  if (owner?.id==='checkpoint-dialog') { context.anchor='checkpoint-title'; delete context.params; }
   if (element) {
     const fieldLabel=element.labels?.[0]?.cloneNode(true);
     fieldLabel?.querySelectorAll('input,select,textarea').forEach(control=>control.remove());
@@ -291,7 +305,7 @@ export function captureContext(owner, element, pagePoint) {
       file && control ? file+' · '+control : element.closest('.source-plane,#sample-review canvas') ? '原件页图' :
       element.closest('.evidence-row,.sample-records [data-ref]') ? '证据引文' :
       element.closest('.release-entry')?.querySelector('small')?.textContent);
-    const text = sourceLabel || element.getAttribute('aria-label') || fieldLabel?.textContent ||
+    const text = sourceLabel || element.dataset.caseField || element.getAttribute('aria-label') || fieldLabel?.textContent ||
       (element.matches('button,a,summary,label,h1,h2,h3,h4,[role=tab]') && element.textContent) || element.title;
     const label = text && text.replace(/\s+/g,' ').trim();
     const side=element.closest('#revision-comparison .revision-side')?.querySelector('h3')?.textContent;
@@ -323,7 +337,7 @@ export function describeContext(c) {
     c.anchor?.startsWith('retest-')?'复验回单核对 '+c.params.stage:
     c.anchor?.startsWith('quality-') && '验收款核对 '+c.params.stage);
   const limits=c.params?.view==='acceptance-limits' && '验收限值对照';
-  return [screen, c.example || sections[c.section], edition, caseTabs[c.tab], board, receipt, signing, limits, dialogs[c.dialog],
+  return [screen, deskQueues[c.queue], c.example || sections[c.section], edition, caseTabs[c.tab], board, receipt, signing, limits, dialogs[c.dialog],
     c.doc && (c.doc+' · 第 '+c.page+' 页'), c.line && '第 '+c.line+' 行', c.target, c.page_point && pointLabel(c.page_point)].filter(Boolean).join(' › ');
 }
 export function returnUrl(c, workspace) {
@@ -336,7 +350,12 @@ export function returnUrl(c, workspace) {
   }
   if (c.screen==='desk' && c.dialog==='upload-dialog' && ['contract','purchase','travel','payment'].includes(c.intake)) route.set('new',c.intake);
   const base = '/app'+(route.size?'?'+route:'')+'#' + (workspace ? 'w/'+workspace+'/' : '');
-  if (c.screen !== 'case') return base+c.screen;
+  if (c.screen !== 'case') {
+    const filters=new URLSearchParams();
+    if (c.screen==='desk' && Object.hasOwn(deskQueues,c.queue)) filters.set('queue',c.queue);
+    if (c.screen==='desk' && c.object==='legacy') filters.set('object','legacy');
+    return base+c.screen+(filters.size?'?'+filters:'');
+  }
   const query = new URLSearchParams(knownParams(new URLSearchParams(c.params), caseKeys));
   if (c.rev) query.set('rev', c.rev);
   if (c.tab) query.set('walktab', c.tab);

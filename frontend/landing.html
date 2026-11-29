@@ -6,9 +6,9 @@
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
   <meta name="theme-color" content="#ffffff">
-  <title>Fish Audit · 中小企业 AI 财务审计</title>
-  <meta name="description" content="从合同、验收单和付款回单核对每一期付款条件。查看原件、处理疑点，由审计人员签收底稿。">
-  <meta property="og:title" content="Fish Audit · 中小企业 AI 财务审计">
+  <title>Fish Audit · 中小企业 AI 付款审核</title>
+  <meta name="description" content="按一笔付款逐行核对收款人、账号、金额和付款条件。审核人员可对照合同、发票、验收单及回单原页，决定通过或退回。">
+  <meta property="og:title" content="Fish Audit · 中小企业 AI 付款审核">
   <meta property="og:description" content="用一笔采购演练查看合同生效、交付验收与三期付款的原件依据。">
   <meta name="twitter:card" content="summary_large_image">
   <meta property="og:type" content="website">
@@ -59,9 +59,9 @@
     <div class="wrap nav-row nav__bar">
       <a class="skip skip-link" href="#main">跳到正文</a>
       <a class="fish-wordmark" href="/" aria-label="Fish Audit 产品首页"><img src="/assets/fish-mark.png" width="36" height="36" alt="">Fish Audit</a>
-      <nav class="section-nav" aria-label="产品导航"><a href="#payments">分期案例</a><a href="#workflow">审计案例</a><a href="#start">新建审计</a></nav>
+      <nav class="section-nav" aria-label="产品导航"><a href="#payments">分期案例</a><a href="#workflow">付款案例</a><a href="#start">新建付款申请</a></nav>
       <div class="nav-actions"><a class="login-link" href="/app#account">企业登录</a><a class="button compact" href="/app">进入工作台</a>
-        <details class="mobile-menu"><summary>菜单</summary><nav aria-label="移动产品导航"><a href="#payments">分期案例</a><a href="#workflow">审计案例</a><a href="#start">新建审计</a><a href="/app#account">企业登录</a></nav></details>
+        <details class="mobile-menu"><summary>菜单</summary><nav aria-label="移动产品导航"><a href="#payments">分期案例</a><a href="#workflow">付款案例</a><a href="#start">新建付款申请</a><a href="/app#account">企业登录</a></nav></details>
       </div>
     </div>
   </header>
@@ -69,13 +69,13 @@
     <section class="hero hero--split" data-enter aria-labelledby="hero-title">
       <div class="wrap"><div class="hero-text hero-inner">
         <div class="hero-copy">
-          <h1 id="hero-title">中小企业的<br><em>AI 财务审计</em></h1>
-          <p class="lead">核对合同生效条件、验收质量和分期付款依据。</p>
+          <h1 id="hero-title">中小企业的<br><em>AI 付款审核</em></h1>
+          <p class="lead">一笔付款可付给多个收款人。逐行核对账号、金额和本期付款依据，由审核人决定通过或退回。</p>
           <div class="hero-actions"><a class="button" href="/app">进入工作台</a><a class="text-link open-sample-review" href="/showcase/acceptance.pdf" target="_blank" rel="noopener" data-ref="d04/p1/f11">试核验收原件 <i aria-hidden="true" class="ui-glyph ic-arrows-angle-expand"></i></a></div>
           <p class="formats" aria-label="支持上传的资料格式">PDF（含扫描件） · 照片 · Word</p>
         </div>
         <div class="specimen document-mat app-frame" data-ui="purchase-workpaper" data-visual id="sample" data-evidence-integrity="sha256-sSybT5S1wXZk033l0JrnkLgplwaNptT2h2DgG99lYn4=" role="region" aria-label="交互演示，切换文件核对证据">
-          <div class="specimen-head"><span class="folder-caption">采购审计底稿</span><span class="sample-label">合成案例 · R8</span></div>
+          <div class="specimen-head"><span class="folder-caption">采购付款依据</span><span class="sample-label">合成案例 · R8</span></div>
           <div class="file-tabs" role="tablist" aria-label="选择演练原件">
             <button type="button" id="tab-contract" role="tab" aria-selected="false" aria-controls="sheet-contract" tabindex="-1"><i class="ui-glyph ic-journal-text" aria-hidden="true"></i>采购合同</button>
             <button type="button" id="tab-acceptance" role="tab" aria-selected="true" aria-controls="sheet-acceptance"><i class="ui-glyph ic-clipboard-check" aria-hidden="true"></i>验收报告</button>
@@ -168,16 +168,16 @@
     </section>
     <section class="workflow" id="workflow" aria-labelledby="workflow-title">
       <div class="wrap section-inner">
-        <div class="section-copy"><h2 id="workflow-title">采购审计案例</h2>
+        <div class="section-copy"><h2 id="workflow-title">采购付款案例</h2>
           <button id="find-case" class="case-finder-trigger" type="button" aria-haspopup="dialog" aria-controls="case-finder" hidden>
             <i class="ui-glyph ic-search" aria-hidden="true"></i><span>查找案例</span><kbd aria-hidden="true">Ctrl K</kbd>
           </button>
-          <div class="scene-tabs" role="tablist" aria-label="选择审计主题" hidden>
+          <div class="scene-tabs" role="tablist" aria-label="选择付款依据" hidden>
             <button type="button" id="scene-tab-signing" role="tab" aria-selected="false" aria-controls="scene-signing" tabindex="-1"><i class="ui-glyph ic-journal-text" aria-hidden="true"></i><strong>签署与生效</strong><small></small></button>
             <button type="button" id="scene-tab-inspection" role="tab" aria-selected="true" aria-controls="scene-inspection"><i class="ui-glyph ic-clipboard-check" aria-hidden="true"></i><strong>交付验收</strong><small></small></button>
             <button type="button" id="scene-tab-folios" role="tab" aria-selected="false" aria-controls="scene-folios" tabindex="-1"><i class="ui-glyph ic-receipt" aria-hidden="true"></i><strong>分期与付款</strong><small></small></button>
           </div>
-          <div class="workflow-actions"><a class="button compact" href="/app?new=contract"><i class="ui-glyph ic-plus-lg" aria-hidden="true"></i>新建合同审计</a></div>
+          <div class="workflow-actions"><a class="button compact" href="/app?new=contract"><i class="ui-glyph ic-plus-lg" aria-hidden="true"></i>新建付款申请</a></div>
         </div>
         <div class="workflow-demo" data-ui="audit-case-browser">
           <div id="scene-signing" class="signing-sample" role="tabpanel" aria-labelledby="scene-tab-signing" hidden>
@@ -366,9 +366,9 @@
     <div class="wrap close-content">
       <form class="audit-start" action="/app" method="get">
         <div class="start-choice">
-          <h2 id="start-title">新建审计</h2>
-          <fieldset class="start-options"><legend>选择审计范围</legend>
-            <label><input type="radio" name="new" value="contract" checked><i class="ui-glyph ic-journal-text" aria-hidden="true"></i><span>合同履约与分期</span></label>
+          <h2 id="start-title">新建付款申请</h2>
+          <fieldset class="start-options"><legend>选择付款依据</legend>
+            <label><input type="radio" name="new" value="contract" checked><i class="ui-glyph ic-journal-text" aria-hidden="true"></i><span>履约与分期付款</span></label>
             <label><input type="radio" name="new" value="purchase"><i class="ui-glyph ic-inboxes" aria-hidden="true"></i><span>采购与付款</span></label>
             <label><input type="radio" name="new" value="travel"><i class="ui-glyph ic-receipt" aria-hidden="true"></i><span>差旅报销</span></label>
             <label><input type="radio" name="new" value="payment"><i class="ui-glyph ic-card-checklist" aria-hidden="true"></i><span>付款回单核对</span></label>

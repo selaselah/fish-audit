@@ -89,6 +89,7 @@ const Desk = {
     this.verdict=''; this.lane=''; this.queryKey='';
     clearTimeout(this.debounce);
     state.filter = 'all';
+    $('#desk-object').value='payment';
     for (const id of ['case-search','library-query','desk-profile']) $('#'+id).value = '';
     $('#desk-sort').value='updated'; $('#library-status').value='verified';
     $('#desk-filters').open = false;
@@ -111,7 +112,12 @@ const Desk = {
       parent.append(box('flow',prev,el('span',data.page+' / '+data.pages,'mono'),next));
     }
   },
-  filter(status) { state.filter = status; this.page=1; this.fingerprint=''; refresh(); },
+  filter(status) {
+    const params=Team.route().params;
+    if (status==='all') params.delete('queue'); else params.set('queue',status);
+    history.replaceState(history.state,'',Team.hash('desk'+(params.size?'?'+params:'')));
+    state.filter=status; this.page=1; this.fingerprint=''; refresh();
+  },
   setView(view, verdict='') {
     this.view=view; this.verdict=verdict; this.page=1;
     try { localStorage.setItem('fish-audit-desk-view',view); } catch {}
@@ -121,7 +127,7 @@ const Desk = {
     const list=$('#case-list');
     if (!data.total) {
       list.replaceChildren(el('p',state.filter==='all' && !$('#case-search').value && !$('#desk-profile').value ?
-        '还没有任务，选择「新建审计」上传资料。' : '当前筛选条件下没有任务。','empty'));
+        '还没有任务，选择「新建付款申请」上传资料。' : '当前筛选条件下没有任务。','empty'));
       return;
     }
     const lanes=Object.keys(this.laneLabels).filter(id=>id!=='pending' || data.lanes[id].total)
@@ -149,6 +155,7 @@ const Desk = {
         const card=el('article','','audit-card');
         const stamp=el('small',[training?'演练':'',row.rev?'R'+row.rev:''].filter(Boolean).join(' · '),'card-edition');
         card.append(meta,title);
+        if (row.payer) card.append(el('span',row.payer+' · ¥'+PaymentApplication.display(PaymentApplication.cents(row.payment_total))+' · '+row.recipient_count+' 行收款','payment-card-summary'));
         if (['queued','running'].includes(row.status)) {
           const progress=el('progress'); progress.max=100; progress.value=row.progress;
           progress.setAttribute('aria-label',statusName(row.stage)+' '+row.progress+'%');
@@ -161,8 +168,7 @@ const Desk = {
           card.append(signals);
         }
         const files=el('span',row.files+' 份','card-files'); files.prepend(glyph('paperclip'));
-        const status=row.decision ? el('span','人工'+statusName(row.decision),'card-decision') : tag(row.status);
-        card.append(box('card-foot',status,stamp,files,peekButton(row,lane.cases))); col.append(card);
+        card.append(box('card-foot',caseStatus(row),stamp,files,peekButton(row,lane.cases))); col.append(card);
       }
       if (!lane.cases.length) col.append(el('p','暂无任务','lane-empty'));
       if (lane.total>lane.cases.length) {
@@ -175,7 +181,7 @@ const Desk = {
     list.replaceChildren(selector,board);
   },
   updateFilterBadge() {
-    const count = Number(Boolean($('#desk-profile').value)) + Number($('#desk-sort').value!=='updated');
+    const count = Number(Boolean($('#desk-profile').value)) + Number($('#desk-sort').value!=='updated') + Number($('#desk-object').value==='legacy');
     $('#filter-count').hidden = count===0;
     $('#filter-count').textContent = String(count);
   },
@@ -211,7 +217,7 @@ const Desk = {
       if (!current()) return;
       const open = Team.paperLink('打开任务',task.id,'button preview-open');
       footer.replaceChildren(open);
-      const meta = box('preview-meta',tag(task.status),el('span',profileName(task.profile)),el('span',time(task.updated)));
+      const meta = box('preview-meta',caseStatus(task),el('span',profileName(task.profile)),el('span',time(task.updated)));
       const files = el('ul','','preview-files');
       const pageCounts = new Map();
       for (const doc of task.documents) {
@@ -230,6 +236,7 @@ const Desk = {
       updatePages();
       const sources = box('preview-section',el('h3','原始资料 · '+task.documents.length+' 份'),files);
       content.replaceChildren(meta,sources);
+      if (task.payment_request) content.insertBefore(PaymentApplication.summary(task.payment_request),sources);
       const processing = () => ['queued','running'].includes(task.status);
       if (processing()) {
         const meter=el('progress'); meter.max=100; meter.setAttribute('aria-label','审计任务进度');
@@ -246,7 +253,7 @@ const Desk = {
           task=await api(path,{signal:request.signal});
           if (!current()) return;
           updatePages();
-          if (meta.firstChild.dataset.state!==task.status) meta.firstChild.replaceWith(tag(task.status));
+          if (meta.firstChild.dataset.state!==task.status) meta.firstChild.replaceWith(caseStatus(task));
           const updated=time(task.updated);
           if (meta.lastChild.textContent!==updated) meta.lastChild.textContent=updated;
         }
@@ -297,9 +304,17 @@ const Desk = {
     }
   },
   async load(epoch) {
+    const subject=Team.route().params.get('object');
+    if (subject==='legacy' || subject==='payment') $('#desk-object').value=subject;
+    this.updateFilterBadge();
+    const queue=Team.route().params.get('queue');
+    if (queue && queue!==state.filter && document.querySelector('[data-metric="'+CSS.escape(queue)+'"]')) {
+      state.filter=queue;
+      this.page=1;
+    }
     const view=Team.current?.role==='employee' ? 'list' : this.view;
     const params = new URLSearchParams({q:$('#case-search').value.trim(), profile:$('#desk-profile').value,
-      sort:$('#desk-sort').value, page:String(this.page), status:state.filter,view});
+      sort:$('#desk-sort').value, page:String(this.page), status:state.filter,object:$('#desk-object').value,view});
     if (view==='list' && this.verdict) params.set('verdict',this.verdict);
     const path=this.tenantPath('inbox')+'?'+params;
     if (path!==this.queryKey) {
@@ -318,9 +333,8 @@ const Desk = {
       button.querySelector('strong').textContent = data.counts[key].toLocaleString('zh-CN');
       button.setAttribute('aria-pressed', String(state.filter===key));
     }
-    document.querySelector('[data-filter=failed]').hidden = !data.counts.failed && state.filter !== 'failed';
     const active = document.querySelector('[data-filter="'+state.filter+'"] span');
-    $('#queue-title').textContent = state.filter === 'all' ? (view==='board'?'审计建议':'任务台账') : active.textContent;
+    $('#queue-title').textContent = state.filter === 'all' ? (view==='board'?'AI 审计建议':'任务台账') : active.textContent;
     $('#queue-count').textContent = data.total.toLocaleString('zh-CN')+' 项';
     $('#desk-views').hidden=Team.current?.role==='employee';
     $('#desk-density-label').hidden=view!=='board';
@@ -374,13 +388,20 @@ const Desk = {
       try { localStorage.setItem('fish-audit-card-details',list.dataset.density); } catch {}
     });
     for (const b of $('#desk-views').children) b.addEventListener('click',()=>this.setView(b.dataset.deskView));
-    const icons = {all:'inboxes',active:'clock-history',ready:'clipboard-check',attention:'exclamation-diamond',
-      in_review:'layers',closed:'folder2-open',failed:'exclamation-triangle'};
+    const icons = {all:'inboxes',processing:'clock-history',pending_review:'clipboard-check',
+      returned:'exclamation-diamond',approved:'shield-check'};
     for (const button of document.querySelectorAll('[data-metric]')) button.querySelector('span').prepend(glyph(icons[button.dataset.metric]));
     const options=$('#desk-filters');
     const update=()=>{this.page=1; this.updateFilterBadge(); refresh();};
+    const changeObject=()=>{
+      const params=Team.route().params;
+      params.set('object',$('#desk-object').value);params.delete('queue');
+      history.replaceState(history.state,'',Team.hash('desk?'+params));
+      state.filter='all';this.verdict='';update();
+    };
+    $('#desk-object').addEventListener('change',changeObject);
     $('#reset-filters').addEventListener('click',()=>{
-      $('#desk-profile').value=''; $('#desk-sort').value='updated'; update();
+      $('#desk-profile').value=''; $('#desk-sort').value='updated'; $('#desk-object').value='payment'; changeObject();
       options.open=false; options.querySelector('summary').focus();
     });
     document.addEventListener('pointerdown',event=>{if (options.open && !options.contains(event.target)) options.open=false;});

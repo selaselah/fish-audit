@@ -1,5 +1,25 @@
 # 本机审计接口
 
+## 付款申请
+
+`POST /api/payment-requests` 接收 multipart 表单。企业使用 `POST /api/w/{workspace}/payment-requests`，沿用登录会话和 CSRF 校验。表单包括 `title`、`submitter_department`、至少一份 `files` 和一个 JSON 字符串字段 `payment_request`。本机另填 `submitter_name`，企业版从登录账号取名。创建返回 HTTP 202 和任务 `id`。使用相同的 `Idempotency-Key` 重试可取得原任务，内容、部门或分款变动时返回 409。
+
+```json
+{
+  "payer": "青禾演练采购中心",
+  "currency": "CNY",
+  "total": "11300.00",
+  "recipients": [
+    {"name": "云桥演练设备中心", "amount": "10000.00", "reference": "YL-HT-071"},
+    {"name": "演练运输服务中心", "amount": "1300.00"}
+  ]
+}
+```
+
+`payer` 为单一主体名称，`recipients` 接受 1 至 100 行，每行的 `account`（账号）和 `reference`（合同号）可省略。金额使用大于零、最多两位小数的十进制字符串，当前支持 CNY。可选的 `scope` 选取采购、差旅、回单或履约资料的核对重点。申请总额独立填写，分配不平会出具差额发现，直接签收及第二人复核通过时均会重算并拒绝通过。
+
+工作台查询 `GET /api/inbox?object=payment`。历史资料取 `object=legacy`，省略此参数时兼容旧客户端并返回两类任务。每笔付款台账返回 `payer`、`payment_total`、`recipient_count`，详情 `GET /api/cases/{id}` 返回提单元数据和完整申请。附件分页、进度、各版报告和人工签收共用该任务 ID。本版 `report.graph.payment_request` 及其 SHA-256 与导出包内 `journal.json` 的原申请核对。每行有独立的图节点，可从 F02、F03 回到该行及其原件。[付款审核方法](audit-method.md#付款申请与收款明细)
+
 ## 验收款补充协议的待盖章记载
 
 自规则 `2026.11.29.13` 起，能核对协议归属、变更范围、期次及双方盖章生效条款时，H04 和对应 H05 可在 `payment_change.seal_notices` 引用明写「待盖章」「未盖章」或「尚未盖章」的签章栏。`side` 指甲方（`buyer`）或乙方（`seller`），`notation` 与 `signature_ref` 记录栏内用语和事实编号。`stated_on` 与 `date_ref` 仅取同份协议同一方可核对的日期。缺少这样的日期时，两项为 `null`。
@@ -270,7 +290,7 @@ H05 还列有对应的成功回单、款项用途、交易状态及日期字段�
 
 在验收款质量对照里提意见时，固定链接沿用 `view=payment-checks&stage=H05-8`。走查上下文保留 `case_id`、`rev`、检查项及控件 `anchor`，如 `quality-H05-8-measured_result`。服务器按工作区、账号和所选版本检查该发现及字段。复制的清单含现场链接、文件名和页行。[点选验收款原行](interaction-design/README.md#在页面上记录走查意见)
 
-本机服务的 `GET /api/walkthrough` 返回 `{"notes":[...]}`，按保存时间倒序排列。每条含 `id`、UTC 时间 `created`、意见 `text` 和页面定位 `context`。在同一台机器上工作的 Codex 可直接读取这一清单。[本机走查清单](http://127.0.0.1:8000/api/walkthrough)
+本机服务的 `GET /api/walkthrough` 返回 `{"notes":[...]}`，按保存时间倒序排列。每条含 `id`、UTC 时间 `created`、意见 `text` 和页面定位 `context`。工作台可带 `queue=processing/pending_review/returned/approved`。资料处理面板使用 `dialog=checkpoint-dialog` 和所选控件的 `anchor`。在同一台机器上工作的 Codex 可直接读取这一清单。[本机走查清单](http://127.0.0.1:8000/api/walkthrough)
 
 向同一地址 POST JSON 可保存意见。`id` 为前端生成的 32 位小写十六进制编号，`text` 为 1 至 2000 字。定位字段按页面校验，底稿记录关联案件、版次、原页等编号。首次写入返回 201，重试相同内容返回已有记录及 200，同一编号提交不同内容返回 409。走查记录与审计签收、原件和底稿版本分别存储。
 
@@ -789,11 +809,13 @@ curl -F 'title=本月采购验收' -F 'files=@合同.docx' -F 'files=@发票.pdf
 
 | 路径 | 参数与返回 |
 | --- | --- |
-| `GET /inbox` | `q`、`profile`、`sort=updated/created`、`status=all/ready/active/attention/in_review/closed/failed`。默认 `view=list` 支持 `page` 和可选 `verdict=reject/review/pass/pending`，返回任务、队列计数、总数及页数。 |
+| `GET /inbox` | `q`、`profile`、`sort=updated/created`、`status=all/processing/pending_review/returned/approved`。默认 `view=list` 支持 `page` 和可选 `verdict=reject/review/pass/pending`，返回任务、队列计数、总数及页数。每笔任务的 `workflow_status` 为所属队列，`status` 保留具体执行状态。 |
 | `GET /inbox?view=board` | 返回 `counts`、`total` 和四个 `lanes`。每组含完整命中数 `total` 和按所选顺序排在最前的至多三项 `cases`，来自同一数据库读事务。取某组的完整台账时沿用检索条件并设置 `view=list&verdict=组名`。 |
 | `GET /evidence` | `q`、`status=verified/pending/all`、`page`。返回本企业最新版本中命中的原文、证据编号、任务、文件、页码、核验状态及版本。需审计或管理权限 |
 
 版本引用可使用 `/w/{企业编号}/workpaper/{任务编号}?rev=版本&fact=证据编号`，本机使用 `/workpaper/{任务编号}`。浏览器会进入对应工作区和原页，服务端按登录账号核验资料访问权限。
+
+`counts.all` 等于四个审核状态之和，与台账使用相同的企业、人员和检索范围。`processing` 包含排队、执行中和中断待重试的任务。`pending_review` 包含等待首次签收和等待另一位审计员复核的任务，也收纳缺少本版明确决定的历史归档。`returned` 与 `approved` 取已归档任务当前版本的人工签收决定。历史客户端可继续查询 `active/ready/attention/in_review/closed/failed`。看板的 `lanes` 按 AI 建议分列。
 
 规则集 `2026.11.24.6` 开始返回 `graph.invoice_identity`。图中 `invoice_identity` 节点代表已获同页证据支持的完整票据标识，`identified_invoice` 边的 `evidence` 可定位到号码和配套代码。单笔代码字段为 `invoice_code`，报销单同一行明列的组合为 `claim_full_ref`。原件只列短号或代码有异议时，可从 I01、T02、T03 的状态和引用查看补证原因。
 

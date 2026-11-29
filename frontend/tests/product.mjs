@@ -307,7 +307,7 @@ export async function checkReviewDesign({root,call,evaluate,wait}, caseId) {
   assert.ok(doc,'the showcase must use the published watermarked acceptance sheet');
   const fact = report.graph.facts.find(f => f.doc===doc.id && f.field==='measured_result');
   assert.ok(fact.source_line.rects.length);
-  await wait('!!document.querySelector(".case-link")','local desk');
+  await wait('!!document.querySelector("#queue-all strong")?.textContent.match(/^[0-9]/)','local desk');
   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'/',code:'Slash'});
   assert.equal(await evaluate('document.activeElement.id'),'case-search');
   await call('Input.dispatchKeyEvent',{type:'keyUp',key:'/',code:'Slash'});
@@ -315,13 +315,14 @@ export async function checkReviewDesign({root,call,evaluate,wait}, caseId) {
   assert.equal(await evaluate('document.querySelector("#filter-count").innerText'),'1');
   await evaluate('document.querySelector("#reset-filters").click()');
   assert.ok(await evaluate('document.querySelector("#filter-count").hidden && !document.querySelector("#desk-filters").open && document.querySelector("#desk-sort").value==="updated"'));
+  await evaluate('document.querySelector("#desk-object").value="legacy";document.querySelector("#desk-object").dispatchEvent(new Event("change"))');
   await evaluate('document.querySelector("#case-search").value="合成演练";document.querySelector("#case-search").dispatchEvent(new Event("input"))');
-  const subset = await (await fetch(root+'/api/inbox?'+new URLSearchParams({q:'合成演练',status:'all'}))).json();
+  const subset = await (await fetch(root+'/api/inbox?'+new URLSearchParams({q:'合成演练',status:'all',object:'legacy'}))).json();
   await wait('document.querySelector("[data-metric=all] strong").textContent==='+JSON.stringify(subset.total.toLocaleString('zh-CN')),'synthetic-only queue');
   assert.ok(await evaluate('[...document.querySelectorAll(".case-link")].every(a=>a.getAttribute("aria-label")?.startsWith("合成演练 · "))'));
   await evaluate('document.activeElement.blur()');
   await evaluate('Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{}))).then(()=>true)');
-  const board=await (await fetch(root+'/api/inbox?view=board&q='+encodeURIComponent('合成演练'))).json();
+  const board=await (await fetch(root+'/api/inbox?view=board&object=legacy&q='+encodeURIComponent('合成演练'))).json();
   await wait('performance.getEntriesByType("resource").some(r=>{const u=new URL(r.name);return u.pathname==="/api/inbox" && u.searchParams.get("q")==="合成演练" && u.searchParams.get("view")==="board"}) && !!document.querySelector(".verdict-board")','filtered board has finished loading');
   const buckets=Object.entries(board.lanes).filter(([id,lane])=>id!=='pending' || lane.total);
   for (const [id,lane] of buckets) {
@@ -356,8 +357,14 @@ export async function checkReviewDesign({root,call,evaluate,wait}, caseId) {
   await wait('!!document.querySelector(".ledger-header") && document.querySelector("[data-desk-view=list]").getAttribute("aria-pressed")==="true"','preferred view on reload');
   await evaluate('document.querySelector("[data-desk-view=board]").click()');
   await wait('!!document.querySelector(".verdict-board")','restore grouped view');
-  await evaluate('document.querySelector("[data-metric=attention]").click()');
-  await wait('document.querySelector("#queue-title").textContent==="有疑点待验收" && document.querySelector("[data-metric=attention]").getAttribute("aria-pressed")==="true"','scoped attention queue');
+  const groups={processing:'处理中',pending_review:'待复核',returned:'已驳回',approved:'已通过'};
+  assert.equal(Object.keys(groups).reduce((sum,k)=>sum+subset.counts[k],0),subset.total);
+  for (const [key,label] of Object.entries(groups)) {
+    await evaluate('document.querySelector("[data-metric='+key+']").click()');
+    await wait('document.querySelector("#queue-title").textContent==='+JSON.stringify(label)+
+      ' && document.querySelector("#queue-count").textContent==='+JSON.stringify(subset.counts[key].toLocaleString('zh-CN')+' 项'),
+      'scoped workflow queue '+key);
+  }
   await evaluate('document.querySelector("[data-metric=all]").click();document.querySelector("#case-search").value='+JSON.stringify(task.title)+';document.querySelector("#case-search").dispatchEvent(new Event("input"))');
   const peek = 'document.querySelector('+JSON.stringify('[data-preview-case="'+caseId+'"]')+')';
   await wait('document.querySelectorAll("[data-preview-case]").length===1 && '+peek,'exact case in inbox');

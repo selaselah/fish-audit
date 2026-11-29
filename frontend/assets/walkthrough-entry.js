@@ -136,7 +136,15 @@ function returnToControl() {
     if (comparison && (url.hash!==location.hash || comparison.dataset.caseId!==path.split('/').at(-1) ||
         comparison.dataset.rev!==params.get('rev') || comparison.dataset.prior!==params.get('prior') ||
         (params.has('entry') && comparison.dataset.entry!==params.get('entry')))) return false;
-    const el = document.getElementById(anchor);
+    const el = document.getElementById(anchor==='case'?'case-title':anchor);
+    if (el?.dataset.attachment && el.closest('.attachment-workspace') && el.getAttribute('aria-pressed')==='false') el.click();
+    if (el?.closest('#checkpoint-dialog')) {
+      if (url.hash!==location.hash || path.split('/').at(-1)!==state.detail?.id ||
+          (params.has('rev') && params.get('rev')!==String(state.bundle?.rev)) || PageProgress.id!==state.detail.id) return false;
+      PageProgress.open();
+      const group=el.closest('details');
+      if (group && !el.closest('summary') && !group.open) group.open=true;
+    }
     if (amendmentSeal) {
       const card=el?.closest('#performance-index[open] .payment-edition-card');
       if (!card || url.hash!==location.hash || card.dataset.caseId!==path.split('/').at(-1) || card.dataset.rev!==params.get('rev') ||

@@ -986,13 +986,14 @@ class Store:
         event(db,case_id,"payment_sources",f"通过前核对 R{revision} 与 {len(sources)-1} 份历史签收底稿，共 {count} 个原件及页图文件。")
 
     def recheck_approval(self, db, case_id, revision, signoff, *, peer=False, payment_sources=None):
-        row = db.execute("SELECT r.content,r.hash,c.created AS submitted,c.payment_request FROM reports r JOIN cases c ON c.id=r.case_id WHERE r.case_id=? AND r.rev=?",(case_id,revision)).fetchone()
+        row = db.execute("SELECT r.content,r.hash,c.* FROM reports r JOIN cases c ON c.id=r.case_id WHERE r.case_id=? AND r.rev=?",(case_id,revision)).fetchone()
         if not row or hashlib.sha256(row["content"].encode()).hexdigest()!=row["hash"]:
             raise CaseError("待签收底稿与留存的版本摘要不符。",409)
         paper = json.loads(row["content"])
-        if row["payment_request"] or paper["policy"]["profile"]==payment_instructions.PROFILE:
+        instruction_json = row["payment_request"] if "payment_request" in row.keys() else None
+        if instruction_json or paper["policy"].get("profile")==payment_instructions.PROFILE:
             try:
-                instruction=json.loads(row["payment_request"] or "null")
+                instruction=json.loads(instruction_json or "null")
                 if not instruction:
                     raise ValueError("付款申请原记录缺失。")
                 payment_instructions.verify(paper["graph"],instruction)
@@ -1048,7 +1049,7 @@ class Store:
         if (checks_conclusions or paper["policy"].get("warranty_checks") or any(
                 f["rule"]=="H07" or "warranty_difference" in f or f.get("warranty_check") for f in paper["findings"])):
             try:
-                verify_warranty(paper,page_text,signing=True,submitted=row["submitted"],read_layout=page_layout)
+                verify_warranty(paper,page_text,signing=True,submitted=row["created"],read_layout=page_layout)
             except (KeyError,TypeError,ValueError) as error:
                 raise CaseError(f"签收前核对质保依据失败。{error}",409) from error
         if checks_conclusions:
@@ -1071,8 +1072,8 @@ class Store:
                     verify_reservations(paper,page_text,signing=True)
                     verify_inspection(paper,page_text,signing=True,read_layout=page_layout)
                     verify_payment_acceptance(paper,page_text,signing=True)
-                    verify_prior_installment(paper,page_text,submitted=row["submitted"],signing=True)
-                    verify_payment_releases(paper,page_text,submitted=row["submitted"])
+                    verify_prior_installment(paper,page_text,submitted=row["created"],signing=True)
+                    verify_payment_releases(paper,page_text,submitted=row["created"])
                     verify_repair_completion(paper,page_text,signing=True)
                     verify_reinspection_wait(paper,page_text,signing=True)
                     verify_contract_folios(paper,page_text,signing=True,read_layout=page_layout)

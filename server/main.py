@@ -107,6 +107,15 @@ def save_original(folder, doc, name, stream, remaining):
     return {"id": doc, "name": name, "ext": ext, "sha256": hasher.hexdigest(), "size": size}
 
 
+def payment_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("付款申请内含重复字段，请逐项确认付款主体、总额及收款明细。")
+        result[key] = value
+    return result
+
+
 def upload(store, workspace, user, parent=None):
     title = text_field(request.form.get("title"), "任务名称", 100)
     intake = {}
@@ -143,7 +152,7 @@ def upload(store, workspace, user, parent=None):
         try:
             if len(request.form.getlist("payment_request"))!=1:
                 raise ValueError("请提交一笔完整的付款申请。")
-            instruction=payment_request.normalize(json.loads(request.form["payment_request"]))
+            instruction=payment_request.normalize(json.loads(request.form["payment_request"],object_pairs_hook=payment_object))
         except (ValueError, RecursionError) as error:
             raise CaseError(str(error) if not isinstance(error,(json.JSONDecodeError,RecursionError)) else "付款申请格式无效。", 400) from error
         if parent and profile!=payment_request.PROFILE:

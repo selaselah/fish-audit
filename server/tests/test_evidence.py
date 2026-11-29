@@ -271,6 +271,8 @@ class LocalFlowTests(unittest.TestCase):
                      {**request,"currency":"USD"},{**request,"recipients":[{"name":"乙","amount":"NaN"}]}):
             self.assertEqual(send(body).status_code,400)
         self.assertEqual(send(request,submitter_department=" ").status_code,400)
+        duplicate_payer=json.dumps(request).replace('"payer":','"payer":"Another payer","payer":',1)
+        self.assertEqual(send(request,payment_request=duplicate_payer).status_code,400)
         cid=send(request).json["id"]
         self.assertEqual(send(request).json["id"],cid)
         self.assertEqual(send(request,submitter_department="另一部门").status_code,409)

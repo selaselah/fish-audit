@@ -5,7 +5,9 @@ function resetIntake() {
   $('#retain-files').replaceChildren(el('legend','沿用前案原件'));
   $('#return-reason').textContent = '';
   $('#upload-error').textContent = '';
-  $('#upload-heading').textContent = '新建审计';
+  $('#upload-heading').textContent = '新建付款申请';
+  $('#payment-entry').hidden=false;$('#payment-entry').disabled=false;
+  PaymentApplication.reset();
   $('#upload-file-label').textContent = '待审资料';
   $('#supplement-fields').hidden = true;
   $('#upload-profile').disabled = false;
@@ -24,7 +26,9 @@ function openIntake(parent=null) {
       state.intakeParent = {id:parent.id,rev:decision.rev};
       $('#upload-heading').textContent = '提交补件';
       $('#upload-title').value = parent.title.slice(0,94)+' · 补件';
-      $('#upload-profile').value = parent.profile;
+      $('#upload-profile').value = parent.payment_request?.scope || parent.profile;
+      $('#payment-entry').hidden=!parent.payment_request;$('#payment-entry').disabled=!parent.payment_request;
+      if (parent.payment_request) PaymentApplication.reset(parent.payment_request);
       $('#upload-profile').disabled = true;
       $('#upload-file-label').textContent = '新增或替换的资料';
       $('#upload-files').required = false;
@@ -40,6 +44,10 @@ function openIntake(parent=null) {
     }
   }
   $('#intake-workspace').textContent=Team.current?.name || '本机工作区';
+  $('#upload-submitter').readOnly=Boolean(Team.current);
+  if (Team.current) $('#upload-submitter').value=Team.session.user.name;
+  const payment=!$('#payment-entry').disabled;
+  $('#upload-submitter').required=payment;$('#upload-department').required=payment;
   $('#upload-dialog').showModal();
 }
 
