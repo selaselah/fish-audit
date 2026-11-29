@@ -189,9 +189,10 @@ def calendar_day(value):
 
 
 def attach(graph, rows, read_original, *, compare_scope=True, compare_readings=True, distinguish=True, compare_dates=True, compare_receipts=True,
-           compare_signers=True):
+           compare_signers=True, compare_mandates=True):
     import inspection_report_receipts as delivery
     import inspection_receipt_signers as signers
+    import inspection_receipt_mandates as mandates
     from inspection_report_scope import comparison
     from inspection_report_readings import assess
 
@@ -202,6 +203,9 @@ def attach(graph, rows, read_original, *, compare_scope=True, compare_readings=T
     owners = {row["doc"] for row, _ in required}
     contract_ids = graph["documents_by_kind"].get("contract",[])
     contract_id = contract_ids[0] if compare_scope and len(contract_ids)==1 else None
+    grant_ids = graph["documents_by_kind"].get("power_of_attorney",[])
+    grant_id = grant_ids[0] if compare_signers and compare_mandates and len(grant_ids)==1 else None
+    grant_source = None
     receipts, candidates, pages = {}, [], {}
     acknowledgements = {}
     classified = {doc for ids in graph["documents_by_kind"].values() for doc in ids}
@@ -217,8 +221,10 @@ def attach(graph, rows, read_original, *, compare_scope=True, compare_readings=T
         raw = read_original(doc)
         if sha256(raw).hexdigest() != doc["sha256"]:
             raise ValueError("检测报告核对所据的提交件摘要不符")
-        page = native_page(raw, node, report=doc["id"] not in owners, basis=compare_scope and (doc["id"] in owners or doc["id"]==contract_id),
+        page = native_page(raw, node, report=doc["id"] not in owners, basis=compare_scope and (doc["id"] in owners or doc["id"] in (contract_id,grant_id)),
                            receipt_titles=delivery.TITLES if compare_receipts else ())
+        if doc["id"]==grant_id:
+            grant_source = doc,page
         if compare_receipts and page and doc["id"] not in owners and doc["id"]!=contract_id:
             for kind in {delivery.TITLES[s.strip()] for s in page[0] if s.strip() in delivery.TITLES}:
                 acknowledgements.setdefault(kind,[]).append(delivery.original(doc,node,page,kind))
@@ -274,8 +280,11 @@ def attach(graph, rows, read_original, *, compare_scope=True, compare_readings=T
                 if row["role"]=="acceptance" and acknowledgements.get(kind):
                     record = delivery.identify(graph,ref,acknowledgements[kind],(doc,signed_page),contract_source)
                     if record:
-                        if compare_signers and (names:=signers.compare(graph,row,ref,record,contract_source,(doc,signed_page))):
-                            record["signers"] = names
+                        if compare_signers:
+                            mandate = mandates.assess(graph,grant_source,ref,record)
+                            names = signers.compare(graph,row,ref,record,contract_source,(doc,signed_page),mandate=mandate)
+                            if names:
+                                record["signers"] = names
                         ref["receipt_record"] = record
         if compare_scope and ref["state"]=="matched":
             report_page = pages[ref["candidates"][0]["doc"]]

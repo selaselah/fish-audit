@@ -17,6 +17,12 @@ ROLE_CASES = {"named":"终验所引报告由合同指定的收件人登记",
               "received_by_inspector":"终验所引报告由合同指定的终验人收件",
               "accepted_by_receiver":"终验所引报告的收件人另行签了终验单"}
 ROLE_FIELDS = {**REGISTER_FIELDS,"采购方检测报告签收人":"report_receiver","终验签认约定":"acceptance_signing_clause"}
+MANDATE_CASES = {"within":"终验所引报告由委托书具名人员在期限内签收",
+                 "expired":"终验所引报告在代收授权截止次日签收",
+                 "dispatch":"终验所引报告的受托人仅被列为递送人员"}
+MANDATE_FIELDS = {**ROLE_FIELDS,"委托书编号":"grant_number","委托单位":"grant_principal","受托人":"grant_agent",
+                  "代理事项":"grant_task","授权权限":"grant_scope","附加限制":"grant_conditions","授权出具日期":"granted_on",
+                  "授权起始日":"grant_from","授权截止日":"grant_until","委托单位签章":"grant_signature","授权状态":"grant_state"}
 
 
 def receipt_files(seed, *, roles=False):
@@ -54,15 +60,39 @@ def receipt_files(seed, *, roles=False):
     return result
 
 
+def mandate_files(seed):
+    base = receipt_files(seed,roles=True)["received_by_inspector"]
+    code = sha256(seed.encode()).hexdigest()[:8].upper()
+    contract = procurement_records(code,readings=True)["采购合同"][0]
+    font = embedded_font("ReceiptMandateCJK")
+    files = {}
+    for mode in MANDATE_CASES:
+        folder = base[-1].parent / mode
+        folder.mkdir()
+        path = folder / "委托手续.pdf"
+        rows = [("委托书编号","WT-JC-018"),contract,("委托单位",BUYER),("受托人","演练许澄"),
+                ("代理事项","办理检测报告"+NUMBER+"交接"),
+                ("授权权限","仅限递送该报告" if mode=="dispatch" else "仅限签收该报告"),
+                ("附加限制","不含终验签认和付款审批"),("授权出具日期","2026年9月17日"),("授权起始日","2026年9月18日"),
+                ("授权截止日","2026年9月19日" if mode=="expired" else "2026年9月22日"),
+                ("授权状态","有效"),("委托单位签章",BUYER+"（已盖章）")]
+        pdf(path,"授权委托书",rows,font=font)
+        files[mode] = [*base,path]
+    return files
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", default="synthetic-report-receipt-v1")
     parser.add_argument("--run", action="store_true")
-    parser.add_argument("--roles", action="store_true",help="生成分别约定报告签收人和终验签认人的三案")
+    variation = parser.add_mutually_exclusive_group()
+    variation.add_argument("--roles", action="store_true",help="生成分别约定报告签收人和终验签认人的三案")
+    variation.add_argument("--mandates", action="store_true",help="生成委托签收、到期及仅限递送三案")
     args = parser.parse_args()
     runs = []
-    labels=ROLE_CASES if args.roles else CASES
-    for case, paths in receipt_files(args.seed,roles=args.roles).items():
+    labels=MANDATE_CASES if args.mandates else ROLE_CASES if args.roles else CASES
+    samples=mandate_files(args.seed) if args.mandates else receipt_files(args.seed,roles=args.roles)
+    for case, paths in samples.items():
         print(case, paths[-1], flush=True)
         if args.run:
             key = sha256(b"".join(sha256(p.read_bytes()).digest() for p in paths)).hexdigest()
@@ -80,12 +110,20 @@ if __name__ == "__main__":
             assert page["text"].splitlines()[0]==WATERMARK
             materials[path.name] = sha256(path.read_bytes()).hexdigest(), page
         report = read_back(cid, "合成演练 · "+labels[case], materials, wait(cid),
-                           only=set(materials)-{"随附资料.pdf","收件记录.pdf"}, extra_fields=ROLE_FIELDS if args.roles else REGISTER_FIELDS)
+                           only=set(materials)-{"随附资料.pdf","收件记录.pdf"},
+                           extra_fields=MANDATE_FIELDS if args.mandates else ROLE_FIELDS if args.roles else REGISTER_FIELDS)
         finding, = [f for f in report["findings"] if f["rule"]=="H05"]
         check, = finding["inspection_report_dates"]
         receipt = check["receipt"]
         assert check["days"]==-1 and report["result"]["human_required"]
-        if args.roles:
+        if args.mandates:
+            names = receipt["signers"]
+            mandate = names["receipt"]["mandate"]
+            assert (names["receipt"]["state"],names["acceptance"]["state"])==("different","same")
+            assert mandate["scope"]==("dispatch" if case=="dispatch" else "receipt")
+            assert mandate["timing"]==("expired" if case=="expired" else "inside")
+            assert finding["status"]==("missing" if case=="within" else "risk")
+        elif args.roles:
             assert (receipt["state"],receipt["days"])==("same_file",-1)
             assert {k:v["state"] for k,v in receipt["signers"].items()}=={
                 "receipt":"different" if case=="received_by_inspector" else "same",

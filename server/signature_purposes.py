@@ -9,6 +9,7 @@ import inspection_report_scope
 import inspection_report_readings
 import inspection_report_receipts as delivery
 import inspection_receipt_signers as signers
+import inspection_receipt_mandates as mandates
 
 
 KEY = "signature_purposes"
@@ -184,6 +185,9 @@ def apply(graph, findings):
                         f["evidence"].append(check["report_ref"])
                     if "receipt" in check:
                         f["evidence"] = list(dict.fromkeys([*f["evidence"],*delivery.evidence(ref)]))
+                        grant = check["receipt"].get("signers",{}).get("receipt",{}).get("mandate")
+                        if grant and grant["doc"] not in f["scope"]:
+                            f["scope"].append(grant["doc"])
                     f["detail"] += inspection_reports.chronology_detail(check)
                     if delivery.adverse(check) and f["status"] in ("ok","missing"):
                         f["status"] = "risk"
@@ -211,7 +215,7 @@ def apply(graph, findings):
 def verify(report, read_original, *, signing=False):
     graph, policy = report["graph"],report["policy"]
     nodes = [n for n in graph["nodes"] if n["type"] in ("pdf_signature_purpose","signed_inspection_reference","inspection_report_reading","inspection_report_date","inspection_receipt_line")]
-    edge_types = inspection_reports.EDGE_TYPES | delivery.EDGE_TYPES | set(signers.EDGES.values()) | {"declares_signature_purpose"}
+    edge_types = inspection_reports.EDGE_TYPES | delivery.EDGE_TYPES | set(signers.EDGES.values()) | {mandates.EDGE,"declares_signature_purpose"}
     edges = [e for e in graph["edges"] if e["type"] in edge_types]
     used_here = any(KEY in f or inspection_reports.DATES_KEY in f for f in report["findings"])
     version = tuple(map(int,policy.get("version","0").split(".")))
@@ -235,7 +239,8 @@ def verify(report, read_original, *, signing=False):
         inspection_reports.attach(graph, rows, read_original, compare_scope=version>=inspection_report_scope.SINCE,
                                   compare_readings=version>=inspection_report_readings.SINCE,
                                   distinguish=version>=inspection_reports.SELECTION_SINCE,compare_dates=version>=inspection_reports.ISSUANCE_SINCE,
-                                  compare_receipts=version>=delivery.SINCE,compare_signers=version>=signers.SINCE)
+                                  compare_receipts=version>=delivery.SINCE,compare_signers=version>=signers.SINCE,
+                                  compare_mandates=version>=mandates.SINCE)
     expected = ledger(rows) if rows else None
     if (graph.get(KEY)!=expected or policy.get(KEY)!=(expected["format"] if expected else None)
             or (nodes,edges)!=source_graph(rows)):
@@ -262,6 +267,8 @@ def verify(report, read_original, *, signing=False):
         raise ValueError("报告签收核对缺少出具时的规则源码")
     if any(r.get("report_reference",{}).get("receipt_record",{}).get("signers") for r in rows) and "inspection_receipt_signers.py" not in policy.get("code_sha256",{}):
         raise ValueError("收件人与终验签认人比对缺少出具时的规则源码")
+    if any(e["type"]==mandates.EDGE for e in edges) and "inspection_receipt_mandates.py" not in policy.get("code_sha256",{}):
+        raise ValueError("报告代收委托书核对缺少出具时的规则源码")
     for f in report["findings"]:
         used = cited(f,rows)
         checks = [c for r in used if (ref:=r.get("report_reference")) and (c:=inspection_reports.payment_chronology(graph,f,ref))]
@@ -271,6 +278,9 @@ def verify(report, read_original, *, signing=False):
                 any(inspection_reports.chronology_detail(c) not in f["detail"] or
                     delivery.adverse(c) and f["status"] not in ("risk","issue") for c in checks)):
             raise ValueError("所引报告出具日、本期回单、付款条款或审计发现与原件不符")
+        if any(grant["doc"] not in f["scope"] for c in checks
+               if (grant:=c.get("receipt",{}).get("signers",{}).get("receipt",{}).get("mandate"))):
+            raise ValueError("报告代收委托书与本期实付检查的材料范围不符")
         selected = {c["reference"] for c in checks if "receipt" in c}
         receipt_sources = {s for row in used if (ref:=row.get("report_reference")) and ref["id"] in selected for s in delivery.evidence(ref)}
         if (any(s not in f["evidence"] or (s,"finding/"+f["id"]) not in links for s in receipt_sources) or
@@ -356,10 +366,25 @@ def verify(report, read_original, *, signing=False):
                 raise ValueError("签收单与本期付款时点或所收报告版本存在差异，请重新审计后签收。")
     if signing and REFERENCE_SINCE<=version<signers.SINCE and any(r.get("report_reference",{}).get("state") in ("multiple","matched") for r in rows):
         checked = [dict(r) for r in rows]
-        inspection_reports.attach(graph,checked,read_original)
+        inspection_reports.attach(graph,checked,read_original,compare_mandates=False)
         for r in checked:
             ref = r.get("report_reference") or {}
             differs = {k for k,p in ref.get("receipt_record",{}).get("signers",{}).items() if p["state"]=="different"}
             if differs and any(cited(f,[r]) and (f["rule"]=="H02" and "acceptance" in differs or
                     inspection_reports.payment_chronology(graph,f,ref)) for f in report["findings"]):
                 raise ValueError("合同指定的报告收件人或终验签认人与实际单据所列姓名不同，请重新审计后签收。")
+    if signing and REFERENCE_SINCE<=version<mandates.SINCE and len(graph["documents_by_kind"].get("power_of_attorney",[]))==1:
+        checked = [dict(r) for r in rows]
+        inspection_reports.attach(graph,checked,read_original)
+        for row in checked:
+            ref = row.get("report_reference") or {}
+            checks = ref.get("receipt_record",{}).get("signers",{})
+            grant = checks.get("receipt",{}).get("mandate")
+            final_differs = checks.get("acceptance",{}).get("state")=="different"
+            for finding in report["findings"]:
+                if not cited(finding,[row]):
+                    continue
+                if (final_differs and finding["rule"]=="H02" or
+                        (final_differs or grant and not mandates.covers_receipt(grant)) and
+                        inspection_reports.payment_chronology(graph,finding,ref)):
+                    raise ValueError("本版未列明报告代收委托书的限制或终验签认的姓名差异，请重新审计后签收。")

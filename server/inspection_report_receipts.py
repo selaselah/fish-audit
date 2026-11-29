@@ -108,9 +108,11 @@ def relations(ref):
 
 def evidence(ref):
     import inspection_receipt_signers as signers
+    import inspection_receipt_mandates as mandates
     record = ref["receipt_record"]
+    mandate = record.get("signers",{}).get("receipt",{}).get("mandate")
     return [record["doc"],record["doc"]+"/p1",record["agreement"],*record["parties"],*(n["id"] for n in nodes(ref)),
-            *signers.evidence(record.get("signers",{}))]
+            *signers.evidence(record.get("signers",{})),*(mandates.evidence(mandate) if mandate else [])]
 
 
 def compare(record, paid):
@@ -125,9 +127,11 @@ def compare(record, paid):
 
 
 def adverse(check):
+    from inspection_receipt_mandates import covers_receipt
     receipt = check.get("receipt",{})
     return (check["days"]>0 or receipt.get("days",0)>0 or receipt.get("state") in ("before_issue","different_file") or
-            any(p["state"]=="different" for p in receipt.get("signers",{}).values()))
+            any(p["state"]=="different" and not (role=="receipt" and covers_receipt(p.get("mandate")))
+                for role,p in receipt.get("signers",{}).items()))
 
 
 def detail(check):

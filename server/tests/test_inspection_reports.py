@@ -15,6 +15,7 @@ import inspection_report_scope
 import inspection_report_readings
 import inspection_report_receipts as delivery
 import inspection_receipt_signers as signer_roles
+import inspection_receipt_mandates as mandates
 import inspection_reports as inspection
 from pdf_execution import inspect_original
 import signature_purposes as purposes
@@ -22,14 +23,18 @@ from test_pdf_execution import signed_copy
 
 
 REASON = "终验质量结论以正式检测报告（编号：JC-2026-018）为准。"
+GRANT_ROWS = [("委托书编号","WT-JC-018"),("合同编号","HT-100"),("委托单位","青禾演练中心"),("受托人","演练李宁"),
+              ("代理事项","办理检测报告JC-2026-018交接"),("授权权限","仅限签收该报告"),("附加限制","不含终验签认和付款审批"),
+              ("授权出具日期","2026年9月17日"),("授权起始日","2026年9月18日"),("授权截止日","2026年9月22日"),
+              ("授权状态","有效"),("委托单位签章","青禾演练中心（已盖章）")]
 
 
-def sheet(title, *lines, graphic=False):
+def sheet(title, *lines, graphic=False, watermark="虚构演练"):
     data = BytesIO()
     c = canvas.Canvas(data, invariant=True)
     pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
     c.setFont("STSong-Light",16)
-    for i, line in enumerate(("虚构演练", title, *lines)):
+    for i, line in enumerate((watermark, title, *lines)):
         c.setFont("STSong-Light", 9 if "SHA-256" in line else 16)
         c.drawString(45, 795-i*40, line)
     if graphic:
@@ -70,6 +75,8 @@ class InspectionReportTests(unittest.TestCase):
                 "wrong_kind":("采购方检验报告签收人：演练许澄",final),"qualified":(designated,final,"附注：采购方另行指定代收人"),
                 "second_receiver":(designated,final,"报告接收人：张勇"),"job_title":("采购方检测报告签收人：设备主管",final),
                 "alternate":(designated,final,"特殊安排：收件人缺席时可由许澄签收"),
+                "in_person":("采购方检测报告签收人：演练许澄",final,"办理限制：须本人到场"),
+                "both_different":("采购方检测报告签收人：演练许澄","终验签认约定：终验须由演练李宁签字确认"),
                 "joint_final":(designated,"终验签认约定：终验由许澄与李宁共同签字确认"),
                 "only_receiver":(designated,),"only_final":(final,)}.items():
             cls.documents[name]=sheet("采购合同",*terms,*clauses)
@@ -90,6 +97,18 @@ class InspectionReportTests(unittest.TestCase):
             cls.documents[name]=sheet("检测报告签收单",*lines)
         cls.documents["dispatch"]=sheet("检测报告寄送清单",*arrival)
         cls.documents["image_ack"]=sheet("检测报告签收单",*arrival,graphic=True)
+        grant_variants = {"written":{},"expired":{"授权截止日":"2026年9月19日"},"dispatch":{"授权权限":"仅限递送该报告"},
+                          "other_agent":{"受托人":"演练许澄"},"before":{"授权起始日":"2026年9月21日"},
+                          "later":{"授权出具日期":"2026年9月21日"},"boundary":{"授权截止日":"2026年9月20日"},
+                          "supplier":{"委托单位":"演练供方"},"unknown_scope":{"授权权限":"可代收，须经另行审批"},
+                          "other_report":{"代理事项":"办理检测报告JC-2026-019交接"},"wrong_contract":{"合同编号":"HT-101"},
+                          "revoked":{"授权状态":"已撤销"},"qualified":{"附加限制":"需二次签批方可收件"},
+                          "different_seal":{"委托单位签章":"演练供方（已盖章）"},"bad_date":{"授权截止日":"2026年2月30日"},
+                          "extra":{"备注":"收件授权已经撤回"},"joint":{"受托人":"林宁、许澄"},"graphic":{}}
+        for key,edits in grant_variants.items():
+            pairs = {**dict(GRANT_ROWS),**edits}
+            cls.documents["grant_"+key] = sheet("授权委托书",*(k+"："+v for k,v in pairs.items()),
+                    watermark="合成演练资料　仅供系统测试　无交易效力",graphic=key=="graphic")
         cls.pages = {}
         import json
         with TemporaryDirectory() as folder:
@@ -122,6 +141,18 @@ class InspectionReportTests(unittest.TestCase):
                            "source_sha256":origin["sha256"],"value":value,"quote":"合同编号：HT-100",
                            "source_line":{"number":3,"text":"合同编号：HT-100","rects":self.pages["receipt"]["layer"]["lines"]["3"]}}]
         payment_evidence = []
+        grant_labels={label:field for field,labels in mandates.FIELDS.items() for label in labels}
+        for i,name in enumerate(names):
+            if not name.startswith("grant_"):
+                continue
+            doc=graph["documents"][i];page=self.pages[name];unit=doc["id"];pid=unit+"/p1"
+            graph["documents_by_kind"].setdefault("power_of_attorney",[]).append(unit)
+            for n,quote in enumerate(page["text"].splitlines()[2:],3):
+                key,_,value=quote.partition("：");ref=f"{pid}/f{n}"
+                graph["facts"].append({"id":ref,"field":grant_labels.get(key,"other"),"value":value,"quote":quote,
+                    "page":1,"doc":unit,"status":"anchored","source_sha256":doc["sha256"],"page_sha256":page["sha256"],
+                    "source_line":{"number":n,"text":quote,"rects":page["layer"]["lines"][str(n)]}})
+                graph["edges"].append({"from":pid,"to":ref,"type":"records","evidence":[ref]})
         if payment:
             page = self.pages[receipt]
             graph["facts"].append({"id":"d01/p1/f2","field":"buyer","doc":"d01","page":1,"status":"anchored",
@@ -159,12 +190,13 @@ class InspectionReportTests(unittest.TestCase):
             inspection.attach(graph,rows,read,compare_scope=edition>=inspection_report_scope.SINCE,
                               compare_readings=edition>=inspection_report_readings.SINCE,
                               distinguish=edition>=inspection.SELECTION_SINCE,compare_dates=edition>=inspection.ISSUANCE_SINCE,
-                              compare_receipts=edition>=delivery.SINCE,compare_signers=edition>=signer_roles.SINCE)
+                              compare_receipts=edition>=delivery.SINCE,compare_signers=edition>=signer_roles.SINCE,
+                              compare_mandates=edition>=mandates.SINCE)
         graph[purposes.KEY] = purposes.ledger(rows)
         policy = {"version":version, purposes.KEY:graph[purposes.KEY]["format"],
                   "code_sha256":{"signature_purposes.py":"a"*64,"inspection_reports.py":"b"*64,
                                  "inspection_report_scope.py":"c"*64,"inspection_report_readings.py":"d"*64,"inspection_report_receipts.py":"e"*64,
-                                 "inspection_receipt_signers.py":"f"*64}}
+                                 "inspection_receipt_signers.py":"f"*64,"inspection_receipt_mandates.py":"9"*64}}
         nodes, edges = purposes.source_graph(rows)
         graph["nodes"].extend(nodes)
         graph["edges"].extend(edges)
@@ -503,6 +535,69 @@ class InspectionReportTests(unittest.TestCase):
             if edit=="final_observation": case["findings"][1]["detail"]=""
             with self.subTest(edit=edit),self.assertRaises(ValueError):
                 purposes.verify(case,read)
+
+    def test_mandate_checks_task_person_and_registered_day_independently(self):
+        for name,timing in (("written","inside"),("expired","expired"),("dispatch","inside"),("other_agent","inside"),
+                            ("before","before"),("later","issued_later"),("boundary","same_day"),("revoked","inside")):
+            with self.subTest(name=name):
+                docs=["prior","ack_before","grant_"+name]
+                paper,read=self.paper(docs,payment=True,terms="other_receiver")
+                purposes.verify(paper,read,signing=True)
+                h02,h05=paper["findings"][1],paper["findings"][-1]
+                receipt=h05[inspection.DATES_KEY][0]["receipt"];pair=receipt["signers"]["receipt"];m=pair["mandate"]
+                self.assertEqual((pair["state"],receipt["signers"]["acceptance"]["state"]),("different","same"))
+                self.assertEqual((m["timing"],m["scope"],m["same_agent"]),(timing,"dispatch" if name=="dispatch" else "receipt",name!="other_agent"))
+                self.assertEqual(h05["status"],"missing" if name=="written" else "risk")
+                self.assertEqual(m["recorded_state"],"已撤销" if name=="revoked" else "有效")
+                self.assertTrue(set(mandates.evidence(m))<=set(h05["evidence"]))
+                self.assertIn(mandates.detail(m),h05["detail"]);self.assertNotIn(mandates.detail(m),h02["detail"])
+                self.assertFalse(set(mandates.evidence(m))&set(h02["evidence"]))
+                edge,=[e for e in paper["graph"]["edges"] if e["type"]==mandates.EDGE]
+                self.assertEqual((edge["from"],edge["to"]),(m["basis"]["grant_scope"],pair["signed_ref"]))
+                self.assertIn(receipt["source_ref"],edge["evidence"])
+                old,read=self.paper(docs,payment=True,terms="other_receiver",version="2026.11.29.09")
+                purposes.verify(old,read);self.assertNotIn("signers",old["findings"][-1][inspection.DATES_KEY][0]["receipt"])
+                if name=="written":
+                    purposes.verify(old,read,signing=True)
+                else:
+                    with self.assertRaisesRegex(ValueError,"代收委托书"):
+                        purposes.verify(old,read,signing=True)
+        p,read=self.paper(["prior","ack_before","grant_written"],payment=True,terms="both_different")
+        purposes.verify(p,read,signing=True)
+        self.assertEqual((p["findings"][1]["status"],p["findings"][-1]["status"]),("risk","risk"))
+
+    def test_unrelated_or_qualified_mandates_remain_for_review(self):
+        for name in ("supplier","other_report","unknown_scope","wrong_contract","different_seal","bad_date",
+                     "qualified","extra","graphic","joint"):
+            with self.subTest(name=name):
+                p,read=self.paper(["prior","ack_before","grant_"+name],payment=True,terms="other_receiver")
+                purposes.verify(p,read)
+                self.assertNotIn("signers",p["findings"][-1][inspection.DATES_KEY][0]["receipt"])
+        for files,term in ((["prior","ack_before","grant_written","grant_expired"],"other_receiver"),
+                           (["prior","by_number","grant_written"],"other_receiver"),
+                           (["prior","ack_before","grant_written"],"in_person")):
+            p,read=self.paper(files,payment=True,terms=term);purposes.verify(p,read)
+            self.assertNotIn("signers",p["findings"][-1][inspection.DATES_KEY][0]["receipt"])
+
+    def test_tampered_mandate_page_fact_edge_or_expert_input_is_rejected(self):
+        source,read=self.paper(["prior","ack_before","grant_expired"],payment=True,terms="other_receiver")
+        for edit in ("grant","scope","ref","hash","position","edge","expert","method","status","evidence"):
+            with self.subTest(edit=edit):
+                p=deepcopy(source);g=p["graph"];f=p["findings"][-1]
+                row=next(r for r in g[purposes.KEY]["rows"] if r.get("report_reference"))
+                m=row["report_reference"]["receipt_record"]["signers"]["receipt"]["mandate"]
+                fact=next(v for v in g["facts"] if v["id"]==m["basis"]["grant_scope"])
+                if edit=="grant":m["ends_on"]="2026-09-30"
+                elif edit=="scope":f[inspection.DATES_KEY][0]["receipt"]["signers"]["receipt"]["mandate"]["scope"]="receipt-only"
+                elif edit=="ref":m["basis"]["grant_scope"]=m["basis"]["grant_conditions"]
+                elif edit=="hash":fact["source_sha256"]="a"*64
+                elif edit=="position":fact["source_line"]["rects"]=[]
+                elif edit=="expert":p["calls"]["expert"]["input"]["procedures"][-1]["observation"]="已通过"
+                elif edit=="edge":g["edges"]=[e for e in g["edges"] if e["type"]!=mandates.EDGE]
+                elif edit=="method":del p["policy"]["code_sha256"]["inspection_receipt_mandates.py"]
+                elif edit=="status":f["status"]="missing"
+                else:f["evidence"].remove(m["basis"]["grant_until"])
+                with self.assertRaises(ValueError):purposes.verify(p,read)
 
     def test_legacy_and_modified_evidence(self):
         prior,read = self.paper(["different"],version="2026.11.28.28")
