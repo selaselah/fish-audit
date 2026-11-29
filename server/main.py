@@ -1,4 +1,3 @@
-import hashlib
 import json
 import os
 import re
@@ -24,10 +23,12 @@ from PIL import Image
 from waitress import serve
 from werkzeug.exceptions import HTTPException
 
-from config import (AUDITOR_MODEL, CaseError, DATA, FORMATS, FRONTEND, MAX_CASE_BYTES,
-                    MAX_FILE_BYTES, MAX_FILES, MAX_PAGES, MODEL, PROFILE, PROFILES)
+from config import (AUDITOR_MODEL, CaseError, DATA, FRONTEND, MAX_CASE_BYTES,
+                    MAX_FILES, MAX_PAGES, MODEL, PROFILE, PROFILES)
 from accounts_api import configure_access
 from controls import CATALOG, VERSION
+from contract_reviews import register_contract_reviews
+from original_files import save_original, text_field, verified_download, verified_stream
 from documents import digest
 from evidence import export_bundle
 from graph import compact
@@ -45,67 +46,6 @@ from rule_replay import RulesUnavailable, replay_from_git
 from storage import Store, encode, stamp
 from walkthrough import list_notes, save_note
 from workbench import inbox, search_evidence
-
-
-def text_field(value, name, limit):
-    if not isinstance(value, str) or not 1 <= len(value.strip()) <= limit or any(
-            ord(char) < 32 and char not in "\n\t" for char in value):
-        raise CaseError(f"请填写有效的{name}，最多 {limit} 字。", 400)
-    return value.strip()
-
-
-def verified_stream(path, expected):
-    stream = tempfile.SpooledTemporaryFile(max_size=2*1024**2)
-    try:
-        hasher = hashlib.sha256()
-        try:
-            with path.open("rb") as source:
-                while chunk := source.read(128*1024):
-                    hasher.update(chunk)
-                    stream.write(chunk)
-        except FileNotFoundError as exc:
-            raise CaseError("存证文件缺失，请核对本机资料或备份。", 409) from exc
-        if hasher.hexdigest() != expected:
-            raise CaseError("存证文件与记录的摘要不符，无法提供此原件或页图。", 409)
-        stream.seek(0)
-        return stream
-    except BaseException:
-        stream.close()
-        raise
-
-
-def verified_download(path, expected, name, mimetype, *, attachment):
-    stream = verified_stream(path, expected)
-    try:
-        size = stream.seek(0, os.SEEK_END)
-        stream.seek(0)
-        response = send_file(stream, download_name=name, mimetype=mimetype, as_attachment=attachment,
-                             conditional=False, etag=expected)
-        response.content_length = size
-        return response.make_conditional(request, accept_ranges=True, complete_length=size)
-    except BaseException:
-        stream.close()
-        raise
-
-
-def save_original(folder, doc, name, stream, remaining):
-    name = text_field((name or "").replace("\\", "/").split("/")[-1], "文件名", 200)
-    ext = Path(name).suffix.lower()
-    if ext not in FORMATS:
-        raise CaseError(f"不支持 {ext or '无后缀'} 文件，请使用 PDF、Word 或图片。", 415)
-    target = folder / doc
-    target.mkdir()
-    hasher, size = hashlib.sha256(), 0
-    with (target / ("original" + ext)).open("xb") as output:
-        while chunk := stream.read(128 * 1024):
-            size += len(chunk)
-            if size > MAX_FILE_BYTES or size > remaining:
-                raise CaseError("单份资料上限 16 MiB，整案上限 48 MiB。", 413)
-            output.write(chunk)
-            hasher.update(chunk)
-    if not size:
-        raise CaseError("资料为空，请重新选择文件。", 400)
-    return {"id": doc, "name": name, "ext": ext, "sha256": hasher.hexdigest(), "size": size}
 
 
 def payment_object(pairs):
@@ -247,7 +187,8 @@ def create_app(store, worker):
         if case_id:
             owner = g.actor["id"] if g.role == "employee" else None
             store.require_case(case_id, g.workspace, owner)
-        if g.role == "employee" and action not in {"cases","ledger","submit","detail","original","page_image","walkthrough_notes"}:
+        if g.role == "employee" and action not in {"cases","ledger","submit","detail","original","page_image","walkthrough_notes",
+                "contracts_list","contract_create","contract_detail","contract_original","contract_page"}:
             raise CaseError("此操作需要审计人员或管理员权限。", 403)
 
     @business.route("/walkthrough", methods=["GET", "POST"])
@@ -260,6 +201,8 @@ def create_app(store, worker):
 
     def signer(data):
         return g.actor["name"] if g.actor else text_field(data.get("reviewer"), "审计人员姓名", 50)
+
+    register_contract_reviews(business, store, json_body, signer)
 
     def verify_revision_source(case_id, node_id, checksum):
         revisions = request.args.getlist("rev")

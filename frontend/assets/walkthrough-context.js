@@ -1,10 +1,10 @@
 import {pointLabel} from './walkthrough-point.js';
 
-const screens = {home:'产品首页',desk:'审核工作台',case:'审计底稿',library:'证据检索',rules:'规则依据',team:'企业成员',account:'企业登录'};
+const screens = {home:'产品首页',desk:'付款审核工作台',case:'审计底稿',library:'证据检索',rules:'规则依据',team:'企业成员',account:'企业登录',contracts:'合同台账',contract:'合同人工审核'};
 const sections = {main:'',sample:'采购底稿演示',payments:'分期案例',workflow:'采购付款案例',start:'新建付款申请'};
 const deskQueues = {processing:'处理中',pending_review:'待复核',returned:'已驳回',approved:'已通过'};
 const caseTabs = {report:'审计结论',evidence:'原件与引文',graph:'知识图谱',activity:'执行记录'};
-const dialogs = {'page-dialog':'资料原页','sample-review':'演练原件','sample-compare':'原件对照','upload-dialog':'上传资料',
+const dialogs = {'page-dialog':'资料原页','sample-review':'演练原件','sample-compare':'原件对照','upload-dialog':'上传资料','contract-upload-dialog':'登记合同',
   'review-dialog':'人工验收','peer-dialog':'复核签收','amend-dialog':'补录原文','case-preview':'任务速览',
   'quick-dialog':'快速定位','case-finder':'查找案例','checkpoint-dialog':'资料处理记录'};
 const homeKeys = ['scene','slip','copy','edition','batch','record','pdf','carrier'];
@@ -77,8 +77,10 @@ function capturePosition(owner, element, pagePoint) {
     }
   } else {
     const route = Team.route();
-    const screen = ['case','desk','library','rules','team','account'].find(id => !document.getElementById(id).hidden) || 'desk';
+    const screen = ['case','desk','library','rules','team','account','contracts','contract'].find(id => !document.getElementById(id).hidden) || 'desk';
     context = {screen};
+    if (screen==='contract') context.contract_id=route.page.split('/')[1];
+    if (screen==='contracts' && owner?.id==='contract-upload-dialog') context.dialog=owner.id;
     if (screen==='desk' && document.getElementById('desk-object').value==='legacy') context.object='legacy';
     if (screen==='desk' && Object.hasOwn(deskQueues,state.filter)) context.queue=state.filter;
     if (screen==='desk' && owner?.id==='upload-dialog') {
@@ -363,8 +365,10 @@ export function returnUrl(c, workspace) {
   }
   if (c.screen==='desk' && c.dialog==='upload-dialog' && ['contract','purchase','travel','payment'].includes(c.intake)) route.set('new',c.intake);
   const base = '/app'+(route.size?'?'+route:'')+'#' + (workspace ? 'w/'+workspace+'/' : '');
+  if (c.screen==='contract') return base+'contract/'+c.contract_id;
   if (c.screen !== 'case') {
     const filters=new URLSearchParams();
+    if (c.screen==='contracts' && c.dialog==='contract-upload-dialog') filters.set('new','1');
     if (c.screen==='desk' && Object.hasOwn(deskQueues,c.queue)) filters.set('queue',c.queue);
     if (c.screen==='desk' && c.object==='legacy') filters.set('object','legacy');
     return base+c.screen+(filters.size?'?'+filters:'');

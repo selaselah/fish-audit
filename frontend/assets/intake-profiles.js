@@ -1,5 +1,5 @@
 const IntakeProfiles = [
-  {key:'contract',id:'cn-contract-performance/v1',label:'合同履约与分期',documents:['合同','验收单','注明期次的付款回单'],
+  {key:'contract',id:'cn-contract-performance/v1',label:'分期付款',documents:['合同','验收单','注明期次的付款回单'],
     checks:['合同签章与生效','交付范围与验收质量','各期付款条件'],
     note:'按本次申请的期次附上合同条款、验收单及相关凭证。分批交付时附相应批次的验收单，已付款的期次可附回单。'},
   {key:'purchase',id:'cn-procurement-full-settlement/v1',label:'采购与付款',documents:['采购合同','验收单','发票','付款回单'],

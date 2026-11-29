@@ -25,10 +25,14 @@ def database(root, live=False):
 
 
 def inventory(db):
-    for case, doc, ext, sha in db.execute("SELECT case_id,id,ext,sha256 FROM docs ORDER BY case_id,id"):
-        if not all(re.fullmatch(r"[A-Za-z0-9_-]+", entry) for entry in (case, doc)) or not re.fullmatch(r"\.[a-z0-9]+", ext):
-            raise ValueError("资料路径无效")
-        yield Path("cases",case,doc,"original"+ext), sha
+    originals = [("cases","SELECT case_id,id,ext,sha256 FROM docs ORDER BY case_id,id")]
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='contract_files'").fetchone():
+        originals.append(("contracts","SELECT contract_id,id,ext,sha256 FROM contract_files ORDER BY contract_id,id"))
+    for directory, query in originals:
+        for case, doc, ext, sha in db.execute(query):
+            if not all(re.fullmatch(r"[A-Za-z0-9_-]+", entry) for entry in (case, doc)) or not re.fullmatch(r"\.[a-z0-9]+", ext):
+                raise ValueError("资料路径无效")
+            yield Path(directory,case,doc,"original"+ext), sha
     for case, doc, number, sha in db.execute("SELECT case_id,doc,number,sha256 FROM pages ORDER BY case_id,doc,number"):
         if not all(re.fullmatch(r"[A-Za-z0-9_-]+", entry) for entry in (case, doc)) or not isinstance(number,int) or number < 1:
             raise ValueError("原页路径无效")

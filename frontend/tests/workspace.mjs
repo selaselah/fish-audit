@@ -25,6 +25,7 @@ import {checkRelease,checkPublicRelease} from './payment-release.mjs';
 import {checkWalkthrough} from './walkthrough.mjs';
 import {checkPagePoints} from './walkthrough-points.mjs';
 import {checkRowSwitch,checkRowFeedback} from './payment-rows.mjs';
+import {checkContractModules} from './contract-modules.mjs';
 import {checkBatchPhase} from './batch-phase.mjs';
 import {checkBatchStandard} from './batch-standard.mjs';
 import {checkGuaranteePeriod,checkPublicGuaranteePeriod} from './guarantee-period.mjs';
@@ -287,6 +288,7 @@ try {
       await checkPagePoints({root,call,evaluate,wait},pointWorkspace.case,pointWorkspace.workspace);
     }
     await checkRowFeedback({root,call,evaluate,wait},walkthroughCase || pointWorkspace.case,pointWorkspace?.workspace);
+    await checkContractModules({root,call,evaluate,wait},pointWorkspace?.workspace);
   } else if (pointCase) {
     await checkPagePoints({root,call,evaluate,wait},pointCase);
   } else if (isolatedEntry) {

@@ -1661,8 +1661,9 @@ async function refresh() {
     const session = Team.session;
     Team.current = session.workspaces.find(w => w.id === route.id) || null;
     const match = /^case\/([a-f0-9]{32})$/.exec(route.page);
+    const contract = /^contract\/([a-f0-9]{32})$/.exec(route.page);
     const invite = /^invite\/([A-Za-z0-9_-]{20,128})$/.exec(route.page)?.[1];
-    let view = match ? 'case' : (['rules','account','team','library'].includes(route.page) ? route.page : 'desk');
+    let view = match ? 'case' : contract ? 'contract' : (['rules','account','team','library','contracts'].includes(route.page) ? route.page : 'desk');
     if (invite) view = 'account';
     if (route.id && !Team.current) {
       if (!session.user) Team.returnTo = location.hash;
@@ -1678,12 +1679,28 @@ async function refresh() {
     }
     if (view === 'team' && Team.current?.role !== 'admin') view = 'account';
     if (view === 'library' && Team.current?.role === 'employee') view = 'desk';
-    Team.syncNav();
-    for (const id of ['desk','rules','case','account','team','library']) $('#'+id).hidden = id !== view;
-    for (const id of ['desk','rules','team','account','library']) {
+    const connection = $('#connection'), enteringPayment = connection.hidden;
+    Team.syncNav(view);
+    if (!connection.hidden && (enteringPayment || connection.dataset.offline==='true')) checkConnection();
+    for (const id of ['desk','rules','case','account','team','library','contracts','contract']) $('#'+id).hidden = id !== view;
+    const paymentView=['desk','case','library','rules'].includes(view);
+    for (const id of ['desk','rules','team','account','library','contracts']) {
       const nav = $('#nav-' + id);
-      if (id === (view === 'case' ? 'desk' : view)) nav.setAttribute('aria-current','page');
+      if (id===view || id==='desk' && paymentView || id==='contracts' && view==='contract') nav.setAttribute('aria-current','page');
       else nav.removeAttribute('aria-current');
+    }
+    if (view==='contract' || view==='contracts') {
+      if (view==='contract') await ContractReviews.detail(contract[1],epoch);
+      else {
+        await ContractReviews.list(route.params,epoch);
+        if (epoch===state.epoch && route.params.get('new')==='1') {
+          route.params.delete('new');
+          history.replaceState(history.state,'',Team.hash('contracts'+(route.params.size?'?'+route.params:'')));
+          ContractReviews.openIntake();
+        }
+      }
+      if (epoch===state.epoch) $('#network-error').hidden=true;
+      return;
     }
     if (view === 'account') { Team.account(invite); $('#network-error').hidden=true; return; }
     if (view === 'library') { await Desk.library(epoch); if (epoch === state.epoch) $('#network-error').hidden=true; return; }
@@ -1865,11 +1882,10 @@ async function refresh() {
       }
     }
     $('#network-error').hidden = true;
-    if ($('#connection').textContent === '连接中断') checkConnection();
   } catch (error) {
     if (epoch !== state.epoch) return;
     if ([401,403,404].includes(error.status)) {
-      clearCaseView(); Desk.reset(); state.cases=[];
+      clearCaseView(); ContractReviews.clear(); Desk.reset(); state.cases=[];
       for (const id of ['case-panel','case-list','team-panel']) $('#'+id).replaceChildren();
       if (error.status === 401 || error.status === 403) {
         Team.session=null; dispatchEvent(new Event('audit-account-change')); resetIntake();
@@ -2311,10 +2327,15 @@ $('#upload-form').addEventListener('submit', async event => {
 });
 for (const button of document.querySelectorAll('[data-close]')) button.addEventListener('click', () => button.closest('dialog').close());
 Desk.bind();
+ContractReviews.bind();
 PaymentApplication.bind();
 PeerReview.bind();
+window.addEventListener('storage', event => {
+  if (event.key==='fish-audit-account-change' && event.storageArea===localStorage && Team.route().id) location.reload();
+});
 $('#version').addEventListener('change', () => { chooseRevision(Number($('#version').value)); refresh(); });
 window.addEventListener('hashchange', () => {
+  ContractReviews.clear();
   state.openedCitation=null; state.traceId=null; state.traceKey=null; state.bundle = null; state.detail = null; state.pinned = 0; state.tab = 'report';
   if ((Team.current?.id || null) !== Team.route().id) {
     Desk.reset(); state.key=null; state.cases=[]; $('#case-list').replaceChildren(); $('#team-panel').replaceChildren();
@@ -2324,12 +2345,16 @@ window.addEventListener('hashchange', () => {
   clearCaseView();
   refresh();
 });
+let checkingConnection = false;
 async function checkConnection() {
+  if (checkingConnection || $('#connection').hidden || /^(?:contracts$|contract\/)/.test(Team.route().page)) return;
+  checkingConnection = true;
   try {
     const data = await api('/api/health');
     $('#connection').dataset.offline=String(!data.audit.configured);
     $('#connection').textContent = data.audit.configured ? (Team.current ? '服务已连接' : '服务在线') : '模型密钥待配置';
   } catch { $('#connection').textContent = '连接中断'; $('#connection').dataset.offline='true'; }
+  finally { checkingConnection = false; }
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
@@ -2341,5 +2366,4 @@ window.addEventListener('online', () => {
   checkConnection();
   if (!document.querySelector('dialog[open]')) refresh();
 });
-checkConnection();
 refresh();

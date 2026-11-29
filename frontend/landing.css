@@ -32,6 +32,13 @@ button { font: inherit; }
 .section-nav a, .login-link, footer a:not(.fish-wordmark) { display: inline-flex; align-items: center; min-height: 44px; font-size: .93rem; text-decoration: none; }
 .section-nav a:hover, .login-link:hover, footer a:hover { color: var(--accent); text-decoration: underline; }
 .nav-actions { margin-left: auto; gap: 26px; }
+#product-feedback { display:flex; }
+#product-feedback .walk-launch { position:static; color:var(--secondary); background:transparent; border:0; box-shadow:none; border-radius:6px; font-size:.88rem; white-space:nowrap; padding-inline:4px; }
+#product-feedback .walk-launch:is(:hover,:focus-visible) { color:var(--accent); }
+@media(max-width:1023px) {
+  #product-feedback .walk-launch { width:44px; }
+  #product-feedback .walk-launch span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+}
 .mobile-menu { display: none; }
 .button {
   display: inline-flex; align-items: center; justify-content: center; min-height: 50px;
@@ -440,7 +447,11 @@ body:has(#sample-review[open],#sample-compare[open]) { overflow:hidden; }
 @media (max-width:360px) {
   .wrap { width: calc(100% - 28px); }
   .nav-row { gap: 5px; }
-  .nav-actions { gap: 9px; }
+  .nav-row .fish-wordmark { font-size:19px; gap:4px; }
+  .nav-row .fish-wordmark img { width:28px; height:28px; }
+  .nav-actions { gap:4px; }
+  .nav-actions .button { padding-inline:7px; white-space:nowrap; }
+  .mobile-menu summary { min-width:44px; white-space:nowrap; justify-content:center; }
   .hero-inner { padding-top:12px; }
   .hero .lead { margin:10px 0; }
   .hero .formats { margin-top:8px; }

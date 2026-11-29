@@ -33,10 +33,18 @@ const Team = {
     // Other tabs need to close their previous account's recorder. Only signal that a change occurred.
     try { localStorage.setItem('fish-audit-account-change',crypto.randomUUID()); } catch { /* Storage can be disabled. */ }
   },
-  syncNav() {
+  syncNav(view) {
     const signed = this.session.user;
     const guest = !signed && this.session.mode === 'saas';
     $('#nav-desk').hidden = guest;
+    $('#nav-contracts').hidden = guest;
+    $('#nav-contracts').href = this.hash('contracts');
+    $('#payment-subnav').hidden = !['desk','rules','library','case'].includes(view);
+    $('#payment-ledger-link').hidden = guest;
+    $('#payment-ledger-link').href = this.hash('desk');
+    if (view==='desk') $('#payment-ledger-link').setAttribute('aria-current','page');
+    else $('#payment-ledger-link').removeAttribute('aria-current');
+    $('#connection').hidden = $('#payment-subnav').hidden;
     $('#nav-account').textContent = this.current?.name || signed?.name || '企业登录';
     $('#nav-team').hidden = this.current?.role !== 'admin';
     $('#nav-library').hidden = this.current?.role === 'employee' || (!signed && this.session.mode === 'saas');
@@ -76,7 +84,11 @@ const Team = {
     for (const id of ['case-panel','case-list','team-panel']) $('#'+id).replaceChildren();
     location.hash = 'account'; await refresh();
   },
-  go(id) { location.hash = 'w/' + id + '/desk'; },
+  go(id) {
+    const route=this.route();
+    const manual=!route.id && /^(?:contracts|contract\/[a-f0-9]{32})$/.test(route.page);
+    location.hash='w/'+id+'/'+(manual?route.page:'desk');
+  },
   account(invite) {
     const panel = $('#account-panel'); panel.replaceChildren();
     const session = this.session;

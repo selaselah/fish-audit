@@ -15,7 +15,7 @@ from payment_quality import FORMAT as QUALITY_FORMAT, OPEN_FORMAT
 from storage import encode, stamp
 
 
-SCREENS = {"home", "desk", "case", "rules", "library", "team", "account"}
+SCREENS = {"home", "desk", "case", "rules", "library", "team", "account", "contracts", "contract"}
 HOME_PARAMS = {"scene", "slip", "copy", "edition", "batch", "record", "pdf", "carrier", "term", "agreement"}
 CASE_PARAMS = {"view", "stage", "instrument", "receipt", "ticket", "call", "agreement", "acceptance", "finding", "fact", "prior", "entry", "filing", "part"}
 READING_LOCATION = r"reading-d[0-9]{2,8}-p[1-9][0-9]{0,7}-l[1-9][0-9]{0,7}"
@@ -52,6 +52,10 @@ def check_context(value):
         patterns["object"] = r"legacy|payment"
         patterns["intake"] = r"contract|purchase|travel|payment"
         patterns["queue"] = r"processing|pending_review|returned|approved"
+    if screen == "contract":
+        patterns["contract_id"] = r"[a-f0-9]{32}"
+        if "contract_id" not in value:
+            raise CaseError("请选择走查所指的合同。",400)
     if screen == "case":
         patterns.update(case_id=r"[a-f0-9]{32}", tab=r"report|evidence|graph|activity", doc=r"d[0-9]{2,8}", payrow=payment_rows.ROW_KEY,
                         raw_ref=r"(?:inspection-use|payment-approval|payment-clock|contract-approver|approval-change|installment-count|measurement-note|contract-signing-form|measurement-number|inspection-line|inspection-report-line|execution|signer-date|joint-clock)/d[0-9]{2,8}/p[1-9][0-9]{0,7}/l[1-9][0-9]{0,7}")
@@ -381,6 +385,10 @@ def save_note(store, workspace, author, role, data):
         raise CaseError("请填写 1 到 2000 字的修改意见。", 400)
     text = text.strip()
     context = check_context(data.get("context"))
+    if "contract_id" in context:
+        from contract_reviews import owned_contract
+        with store.connect() as db:
+            owned_contract(db,workspace,context["contract_id"],author if role=="employee" else None)
     if "case_id" in context:
         store.require_case(context["case_id"], workspace, author if role == "employee" else None)
         if "rev" in context and role == "employee":

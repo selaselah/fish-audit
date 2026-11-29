@@ -5,7 +5,8 @@ launcher.id = 'walk-launch';
 launcher.title = '记录产品走查意见';
 launcher.setAttribute('aria-haspopup', 'dialog');
 launcher.innerHTML = '<i class="ui-glyph ic-journal-text" aria-hidden="true"></i><span>提意见</span>';
-document.body.append(launcher);
+const defaultHost = document.getElementById('product-feedback') || document.body;
+defaultHost.append(launcher);
 
 let owner;
 const openModals = [];
@@ -48,7 +49,7 @@ function placeLauncher() {
     const label=schedule?(name || '当前记录')+'原件':'返回签认时序';
     if (openTiming.textContent!==label) openTiming.textContent=label;
   } else timingAction=null;
-  const host = top || bar || tools || (inTiming?timingTools:document.body);
+  const host = top || bar || tools || (inTiming?timingTools:defaultHost);
   if (top === owner && launcher.isConnected && (top ? top.contains(launcher) : launcher.parentElement === host)) return;
   owner = top;
   if (!top) host.append(launcher);

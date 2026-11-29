@@ -55,8 +55,12 @@ def task_counts(db, workspace, beginning):
 
 
 def storage_bytes(db, workspace):
-    return db.execute("""SELECT coalesce(sum(d.size),0) FROM docs d JOIN cases c ON c.id=d.case_id WHERE c.workspace=?""",
+    size = db.execute("""SELECT coalesce(sum(d.size),0) FROM docs d JOIN cases c ON c.id=d.case_id WHERE c.workspace=?""",
                       (workspace,)).fetchone()[0]
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='contract_files'").fetchone():
+        size += db.execute("""SELECT coalesce(sum(d.size),0) FROM contract_files d JOIN contract_reviews c ON c.id=d.contract_id
+                              WHERE c.workspace=?""",(workspace,)).fetchone()[0]
+    return size
 
 
 def admit(db, workspace, limits, size=None):

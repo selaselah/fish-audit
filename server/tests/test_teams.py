@@ -89,6 +89,37 @@ class EnterpriseFlow(unittest.TestCase):
         self.assertEqual(owner.get(paper+"?rev=1&rev=2&payrow=2").status_code,400)
         self.assertIn("payrow=2",owner.get(paper+"?rev=1&payrow=2").headers["Location"])
 
+    def test_contracts_are_private_manual_reviews_with_shared_storage_only(self):
+        admin,wid,ah=self.register("contract-admin")
+        external,other,oh=self.register("contract-outside")
+        invite=admin.post(f"/api/workspaces/{wid}/invites",headers=ah,json={"role":"employee"}).json
+        employee,_,eh=self.register("contract-author",invite=invite["token"])
+        base=f"/api/w/{wid}/contract-reviews"
+        def form():
+            return {"title":"演练协议","files":(io.BytesIO(self.source),"原件.jpg")}
+        with patch.dict(os.environ,{"OPENAI_API_KEY":""}):
+            cid=employee.post(base,data=form(),headers=eh).json["id"]
+            owner_contract=admin.post(base,data=form(),headers=ah).json["id"]
+        url=base+"/"+cid
+        detail=employee.get(url).json
+        self.assertFalse(detail["can_review"])
+        self.assertEqual(detail["submitter"],"contract-author")
+        self.assertEqual(employee.get(base).json["total"],1)
+        self.assertEqual(employee.get(base+"/"+owner_contract).status_code,404)
+        self.assertEqual(external.get(f"/api/w/{other}/contract-reviews/{cid}/documents/d01").status_code,404)
+        self.assertEqual(external.get(url).status_code,404)
+        self.assertEqual(employee.post(url+"/decision",headers=eh,json={}).status_code,403)
+        self.assertEqual(admin.post(url+"/decision",json={}).status_code,403)
+        decision={"decision":"approve","document":"d01","sha256":detail["documents"][0]["sha256"],"note":"已查阅演练原件。"}
+        self.assertEqual(admin.post(url+"/decision",headers=ah,json=decision).status_code,200)
+        self.assertEqual(employee.get(url).json["reviewer"],"contract-admin")
+        usage=admin.get(f"/api/workspaces/{wid}/team").json["usage"]
+        self.assertEqual((usage["active_cases"],usage["monthly_cases"],usage["requests"],usage["storage_bytes"]),(0,0,0,2*len(self.source)))
+        self.assertEqual(admin.get(f"/api/w/{wid}/inbox?object=payment").json["total"],0)
+        note={"id":"e"*32,"text":"人工审核原件","context":{"screen":"contract","contract_id":cid,"anchor":"contract-body"}}
+        self.assertEqual(employee.post(f"/api/w/{wid}/walkthrough",headers=eh,json=note).status_code,201)
+        self.assertEqual(external.post(f"/api/w/{other}/walkthrough",headers=oh,json=note).status_code,404)
+
     def checked_invoice(self,client,wid,headers,key):
         cid = self.submit(client,wid,headers,key)
         base = "/api/w/"+wid+"/cases/"+cid

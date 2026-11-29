@@ -59,9 +59,9 @@
     <div class="wrap nav-row nav__bar">
       <a class="skip skip-link" href="#main">跳到正文</a>
       <a class="fish-wordmark" href="/" aria-label="Fish Audit 产品首页"><img src="/assets/fish-mark.png" width="36" height="36" alt="">Fish Audit</a>
-      <nav class="section-nav" aria-label="产品导航"><a href="#payments">分期案例</a><a href="#workflow">付款案例</a><a href="#start">新建付款申请</a></nav>
-      <div class="nav-actions"><a class="login-link" href="/app#account">企业登录</a><a class="button compact" href="/app">进入工作台</a>
-        <details class="mobile-menu"><summary>菜单</summary><nav aria-label="移动产品导航"><a href="#payments">分期案例</a><a href="#workflow">付款案例</a><a href="#start">新建付款申请</a><a href="/app#account">企业登录</a></nav></details>
+      <nav class="section-nav" aria-label="产品导航"><a href="#workflow">付款案例</a><a href="#start">新建付款申请</a><a href="/app#contracts">合同人工审核</a></nav>
+      <div class="nav-actions"><a class="login-link" href="/app#account">企业登录</a><a class="button compact" href="/app">付款审核</a><span id="product-feedback"></span>
+        <details class="mobile-menu"><summary>菜单</summary><nav aria-label="移动产品导航"><a href="#workflow">付款案例</a><a href="#start">新建付款申请</a><a href="/app#contracts">合同人工审核</a><a href="/app#account">企业登录</a></nav></details>
       </div>
     </div>
   </header>
@@ -70,8 +70,8 @@
       <div class="wrap"><div class="hero-text hero-inner">
         <div class="hero-copy">
           <h1 id="hero-title">中小企业的<br><em>AI 付款审核</em></h1>
-          <p class="lead">一笔付款可付给多个收款人。逐行核对账号、金额和本期付款依据，由审核人决定通过或退回。</p>
-          <div class="hero-actions"><a class="button" href="/app">进入工作台</a><a class="text-link open-sample-review" href="/showcase/acceptance.pdf" target="_blank" rel="noopener" data-ref="d04/p1/f11">试核验收原件 <i aria-hidden="true" class="ui-glyph ic-arrows-angle-expand"></i></a></div>
+          <p class="lead">一笔付款可有多个收款人，最多 100 行。AI 核对合同、发票和验收单，审核人对照原页签收。</p>
+          <div class="hero-actions"><a class="button" href="/app">进入付款审核</a><a class="text-link open-sample-review" href="/showcase/acceptance.pdf" target="_blank" rel="noopener" data-ref="d04/p1/f11">试核验收原件 <i aria-hidden="true" class="ui-glyph ic-arrows-angle-expand"></i></a></div>
           <p class="formats" aria-label="支持上传的资料格式">PDF（含扫描件） · 照片 · Word</p>
         </div>
         <div class="specimen document-mat app-frame" data-ui="purchase-workpaper" data-visual id="sample" data-evidence-integrity="sha256-sSybT5S1wXZk033l0JrnkLgplwaNptT2h2DgG99lYn4=" role="region" aria-label="交互演示，切换文件核对证据">
@@ -126,7 +126,6 @@
     <section class="payments" id="payments" aria-labelledby="payments-title">
       <div class="wrap section-inner">
         <div class="section-copy">
-          <p class="eyebrow"><span class="eyebrow-rule"></span>合同履约与分期</p>
           <h2 id="payments-title">同一笔采购，<br>三期付款。</h2>
           <a class="text-link" href="/showcase/contract.pdf" target="_blank" rel="noopener">阅读演练合同<span class="sr-only">，在新标签页打开 PDF</span></a>
         </div>
@@ -368,8 +367,8 @@
         <div class="start-choice">
           <h2 id="start-title">新建付款申请</h2>
           <fieldset class="start-options"><legend>选择付款依据</legend>
-            <label><input type="radio" name="new" value="contract" checked><i class="ui-glyph ic-journal-text" aria-hidden="true"></i><span>履约与分期付款</span></label>
-            <label><input type="radio" name="new" value="purchase"><i class="ui-glyph ic-inboxes" aria-hidden="true"></i><span>采购与付款</span></label>
+            <label><input type="radio" name="new" value="purchase" checked><i class="ui-glyph ic-inboxes" aria-hidden="true"></i><span>采购与付款</span></label>
+            <label><input type="radio" name="new" value="contract"><i class="ui-glyph ic-journal-text" aria-hidden="true"></i><span>分期付款</span></label>
             <label><input type="radio" name="new" value="travel"><i class="ui-glyph ic-receipt" aria-hidden="true"></i><span>差旅报销</span></label>
             <label><input type="radio" name="new" value="payment"><i class="ui-glyph ic-card-checklist" aria-hidden="true"></i><span>付款回单核对</span></label>
           </fieldset>

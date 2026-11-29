@@ -85,7 +85,8 @@
         if (visible(button)) add('工作区',label,icon,()=>{button.click();button.focus();},button.querySelector('strong').textContent+' 项',words);
       }
     }
-    for (const [key,icon] of [['desk','card-checklist'],['library','search'],['rules','journal-text'],['team','clipboard-check'],['account','shield-check']]) {
+    if (visible($('#contract-new'))) add('工作区','登记合同','plus-lg',()=>ContractReviews.openIntake());
+    for (const [key,icon] of [['desk','card-checklist'],['contracts','journal-text'],['library','search'],['rules','journal-text'],['team','clipboard-check'],['account','shield-check']]) {
       const anchor=$('#nav-'+key);
       if (visible(anchor)) add('导航',anchor.textContent.trim(),icon,()=>{anchor.focus();anchor.click();});
     }

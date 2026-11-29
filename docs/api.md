@@ -1,5 +1,19 @@
 # 本机审计接口
 
+## 人工合同审核
+
+本机使用 `/api/contract-reviews`，企业在 `/api/w/{workspace}/contract-reviews` 下使用相同路径与 CSRF 保护。合同原件和人工意见存入独立台账。以下操作都在本地完成，使用合同模块无需模型密钥。
+
+| 方法和路径 | 用途 |
+| --- | --- |
+| `POST /contract-reviews` | multipart 上传 `title`、1 至 12 份 `files`，可填 `counterparty`、`reference`。本机填写 `submitter_name`，企业从登录账号取名。支持 `Idempotency-Key`。 |
+| `GET /contract-reviews` | 按 `q` 检索名称、编号或相对方，`status=all/pending/approve/return` 筛选，`page` 翻页。 |
+| `GET /contract-reviews/{id}` | 合同登记资料、原件清单与 SHA-256，以及人工签收人、时间、结论、意见和所引原件。员工只能读取本人登记的合同。 |
+| `GET /contract-reviews/{id}/documents/{doc}` | 验证摘要后提供原始文件。PDF、JPEG、PNG、WebP 可用 `?view=1` 在浏览器打开。PDF 的 `/pages/{number}` 返回本机渲染的 JPEG，响应头含 `X-Original-SHA256` 和 `X-Document-Pages`。 |
+| `POST /contract-reviews/{id}/decision` | 审核人提交 `decision=approve/return`、`note`、`document`、`sha256`，可填 `location` 记录条款位置。本机填写 `reviewer`，企业按账号签收。重复提交同一决定返回已保存结果，意见或所据原件冲突返回 409。 |
+
+合同审核与付款审核使用各自的记录编号和决定。企业合同原件计入存储用量，模型用量及付款任务数由付款审计单独计量。备份会校验并复制 `contracts/` 下的原件，旧库可按原格式恢复。[部署与备份](saas.md)
+
 ## 付款申请
 
 `POST /api/payment-requests` 接收 multipart 表单。企业使用 `POST /api/w/{workspace}/payment-requests`，沿用登录会话和 CSRF 校验。表单包括 `title`、`submitter_department`、至少一份 `files` 和一个 JSON 字符串字段 `payment_request`。本机另填 `submitter_name`，企业版从登录账号取名。创建返回 HTTP 202 和任务 `id`。使用相同的 `Idempotency-Key` 重试可取得原任务，内容、部门或分款变动时返回 409。

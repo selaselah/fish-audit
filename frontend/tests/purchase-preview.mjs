@@ -4,7 +4,7 @@ import {browserInput,inspect} from './review-screen.mjs';
 
 const q=selector=>'document.querySelector('+JSON.stringify(selector)+')';
 const profiles={
-  contract:['cn-contract-performance/v1','合同履约与分期','合同','各期付款条件'],
+  contract:['cn-contract-performance/v1','分期付款','合同','各期付款条件'],
   purchase:['cn-procurement-full-settlement/v1','采购与付款','发票','全额结算勾稽'],
   travel:['cn-travel-reimbursement/v1','差旅报销','具名发票','行程及发生日期'],
   payment:['cn-bank-contract-payment/v1','付款回单核对','一张银行回单','收款账户']

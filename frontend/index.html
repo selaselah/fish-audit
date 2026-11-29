@@ -117,6 +117,8 @@
   <script src="/assets/original-reader.js" defer></script>
   <link rel="stylesheet" href="/assets/execution-trace.css">
   <script src="/assets/execution-trace.js" defer></script>
+  <link rel="stylesheet" href="/assets/contract-reviews.css">
+  <script src="/assets/contract-reviews.js" defer></script>
   <script src="/app.js" defer></script>
   <script src="/assets/audit-navigation.js" defer></script>
   <script type="module" src="/assets/walkthrough-entry.js"></script>
@@ -127,26 +129,30 @@
       <a class="skip" href="#content">跳到工作区</a>
       <a class="brand fish-wordmark" href="/" aria-label="Fish Audit 产品首页"><img src="/assets/fish-mark.png" width="36" height="36" alt="">Fish Audit</a>
       <nav class="primary-nav" aria-label="主导航">
-        <a href="#desk" id="nav-desk">审核工作台</a>
-        <a href="#library" id="nav-library">证据检索</a>
-        <a href="#rules" id="nav-rules">规则依据</a>
+        <a href="#desk" id="nav-desk">付款审核</a>
+        <a href="#contracts" id="nav-contracts">合同审核</a>
         <a href="#team" id="nav-team" hidden>企业成员</a>
       </nav>
       <div class="rail-footer">
         <button type="button" id="quick-open" aria-label="快速定位" aria-haspopup="dialog" aria-controls="quick-dialog" aria-keyshortcuts="Control+k Meta+k"><i aria-hidden="true" class="ui-glyph ic-search"></i><span>快速定位</span><kbd aria-hidden="true">⌘ K</kbd></button>
-        <span class="connection" id="connection" role="status">正在连接</span>
+        <span class="connection" id="connection" role="status" hidden>正在连接</span>
         <a class="account-link" id="nav-account" href="#account">企业登录</a>
       </div>
     </div>
   </header>
   <main class="wrap" id="content" tabindex="-1">
+    <nav class="payment-subnav" id="payment-subnav" aria-label="付款审核工具" hidden>
+      <a href="#desk" id="payment-ledger-link">付款台账</a>
+      <a href="#library" id="nav-library">证据检索</a>
+      <a href="#rules" id="nav-rules">规则依据</a>
+    </nav>
     <section id="account" hidden>
       <div class="heading"><h1 id="account-title">企业工作区</h1></div>
       <div id="account-panel"></div>
     </section>
     <section id="team" hidden><div class="heading"><h1>企业成员</h1></div><div id="team-panel"></div></section>
     <section id="desk" hidden>
-      <div class="heading"><div><p class="eyebrow" id="workspace-name"></p><h1>审核工作台</h1></div>
+      <div class="heading"><div><p class="eyebrow" id="workspace-name"></p><h1>付款审核</h1></div>
         <button class="primary" id="new-case"><i aria-hidden="true" class="ui-glyph ic-plus-lg"></i> 新建付款申请</button></div>
       <div class="desk-stack">
       <nav class="queue-overview" aria-label="工作队列">
@@ -165,7 +171,7 @@
             <button type="button" data-desk-view="list" aria-pressed="false"><i aria-hidden="true" class="ui-glyph ic-card-checklist"></i>台账</button>
           </div><label class="search-field"><i aria-hidden="true" class="ui-glyph ic-search"></i><span class="visually-hidden">搜索任务、提交人或编号</span><input type="search" id="case-search" maxlength="100" placeholder="搜索任务、提交人或编号" aria-keyshortcuts="/"><kbd aria-hidden="true">/</kbd></label>
             <details class="desk-filters" id="desk-filters"><summary><i aria-hidden="true" class="ui-glyph ic-sliders2"></i>筛选<span id="filter-count" hidden></span></summary>
-              <div class="selects"><label>审核对象<select id="desk-object"><option value="payment">付款申请</option><option value="legacy">历史资料底稿</option></select></label><label>核对范围<select id="desk-profile" aria-label="审计范围"><option value="">全部范围</option><option value="cn-procurement-full-settlement/v1">采购与付款</option><option value="cn-contract-performance/v1">合同履约与分期</option><option value="cn-travel-reimbursement/v1">差旅报销</option><option value="cn-bank-contract-payment/v1">付款回单核对</option></select></label>
+              <div class="selects"><label>审核对象<select id="desk-object"><option value="payment">付款申请</option><option value="legacy">历史资料底稿</option></select></label><label>核对范围<select id="desk-profile" aria-label="审计范围"><option value="">全部范围</option><option value="cn-procurement-full-settlement/v1">采购与付款</option><option value="cn-contract-performance/v1">分期付款</option><option value="cn-travel-reimbursement/v1">差旅报销</option><option value="cn-bank-contract-payment/v1">付款回单核对</option></select></label>
               <label>排序<select id="desk-sort" aria-label="排序"><option value="updated">最近更新</option><option value="created">最近提交</option></select></label><label id="desk-density-label" class="density-choice"><span>显示卡片详情</span><input id="desk-density" type="checkbox" role="switch"></label><button type="button" id="reset-filters">恢复默认</button></div>
             </details></div>
         </div>
@@ -208,6 +214,22 @@
       <section id="revision-comparison" class="panel" aria-label="履约版本对照" tabindex="-1" hidden></section>
       <div id="case-panel"></div>
     </section>
+    <section id="contracts" hidden>
+      <div class="heading"><div><p class="eyebrow" id="contract-workspace"></p><h1>合同审核</h1></div>
+        <button id="contract-new" class="primary" type="button"><i class="ui-glyph ic-plus-lg" aria-hidden="true"></i> 登记合同</button></div>
+      <div class="panel contract-ledger">
+        <form id="contract-search" class="contract-toolbar">
+          <label>查找合同<input id="contract-query" type="search" maxlength="100" placeholder="合同名称、编号或相对方"></label>
+          <label>审核状态<select id="contract-status-filter"><option value="all">全部</option><option value="pending">待人工审核</option><option value="approve">已通过</option><option value="return">已退回</option></select></label>
+          <button>查询</button>
+        </form>
+        <div id="contract-list" aria-live="polite"></div><nav id="contract-pages-nav" class="pager" aria-label="合同台账翻页"></nav>
+      </div>
+    </section>
+    <section id="contract" hidden>
+      <a id="contract-back" href="#contracts">返回合同台账</a>
+      <div id="contract-body"></div>
+    </section>
     <p id="network-error" role="alert" hidden></p>
   </main>
   <dialog id="checkpoint-dialog" aria-labelledby="checkpoint-title">
@@ -232,13 +254,25 @@
       </div><button type="button" data-close aria-label="关闭速览" class="icon-button"><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button></div>
     <h2 id="preview-title"></h2><div id="preview-body" aria-live="polite"></div><div id="preview-action"></div>
   </dialog>
+  <dialog id="contract-upload-dialog" aria-labelledby="contract-upload-title">
+    <form id="contract-create-form">
+      <div class="dialog-head"><h2 id="contract-upload-title">登记合同</h2>
+        <button class="icon-button" type="button" data-close aria-label="关闭合同登记"><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button></div>
+      <label>合同名称<input name="title" maxlength="100" required></label>
+      <div class="contract-fields"><label>相对方（选填）<input name="counterparty" maxlength="120"></label><label>合同编号（选填）<input name="reference" maxlength="100"></label></div>
+      <label>登记人<input name="submitter_name" maxlength="50" required></label>
+      <label>合同原件及附件<input type="file" name="files" multiple required accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.tif,.tiff,.heic,.heif"></label>
+      <small>PDF、Word 或图片，单份最多 16 MiB。</small>
+      <p id="contract-create-error" role="alert"></p><button class="primary" type="submit">提交人工审核</button>
+    </form>
+  </dialog>
   <dialog id="upload-dialog" aria-labelledby="upload-heading">
     <form id="upload-form">
       <div class="dialog-head"><div><h2 id="upload-heading">新建付款申请</h2><small id="intake-workspace" class="small"></small></div><button class="icon-button" type="button" data-close aria-label="关闭资料提交"><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button></div>
       <div class="intake-fields"><label>任务名称<input id="upload-title" required maxlength="100" placeholder="例如 档案柜采购 · 十月验收"></label>
       <label>审计范围<select id="upload-profile">
         <option value="cn-procurement-full-settlement/v1" data-icon="inboxes" data-scope="发票与全额结算">采购与付款</option>
-        <option value="cn-contract-performance/v1" data-icon="journal-text" data-scope="签章、验收与质保">合同履约与分期</option>
+        <option value="cn-contract-performance/v1" data-icon="journal-text" data-scope="签章、验收与质保">分期付款</option>
         <option value="cn-travel-reimbursement/v1" data-icon="receipt" data-scope="报销单与具名发票">差旅报销</option>
         <option value="cn-bank-contract-payment/v1" data-icon="card-checklist" data-scope="账户与银行流水">付款回单核对</option>
       </select></label></div>
