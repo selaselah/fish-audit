@@ -145,4 +145,4 @@ def detail(check):
     order = f"晚于本期付款 {days} 天" if days>0 else f"早于本期付款 {-days} 天" if days<0 else "与本期付款同日，日内先后待核"
     version = "所列文件摘要与本版报告一致" if state=="same_file" else "合同号和报告号一致，所收文件版本待核"
     text = f" 采购方签收单记载收件日为 {check['received_on']}，{order}。{version}，请核实签收人身份和终验签认。"
-    return text+"".join(signers.detail(role,check["signers"][role]) for role in signers.EDGES if role in check.get("signers",{}))
+    return text+"".join(signers.detail(role,check["signers"][role],cite_limit=False) for role in signers.EDGES if role in check.get("signers",{}))

@@ -8,6 +8,9 @@ from inspection_reports import calendar_day, full_number
 
 SINCE = (2026,11,29,10)
 EDGE = "compares_report_receipt_mandate"
+FINAL_SINCE = (2026,11,29,11)
+FINAL_EDGE = "limits_report_receiver_acceptance"
+FINAL_FIELDS = ("contract_id","grant_number","grant_principal","grant_agent","grant_task","grant_conditions")
 FIELDS = {"contract_id":("合同编号","合同号"), **{key:LABELS[key] for key in (
     "grant_number","grant_principal","grant_agent","grant_task","grant_scope","grant_conditions",
     "granted_on","grant_from","grant_until","grant_state","grant_signature")}}
@@ -67,6 +70,18 @@ def assess(graph, document, ref, record):
 def covers_receipt(mandate):
     return bool(mandate and mandate["same_agent"] and mandate["scope"]=="receipt" and
                 mandate["timing"]=="inside" and mandate["recorded_state"]=="有效")
+
+
+def terminal_limit(checks):
+    grant = checks.get("receipt",{}).get("mandate")
+    final = checks.get("acceptance")
+    if grant and grant["same_agent"] and final and final["state"]=="different" and final["actual"]==grant["agent"]:
+        return {"doc":grant["doc"],"number":grant["number"],"quote":LIMIT,"basis":{k:grant["basis"][k] for k in FINAL_FIELDS}}
+    return None
+
+
+def final_evidence(limit):
+    return [limit["doc"],limit["doc"]+"/p1",*(limit["basis"][k] for k in FINAL_FIELDS)]
 
 
 def evidence(mandate):

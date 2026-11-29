@@ -81,6 +81,14 @@ def evidence(checks):
                               for key in ("clause_ref","signed_ref","scope_ref") if key in checks[role]))
 
 
+def acceptance_evidence(check):
+    from inspection_receipt_mandates import final_evidence
+    ids = evidence({"acceptance":check})
+    if limit:=check.get("mandate_limit"):
+        ids.extend(final_evidence(limit))
+    return ids
+
+
 def relations(ref):
     import inspection_receipt_mandates as mandates
     record = ref.get("receipt_record",{})
@@ -90,15 +98,20 @@ def relations(ref):
                    "evidence":[ref["id"],record["agreement"],*record["parties"],*evidence({role:check})]}
             if role=="receipt" and (mandate:=check.get("mandate")):
                 yield mandates.relation(ref,check,mandate)
+            if role=="acceptance" and (limit:=check.get("mandate_limit")):
+                yield {"from":limit["basis"]["grant_conditions"],"to":check["signed_ref"],"type":mandates.FINAL_EDGE,
+                       "evidence":[ref["id"],record["agreement"],*record["parties"],*acceptance_evidence(check)]}
 
 
-def detail(role, check):
+def detail(role, check, *, cite_limit=True):
     duty = "接收报告" if role=="receipt" else "签认终验"
     source = "签收单收件栏" if role=="receipt" else "验收单签认栏"
     text = f"合同列明由{check['expected']}{duty}，{source}记载{check['actual']}。"
     if role=="receipt" and (mandate:=check.get("mandate")):
         from inspection_receipt_mandates import detail as mandate_detail
         return text+mandate_detail(mandate)
+    if cite_limit and role=="acceptance" and (limit:=check.get("mandate_limit")):
+        return text+f"签认栏姓名与委托书 {limit['number']} 的受托人相同，附加限制载明“{limit['quote']}”。请另核这次终验的签认依据。"
     if check["state"]=="different":
         return text+"两处姓名不同，请查验该事项的授权或变更。"
     return text+"两处所列姓名一致。"

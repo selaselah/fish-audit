@@ -49,6 +49,8 @@ class InspectionReportTests(unittest.TestCase):
         signing = ("验收报告","合同编号：HT-100","采购方：青禾演练中心","验收签认：演练许澄（已签字）")
         cls.signed = signed_copy(sheet(*signing,"验收范围：全部交付终验"),"QualityReview",reason=REASON)
         cls.documents = {"receipt": cls.signed}
+        cls.documents["signed_by_agent"] = signed_copy(sheet(*signing[:3],"验收签认：演练李宁（已签字）","验收范围：全部交付终验"),
+                                                       "QualityReview",reason=REASON)
         cls.documents["arrival_only"] = signed_copy(sheet(*signing,"验收范围：仅核对到货数量"),"QualityReview",reason=REASON)
         for name, number, contract in (("matched","JC-2026-018","HT-100"), ("different","JC-2026-081","HT-100"),
                                        ("other_contract","JC-2026-018","HT-101")):
@@ -76,7 +78,7 @@ class InspectionReportTests(unittest.TestCase):
                 "second_receiver":(designated,final,"报告接收人：张勇"),"job_title":("采购方检测报告签收人：设备主管",final),
                 "alternate":(designated,final,"特殊安排：收件人缺席时可由许澄签收"),
                 "in_person":("采购方检测报告签收人：演练许澄",final,"办理限制：须本人到场"),
-                "both_different":("采购方检测报告签收人：演练许澄","终验签认约定：终验须由演练李宁签字确认"),
+                "both_different":("采购方检测报告签收人：演练许澄","终验签认约定：终验须由演练周岚签字确认"),
                 "joint_final":(designated,"终验签认约定：终验由许澄与李宁共同签字确认"),
                 "only_receiver":(designated,),"only_final":(final,)}.items():
             cls.documents[name]=sheet("采购合同",*terms,*clauses)
@@ -191,7 +193,7 @@ class InspectionReportTests(unittest.TestCase):
                               compare_readings=edition>=inspection_report_readings.SINCE,
                               distinguish=edition>=inspection.SELECTION_SINCE,compare_dates=edition>=inspection.ISSUANCE_SINCE,
                               compare_receipts=edition>=delivery.SINCE,compare_signers=edition>=signer_roles.SINCE,
-                              compare_mandates=edition>=mandates.SINCE)
+                              compare_mandates=edition>=mandates.SINCE,compare_terminal_limits=edition>=mandates.FINAL_SINCE)
         graph[purposes.KEY] = purposes.ledger(rows)
         policy = {"version":version, purposes.KEY:graph[purposes.KEY]["format"],
                   "code_sha256":{"signature_purposes.py":"a"*64,"inspection_reports.py":"b"*64,
@@ -562,9 +564,32 @@ class InspectionReportTests(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(ValueError,"代收委托书"):
                         purposes.verify(old,read,signing=True)
-        p,read=self.paper(["prior","ack_before","grant_written"],payment=True,terms="both_different")
+    def test_final_signer_who_received_the_report_is_bound_to_the_written_exclusion(self):
+        files=["prior","ack_before","grant_written"]
+        p,read=self.paper(files,payment=True,terms="both_different",receipt="signed_by_agent")
         purposes.verify(p,read,signing=True)
-        self.assertEqual((p["findings"][1]["status"],p["findings"][-1]["status"]),("risk","risk"))
+        h02,h05=p["findings"][1],p["findings"][-1]
+        pairs=h05[inspection.DATES_KEY][0]["receipt"]["signers"];final=pairs["acceptance"];limit=final["mandate_limit"]
+        self.assertEqual((h02["status"],h05["status"]),("risk","risk"))
+        self.assertTrue(mandates.covers_receipt(pairs["receipt"]["mandate"]))
+        self.assertIn(limit["quote"],h02["detail"])
+        self.assertEqual(h05["detail"].count(limit["quote"]),1)
+        self.assertTrue(set(mandates.final_evidence(limit))<=set(h02["evidence"]))
+        edge,=[e for e in p["graph"]["edges"] if e["type"]==mandates.FINAL_EDGE]
+        self.assertEqual((edge["from"],edge["to"]),(limit["basis"]["grant_conditions"],final["signed_ref"]))
+        for change in ("edge","source","text","scope","note"):
+            forged=deepcopy(p);item=forged["findings"][1]
+            if change=="edge":forged["graph"]["edges"].remove(edge)
+            elif change=="scope":item["scope"].remove(limit["doc"])
+            elif change=="text":item["detail"]=item["detail"].replace(limit["quote"],"另有权限")
+            elif change=="source":item["evidence"].remove(limit["basis"]["grant_conditions"])
+            else:forged["calls"]["expert"]["input"]["procedures"][0]["observation"]="终验已通过"
+            with self.assertRaises(ValueError):purposes.verify(forged,read,signing=True)
+        old,read=self.paper(files,payment=True,terms="both_different",receipt="signed_by_agent",version="2026.11.29.10")
+        purposes.verify(old,read,signing=True)
+        self.assertNotIn("mandate_limit",old["findings"][-1][inspection.DATES_KEY][0]["receipt"]["signers"]["acceptance"])
+        p,read=self.paper(["prior","ack_before","grant_other_agent"],payment=True,terms="both_different",receipt="signed_by_agent")
+        purposes.verify(p,read);self.assertNotIn("mandate_limit",p["findings"][-1][inspection.DATES_KEY][0]["receipt"]["signers"]["acceptance"])
 
     def test_unrelated_or_qualified_mandates_remain_for_review(self):
         for name in ("supplier","other_report","unknown_scope","wrong_contract","different_seal","bad_date",

@@ -189,7 +189,7 @@ def calendar_day(value):
 
 
 def attach(graph, rows, read_original, *, compare_scope=True, compare_readings=True, distinguish=True, compare_dates=True, compare_receipts=True,
-           compare_signers=True, compare_mandates=True):
+           compare_signers=True, compare_mandates=True, compare_terminal_limits=True):
     import inspection_report_receipts as delivery
     import inspection_receipt_signers as signers
     import inspection_receipt_mandates as mandates
@@ -284,6 +284,8 @@ def attach(graph, rows, read_original, *, compare_scope=True, compare_readings=T
                             mandate = mandates.assess(graph,grant_source,ref,record)
                             names = signers.compare(graph,row,ref,record,contract_source,(doc,signed_page),mandate=mandate)
                             if names:
+                                if compare_terminal_limits and (limit:=mandates.terminal_limit(names)):
+                                    names["acceptance"]["mandate_limit"] = limit
                                 record["signers"] = names
                         ref["receipt_record"] = record
         if compare_scope and ref["state"]=="matched":

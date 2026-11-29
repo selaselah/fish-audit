@@ -176,7 +176,9 @@ def apply(graph, findings):
                 final = ref.get("receipt_record",{}).get("signers",{}).get("acceptance")
                 if f["rule"]=="H02" and final:
                     f["detail"] += " "+signers.detail("acceptance",final)
-                    f["evidence"] = list(dict.fromkeys([*f["evidence"],*signers.evidence({"acceptance":final})]))
+                    f["evidence"] = list(dict.fromkeys([*f["evidence"],*signers.acceptance_evidence(final)]))
+                    if (limit:=final.get("mandate_limit")) and limit["doc"] not in f["scope"]:
+                        f["scope"].append(limit["doc"])
                     if final["state"]=="different" and f["status"] in ("ok","missing"):
                         f["status"]="risk"
                 if check := inspection_reports.payment_chronology(graph,f,ref):
@@ -215,7 +217,7 @@ def apply(graph, findings):
 def verify(report, read_original, *, signing=False):
     graph, policy = report["graph"],report["policy"]
     nodes = [n for n in graph["nodes"] if n["type"] in ("pdf_signature_purpose","signed_inspection_reference","inspection_report_reading","inspection_report_date","inspection_receipt_line")]
-    edge_types = inspection_reports.EDGE_TYPES | delivery.EDGE_TYPES | set(signers.EDGES.values()) | {mandates.EDGE,"declares_signature_purpose"}
+    edge_types = inspection_reports.EDGE_TYPES | delivery.EDGE_TYPES | set(signers.EDGES.values()) | {mandates.EDGE,mandates.FINAL_EDGE,"declares_signature_purpose"}
     edges = [e for e in graph["edges"] if e["type"] in edge_types]
     used_here = any(KEY in f or inspection_reports.DATES_KEY in f for f in report["findings"])
     version = tuple(map(int,policy.get("version","0").split(".")))
@@ -240,7 +242,7 @@ def verify(report, read_original, *, signing=False):
                                   compare_readings=version>=inspection_report_readings.SINCE,
                                   distinguish=version>=inspection_reports.SELECTION_SINCE,compare_dates=version>=inspection_reports.ISSUANCE_SINCE,
                                   compare_receipts=version>=delivery.SINCE,compare_signers=version>=signers.SINCE,
-                                  compare_mandates=version>=mandates.SINCE)
+                                  compare_mandates=version>=mandates.SINCE,compare_terminal_limits=version>=mandates.FINAL_SINCE)
     expected = ledger(rows) if rows else None
     if (graph.get(KEY)!=expected or policy.get(KEY)!=(expected["format"] if expected else None)
             or (nodes,edges)!=source_graph(rows)):
@@ -302,7 +304,8 @@ def verify(report, read_original, *, signing=False):
                 final = ref.get("receipt_record",{}).get("signers",{}).get("acceptance")
                 if f["rule"]=="H02" and final and (signers.detail("acceptance",final) not in f["detail"] or
                         final["state"]=="different" and f["status"] not in ("risk","issue") or
-                        any(s not in f["evidence"] or (s,"finding/"+f["id"]) not in links for s in signers.evidence({"acceptance":final}))):
+                        final.get("mandate_limit") and final["mandate_limit"]["doc"] not in f["scope"] or
+                        any(s not in f["evidence"] or (s,"finding/"+f["id"]) not in links for s in signers.acceptance_evidence(final))):
                     raise ValueError("终验签认栏与合同指定人的原行、姓名或发现等级不符")
                 if ref.get("other_reports") and inspection_reports.selection_detail(graph,f,ref) not in f["detail"]:
                     raise ValueError("所引报告与另附报告的编号或本期付款日期核对不符")
