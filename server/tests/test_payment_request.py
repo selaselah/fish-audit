@@ -3,9 +3,10 @@ from copy import deepcopy
 import unittest
 
 from controls import FULL_ACCEPTANCE, FULL_TERMS
-from payment_request import ACCOUNT_SINCE, LITERAL_ACCOUNT_SINCE, PROFILE, SCOPE_SINCE, attach, check, normalize, shared_accounts, verify
+import payment_identity
+from payment_request import ACCOUNT_SINCE, LITERAL_ACCOUNT_SINCE, PROFILE, SCOPE_FORMAT, SCOPE_SINCE, attach, check, normalize, shared_accounts, verify
 from payment_rows import locations
-from performance import applicable
+from performance import Material, applicable
 
 
 class RecipientEvidenceTests(unittest.TestCase):
@@ -24,8 +25,26 @@ class RecipientEvidenceTests(unittest.TestCase):
                     printed.update(contract_account=row["account"],payment_term="验收后一次性全额结算")
                 if kind=="acceptance":
                     printed["acceptance_result"]="合格"
-                for field,value in printed.items():
-                    self.linked[unit,field].append({"id":f"{unit}/{field}","value":value,"quote":value})
+                for number,(field,value) in enumerate(printed.items(),1):
+                    labels={**payment_identity.LABELS,"contract_account":("合同收款账号",)}
+                    quote=labels[field][0]+"："+value if field in labels else value
+                    self.linked[unit,field].append({"id":f"{unit}/{field}","field":field,"value":value,"quote":quote,
+                                                   "status":"anchored","source_line":{"number":number,"text":quote,"rects":[[.1,.1,.4,.2]]}})
+
+    def graph(self, *, facts=(), **fields):
+        graph={"facts":[],"nodes":[],"edges":[],"documents_by_kind":self.kinds,**fields}
+        for (unit,field),group in self.linked.items():
+            for fact in group:
+                if unit.startswith("unit/"):
+                    doc, page=unit[5:].rsplit("/p",1)
+                    fact.update(unit=unit,doc=doc,page=int(page))
+                else:
+                    fact.update(doc=unit,page=1)
+                graph["facts"].append(fact)
+                if fact["status"] in ("anchored","confirmed"):
+                    graph["edges"].append({"from":unit,"to":"value/"+fact["id"],"type":field,"evidence":[fact["id"]]})
+        graph["facts"].extend(facts)
+        return graph
 
     def findings(self, rows, **graph_fields):
         request = normalize({"payer":"演练付款主体","currency":"CNY","total":"100","recipients":rows})
@@ -34,7 +53,7 @@ class RecipientEvidenceTests(unittest.TestCase):
             for index in range(1,len(rows)+1):
                 if "payment/recipient/"+str(index) in evidence:
                     result[rule][index] = (status,evidence,scope)
-        check({"payment_request":request,"documents_by_kind":self.kinds,**graph_fields},self.linked,record,FULL_TERMS,FULL_ACCEPTANCE)
+        check(self.graph(payment_request=request,**graph_fields),self.linked,record,FULL_TERMS,FULL_ACCEPTANCE)
         return result
 
     def test_contract_account_requires_literal_digits_in_the_instruction_quote_and_original(self):
@@ -83,23 +102,19 @@ class RecipientEvidenceTests(unittest.TestCase):
 
     def test_issued_contract_account_replays_native_line_row_result_and_citations(self):
         request=normalize({"payer":"演练付款主体","currency":"CNY","total":"100","recipients":self.rows})
-        graph={"facts":[],"nodes":[],"edges":[],"documents_by_kind":self.kinds}
-        pages={}
-        for (unit,field),group in self.linked.items():
-            for fact in group:
-                fact.update(doc=unit,page=1,field=field,status="anchored")
-                if field=="contract_account":
-                    pages[unit,1]="原件\n合同收款账号："+fact["value"]
-                    fact["source_line"]={"number":2,"text":pages[unit,1].splitlines()[1]}
-                graph["facts"].append(fact)
-                graph["edges"].append({"from":unit,"to":"value/"+fact["id"],"type":field,"evidence":[fact["id"]]})
+        graph=self.graph()
+        lines=defaultdict(list)
+        for f in graph["facts"]:
+            lines[f["doc"],1].append(f["source_line"]["text"])
+        pages={page:"\n".join(values) for page,values in lines.items()}
         attach(graph,request)
         findings=[]
         def record(rule,status,detail,evidence,scope=()):
             findings.append(dict(rule=rule,status=status,detail=detail,evidence=evidence,scope=list(scope)))
         check(graph,self.linked,record,FULL_TERMS,FULL_ACCEPTANCE)
-        def replay(rows,version=LITERAL_ACCOUNT_SINCE,signing=True):
-            verify(graph,request,version,signing=signing,findings=rows,read_text=lambda doc,page:pages[doc,page])
+        def replay(rows,version=payment_identity.SINCE,signing=True):
+            paper=graph if version>=payment_identity.SINCE else {**graph,"payment_contract_scope":SCOPE_FORMAT}
+            verify(paper,request,version,signing=signing,findings=rows,read_text=lambda doc,page:pages[doc,page])
         replay(findings)
         account=findings.index(next(f for f in findings if f["rule"]=="F02"))
         for edit in ({"status":"missing"},{"scope":["contract/2"]},{"evidence":["payment/recipient/2"]}):
@@ -109,10 +124,10 @@ class RecipientEvidenceTests(unittest.TestCase):
                 replay(changed)
         with self.assertRaisesRegex(ValueError,"账号比对结果"):
             replay(findings[:account]+findings[account+1:])
-        pages["contract/1",1]="原件\n合同收款账号：00000①"
+        pages["contract/1",1]=pages["contract/1",1].replace("合同收款账号：000001","合同收款账号：00000①")
         with self.assertRaisesRegex(ValueError,"原行"):
             replay(findings)
-        self.linked["contract/1","contract_account"][0]["source_line"]["text"]=pages["contract/1",1].splitlines()[1]
+        self.linked["contract/1","contract_account"][0]["source_line"]["text"]="合同收款账号：00000①"
         replay(findings,ACCOUNT_SINCE,signing=False)
         with self.assertRaisesRegex(ValueError,"重新执行"):
             replay(findings,ACCOUNT_SINCE)
@@ -129,6 +144,147 @@ class RecipientEvidenceTests(unittest.TestCase):
         result=self.findings(swapped)
         self.assertEqual([result["F02"][pos][0] for pos in (1,2)],["risk","ok"])
         self.assertNotIn("contract/2/contract_account",result["F02"][1][1])
+
+    def put(self, unit, field, value):
+        fact, = self.linked[unit,field]
+        quote = payment_identity.LABELS[field][0] + "：" + value
+        fact.update(value=value,quote=quote)
+        fact["source_line"]["text"]=quote
+        return fact
+
+    def test_literal_parties_and_numbers_do_not_transfer_a_different_rows_contract(self):
+        rows=deepcopy(self.rows)
+        rows[0].update(name="演练A1",reference="HT-01")
+        for kind in self.kinds:
+            self.put(kind+"/1","seller","演练Ａ１")
+            self.put(kind+"/1","contract_id","ＨＴ－０１")
+        self.assertEqual(self.findings(rows)["F03"][1][0],"ok")
+        for field, value in (("seller","演练A①"),("seller","演练A¹"),("seller","演练A 1"),
+                             ("contract_id","HT-0①"),("contract_id","HT-1"),("buyer","演练付 款主体")):
+            with self.subTest(field=field,value=value):
+                f,=self.linked["contract/1",field]
+                previous=f["value"]
+                self.put("contract/1",field,value)
+                result=self.findings(rows)
+                self.assertEqual([(result[r][1][0],result[r][2][0]) for r in ("F02","F03")],[("missing","ok")]*2)
+                self.assertFalse(result["F02"][1][2])
+                self.assertNotIn("contract/2/contract_account",result["F02"][1][1])
+                if "①" in value or "¹" in value:
+                    self.assertIn(f["id"],result["F02"][1][1])
+                self.put("contract/1",field,previous)
+        contract=self.put("contract/1","contract_id","HT-01")
+        contract["source_line"]["text"]="合同编号：HT-0①"
+        self.assertEqual(self.findings(rows)["F02"][1][0],"missing")
+        request=normalize({"payer":"演练付款主体","currency":"CNY","total":"100","recipients":rows})
+        graph=self.graph(documents=[])
+        attach(graph,request)
+        self.assertEqual([(e["from"],e["to"]) for e in graph["edges"] if e["type"]=="payment_contract_basis"],
+                         [("payment/recipient/2","contract/2")])
+        self.assertEqual(Material(graph,"contract/1").single("contract_id"),"")
+        self.assertEqual(Material(graph,"invoice/1").body("contract_id"),"HT-01")
+        for value in ("HT-0①","HT-0*","未编号"):
+            rows[0]["reference"]=value
+            for kind in self.kinds:
+                self.put(kind+"/1","contract_id",value)
+            self.assertEqual(self.findings(rows)["F03"][1][0],"ok" if value=="HT-0①" else "missing")
+
+    def test_ambiguous_contracted_unit_invoice_and_acceptance_leave_only_affected_rows_open(self):
+        seller=self.put("acceptance/1","seller","演练供应方甲")
+        for field,value in (("seller","演练供 应方甲"),("contract_id","合同0①")):
+            self.put("acceptance/1",field,value)
+            result=self.findings(self.rows)
+            self.assertEqual([result["F03"][i][0] for i in (1,2)],["missing","ok"])
+            self.assertEqual(result["F02"][1][0],"ok")
+            self.put("acceptance/1",field,"合同01" if field=="contract_id" else "演练供应方甲")
+        seller["source_line"]["text"]="供方：演练供 应方甲"
+        status,refs,scope=self.findings(self.rows)["F03"][1]
+        self.assertEqual((status,scope),("missing",["contract/1","invoice/1"]))
+        self.assertIn(seller["id"],refs)
+        self.put("acceptance/1","seller","演练供应方甲")
+        for kind,field in (("contract","contract_id"),("invoice","seller"),("acceptance","buyer")):
+            duplicate="unit/d09/p2"
+            self.kinds[kind].append(duplicate)
+            for role in payment_identity.LABELS:
+                fact=deepcopy(self.linked[kind+"/1",role][0])
+                fact.update(id=duplicate+"/"+role,status="disputed" if role==field else "anchored")
+                self.linked[duplicate,role].append(fact)
+            result=self.findings(self.rows)
+            self.assertEqual(result["F02"][1][0],"missing" if kind=="contract" else "ok")
+            self.assertEqual(result["F03"][1][0],"missing")
+            self.assertIn(duplicate+"/"+field,result["F03"][1][1])
+            self.assertEqual(result["F03"][2][0],"ok" if field!="seller" else "missing")
+            for role in payment_identity.LABELS: del self.linked[duplicate,role]
+            self.kinds[kind].remove(duplicate)
+
+    def test_section_gaps_competing_acceptance_results_and_installment_notes_are_local(self):
+        unit="unit/d01/p2"
+        self.rows[1]["reference"]="合同02"
+        for kind in self.kinds:
+            self.put(kind+"/2","contract_id","合同02")
+        self.kinds["acceptance"][0]=unit
+        for previous,field in list(self.linked):
+            if previous=="acceptance/1":
+                self.linked[unit,field]=self.linked.pop((previous,field))
+        gap={"id":"d01/p2","doc":"d01","page":2,"field":None,"quote":"供应方：演练供应方甲"}
+        pending={"id":"d01/p2/f99","unit":unit,"doc":"d01","field":"acceptance_result","status":"disputed"}
+        caution={"doc":"d01","page_id":"d01/p2","quote":"本批是分期验收。"}
+        for kwargs, ref in (({"gaps":[gap]},gap["id"]),({"facts":[pending]},pending["id"]),({"cautions":[caution]},caution["page_id"])):
+            result=self.findings(self.rows,**kwargs)
+            self.assertEqual([result["F03"][i][0] for i in (1,2)],["missing","ok"])
+            self.assertIn(ref,result["F03"][1][1])
+        result=self.findings(self.rows,gaps=[{**gap,"id":"d01/p3","page":3}],cautions=[{**caution,"page_id":"d01/p3"}])
+        self.assertEqual(result["F03"][1][0],"ok")
+
+    def test_scan_identity_requires_a_review_receipt_for_this_fact_document_and_page(self):
+        fact=self.put("contract/1","seller","演练供应方甲")
+        fact.update(status="confirmed",source_line=None,source_sha256="a"*64,page_sha256="b"*64)
+        receipt=dict(format="field-source-v1",operation="confirm",doc="contract/1",page=1,original_sha256="a"*64,page_sha256="b"*64)
+        for edit,expected in ((None,"missing"),({},"ok"),({"page":2},"missing"),({"original_sha256":"c"*64},"missing")):
+            fact["attestation"]={"decision":"confirm","fact":fact["id"],"source_check":{**receipt,**edit} if edit is not None else None}
+            self.assertEqual(self.findings(self.rows)["F02"][1][0],expected)
+        fact["attestation"].update(fact="contract/2/seller",source_check=receipt)
+        self.assertEqual(self.findings(self.rows)["F02"][1][0],"missing")
+
+    def test_settlement_findings_replay_their_own_originals_and_stale_positive_cannot_be_signed(self):
+        request=normalize({"payer":"演练付款主体","currency":"CNY","total":"100","recipients":self.rows})
+        graph=self.graph()
+        attach(graph,request)
+        findings=[]
+        def record(rule,status,detail,evidence,scope=()):
+            findings.append(dict(rule=rule,status=status,detail=detail,evidence=evidence,scope=list(scope)))
+        check(graph,self.linked,record,FULL_TERMS,FULL_ACCEPTANCE)
+        verify(graph,request,payment_identity.SINCE,signing=True,findings=findings)
+        settlement=next(i for i,f in enumerate(findings) if f["rule"]=="F03")
+        for edit in ({"status":"missing"},{"evidence":["payment/recipient/1","invoice/2/seller"]},{"scope":["contract/2"]}):
+            changed=deepcopy(findings)
+            changed[settlement].update(edit)
+            with self.assertRaisesRegex(ValueError,"结算依据"):
+                verify(graph,request,payment_identity.SINCE,findings=changed)
+        self.put("invoice/1","contract_id","合同0①")
+        with self.assertRaisesRegex(ValueError,"结算依据"):
+            verify(graph,request,payment_identity.SINCE,findings=findings)
+        graph["payment_contract_scope"]=SCOPE_FORMAT
+        verify(graph,request,LITERAL_ACCOUNT_SINCE,findings=findings)
+        with self.assertRaisesRegex(ValueError,"重新执行"):
+            verify(graph,request,LITERAL_ACCOUNT_SINCE,findings=findings,signing=True)
+        self.put("invoice/1","contract_id","合同01")
+        verify(graph,request,LITERAL_ACCOUNT_SINCE,findings=findings,signing=True)
+
+    def test_shared_account_uses_the_literal_recipient_names_and_preserves_archived_results(self):
+        first,second=self.rows
+        rows=[{**first,"name":"演练供应方①"},{**second,"name":"演练供应方1","account":first["account"]}]
+        request=normalize({"payer":"演练付款主体","currency":"CNY","total":"100","recipients":rows})
+        self.assertEqual(shared_accounts(request),[("0001",[1,2])])
+        self.assertEqual(self.findings(rows)["F05"][1][0],"risk")
+        rows[0]["name"]="演练供应方１"
+        self.assertFalse(self.findings(rows)["F05"])
+        graph={"edges":[],"nodes":[],"facts":[],"documents_by_kind":{}}
+        attach(graph,request)
+        graph["payment_contract_scope"]=SCOPE_FORMAT
+        graph["edges"]=[e for e in graph["edges"] if e["type"]!="payment_shared_account"]
+        verify(graph,request,ACCOUNT_SINCE,findings=[])
+        with self.assertRaisesRegex(ValueError,"重新执行"):
+            verify(graph,request,ACCOUNT_SINCE,signing=True,findings=[])
 
     def test_repeated_payee_and_third_party_require_a_separate_basis(self):
         partition=[{**self.rows[0],"amount":"50.00"},{**self.rows[0],"amount":"25.00"},self.rows[1]]
@@ -172,16 +328,17 @@ class RecipientEvidenceTests(unittest.TestCase):
         self.assertIn("3456",risk["detail"])
         self.assertNotIn("0088",risk["detail"])
         self.assertEqual([risk["id"] in row["checks"] for row in locations(report)],[True,True,False])
-        verify(graph,request,ACCOUNT_SINCE,signing=True,findings=report["findings"])
+        verify(graph,request,payment_identity.SINCE,signing=True,findings=report["findings"])
         bad=deepcopy(graph)
         edge, = [e for e in bad["edges"] if e["type"]=="payment_shared_account"]
         edge["to"]="payment/recipient/3"
         with self.assertRaisesRegex(ValueError,"比对关系"):
-            verify(bad,request,ACCOUNT_SINCE,findings=report["findings"])
+            verify(bad,request,payment_identity.SINCE,findings=report["findings"])
         for altered in ([],[{**risk,"status":"ok"}],[{**risk,"evidence":["payment/recipient/3"]}],[{**risk,"scope":["d01"]}]):
             with self.assertRaisesRegex(ValueError,"共用账号风险"):
-                verify(graph,request,ACCOUNT_SINCE,findings=altered)
+                verify(graph,request,payment_identity.SINCE,findings=altered)
         previous=deepcopy(graph)
+        previous["payment_contract_scope"]=SCOPE_FORMAT
         del previous["payment_account_comparison"]
         previous["edges"]=[e for e in previous["edges"] if e["type"]!="payment_shared_account"]
         verify(previous,request,SCOPE_SINCE,findings=[])
@@ -190,19 +347,18 @@ class RecipientEvidenceTests(unittest.TestCase):
 
     def test_one_contract_cannot_supply_conditions_for_a_different_recipient_or_payer(self):
         request=normalize({"payer":"演练付款主体","currency":"CNY","total":"100.00","recipients":self.rows})
-        facts=[{**fact,"doc":unit,"field":field,"status":"anchored"} for (unit,field),group in self.linked.items() for fact in group]
         def graph():
-            return {"facts":facts,"nodes":[],"edges":[],"documents_by_kind":{"contract":["contract/1"]}}
+            return self.graph(documents_by_kind={"contract":["contract/1"]})
         scoped=graph()
         attach(scoped,request)
         links=lambda g:[e for e in g["edges"] if e["type"]=="payment_contract_basis"]
         self.assertEqual([(e["from"],e["to"]) for e in links(scoped)],[("payment/recipient/1","contract/1")])
         self.assertEqual(links(scoped)[0]["evidence"],["payment/recipient/1","contract/1/buyer","contract/1/seller","contract/1/contract_id"])
         self.assertTrue(applicable(scoped,PROFILE))
-        verify(scoped,request,SCOPE_SINCE)
+        verify(scoped,request,payment_identity.SINCE)
         links(scoped)[0]["from"]="payment/recipient/2"
         with self.assertRaisesRegex(ValueError,"归属"):
-            verify(scoped,request,SCOPE_SINCE)
+            verify(scoped,request,payment_identity.SINCE)
         scoped["edges"]=[e for e in scoped["edges"] if e["type"]!="payment_contract_basis"]
         del scoped["payment_contract_scope"]
         verify(scoped,request,"2026.11.29.15")

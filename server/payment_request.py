@@ -7,6 +7,7 @@ import unicodedata
 from collections import defaultdict
 from decimal import Decimal
 
+import payment_identity
 
 PROFILE = "cn-payment-request/v1"
 REQUEST = "payment/request"
@@ -25,7 +26,8 @@ RULES = {
 MONEY = re.compile(r"(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?")
 ACCOUNT_NUMBER = re.compile(r"[0-9０-９]+(?:[ 　－-]+[0-9０-９]+)*")
 ACCOUNT_LABEL = re.compile(r"^\s*(?:合同约定收款账号|约定收款账号|合同收款账号)\s*[:：]\s*")
-PARTIES_AND_ACCOUNT = ("buyer","seller","contract_id","contract_account")
+PARTIES_AND_ACCOUNT = (*payment_identity.LABELS,"contract_account")
+SETTLEMENT_FIELDS = ("contract_id","buyer","seller","total","currency","unit","payment_term","acceptance_result","adjustment")
 
 
 def amount(value):
@@ -82,7 +84,7 @@ def recipient_id(index):
     return f"payment/recipient/{index}"
 
 
-def shared_accounts(request):
+def shared_accounts(request, name_key=payment_identity.literal):
     rows = request["recipients"]
     by_number = defaultdict(list)
     for index, row in enumerate(rows, 1):
@@ -90,7 +92,7 @@ def shared_accounts(request):
         if number:
             by_number[number].append(index)
     return [(number[-4:], indexes) for number, indexes in by_number.items()
-            if len({key(rows[i-1]["name"]) for i in indexes}) > 1]
+            if len({name_key(rows[i-1]["name"]) for i in indexes}) > 1]
 
 
 def shared_account_edges(groups):
@@ -125,7 +127,7 @@ def contracts_for(contracts, value, payer, row):
             (not row["reference"] or value(unit,"contract_id")==key(row["reference"]))]
 
 
-def contract_links(graph, request):
+def legacy_contract_links(graph, request):
     contracts=graph["documents_by_kind"].get("contract",[])
     by_field=defaultdict(list)
     for fact in graph["facts"]:
@@ -149,14 +151,28 @@ def contract_links(graph, request):
     return links
 
 
+def contract_links(graph, request, identities):
+    contracts = graph["documents_by_kind"].get("contract", [])
+    links = []
+    for index, row in enumerate(request["recipients"], 1):
+        matches, _ = identities.resolve(contracts, request["payer"], row["name"], row["reference"])
+        if len(matches) == 1:
+            contract = matches[0]
+            fields = payment_identity.LABELS if row["reference"] else ("buyer", "seller")
+            citations = [ref for field in fields for ref in identities.refs[contract, field]]
+            recipient = recipient_id(index)
+            links.append({"from":recipient, "to":contract, "type":"payment_contract_basis", "evidence":[recipient, *citations]})
+    return links
+
+
 def attach(graph,request):
     graph["payment_request"]=request
     graph["payment_request_sha256"]=checksum(request)
     nodes,edges=entries(request)
     graph["nodes"].extend(nodes)
     graph["edges"].extend(edges)
-    graph["payment_contract_scope"]=SCOPE_FORMAT
-    graph["edges"].extend(contract_links(graph,request))
+    graph["payment_contract_scope"]=payment_identity.FORMAT
+    graph["edges"].extend(contract_links(graph,request,payment_identity.PaymentIdentities(graph)))
     graph["payment_account_comparison"]=ACCOUNT_FORMAT
     graph["edges"].extend(shared_account_edges(shared_accounts(request)))
 
@@ -166,21 +182,32 @@ def verify(graph,request,version="",*,signing=False,findings=None,read_text=None
         raise ValueError("签收所据付款申请与提单原记录不一致。")
     nodes=[n for n in graph["nodes"] if n["type"] in ("payment_request","payment_recipient")]
     edges=[e for e in graph["edges"] if e["type"]=="allocates_payment"]
+    links=[edge for edge in graph["edges"] if edge["type"]=="payment_contract_basis"]
     shared=[e for e in graph["edges"] if e["type"]=="payment_shared_account"]
     issued=[f for f in (findings or []) if f["rule"]=="F05"]
     if request is None:
-        if nodes or edges or shared or issued or "payment_request_sha256" in graph or "payment_account_comparison" in graph:
+        if nodes or edges or shared or issued or links or any(k in graph for k in ("payment_request_sha256","payment_account_comparison","payment_contract_scope")):
             raise ValueError("付款节点缺少提单原记录。")
         return
     if normalize(request)!=request or checksum(request)!=graph.get("payment_request_sha256") or entries(request)!=(nodes,edges):
         raise ValueError("付款申请、收款行或其摘要与所据记录不一致。")
-    links=[edge for edge in graph["edges"] if edge["type"]=="payment_contract_basis"]
+    scope=graph.get("payment_contract_scope")
+    strict=version>=payment_identity.SINCE if version else scope==payment_identity.FORMAT
+    if strict or signing:
+        identities=payment_identity.PaymentIdentities(graph)
+        literal_links=contract_links(graph,request,identities)
     if version>=SCOPE_SINCE or "payment_contract_scope" in graph or links:
-        if graph.get("payment_contract_scope")!=SCOPE_FORMAT or links!=contract_links(graph,request):
+        expected_scope=payment_identity.FORMAT if strict else SCOPE_FORMAT
+        expected_links=literal_links if strict else legacy_contract_links(graph,request)
+        if scope!=expected_scope or links!=expected_links:
             raise ValueError("合同与各收款行的归属及所引原件不一致。")
-    elif signing and len(graph["documents_by_kind"].get("contract",[]))==1 and len(contract_links(graph,request))<len(request["recipients"]):
+        if signing and not strict and links!=literal_links:
+            raise ValueError("旧版合同归属与主体或合同号原文不一致，请重新执行付款审核。")
+    elif signing and len(graph["documents_by_kind"].get("contract",[]))==1 and len(literal_links)<len(request["recipients"]):
         raise ValueError("旧版底稿未逐行区分该合同适用的收款人，请重新执行付款审核。")
-    groups=shared_accounts(request)
+    groups=shared_accounts(request, payment_identity.literal if strict else key)
+    if signing and not strict and groups!=shared_accounts(request):
+        raise ValueError("旧版相同账号的收款人名称与提单原字不一致，请重新执行付款审核。")
     if version>=ACCOUNT_SINCE or "payment_account_comparison" in graph or shared or issued:
         if graph.get("payment_account_comparison")!=ACCOUNT_FORMAT or shared!=shared_account_edges(groups):
             raise ValueError("收款账号比对关系与本版原始付款行不一致。")
@@ -191,8 +218,11 @@ def verify(graph,request,version="",*,signing=False,findings=None,read_text=None
                 raise ValueError("共用账号风险或所引付款行与提单原记录不一致。")
     elif signing and groups:
         raise ValueError("该付款申请中不同收款人填报了相同账号，请重新执行审核后核对账户归属。")
-    if findings is not None and (version>=LITERAL_ACCOUNT_SINCE or signing):
-        verify_contract_accounts(graph,request,findings,version,read_text)
+    if findings is not None:
+        if not strict and (version>=LITERAL_ACCOUNT_SINCE or signing):
+            verify_contract_accounts(graph,request,findings,version,read_text)
+        if strict or signing:
+            verify_row_basis(graph,findings,read_text,identities,legacy=not strict)
 
 
 def key(value):
@@ -223,11 +253,13 @@ def printed_account(fact):
     return number
 
 
-def account_finding(graph, linked, index, row, contracts):
+def account_finding(graph, linked, index, row, contracts, review_refs=()):
     ref=recipient_id(index)
     prefix=f"第 {index} 行 · {row['name']} · {Decimal(row['amount']):,.2f} 元。"
     refs=[REQUEST,ref,*dict.fromkeys(f["id"] for u in contracts for field in PARTIES_AND_ACCOUNT for f in linked[u,field])]
     if len(contracts)!=1:
+        if review_refs:
+            return "missing",prefix+"未能唯一对应本行与合同。请逐字核对所引原件的付款主体、收款人和合同编号。",[*refs,*review_refs],contracts
         return "missing",prefix+"未唯一定位双方及本行收款依据；代收、分付或报销需另核原件。",refs,contracts
     unit=contracts[0]
     entries=linked[unit,"contract_account"]
@@ -288,7 +320,79 @@ def verify_contract_accounts(graph, request, findings, version, read_text):
         raise ValueError("收款行的账号比对结果或原件引文与提单、合同不一致。")
 
 
-def check(graph, linked, record, full_terms, accepted):
+def verify_row_basis(graph, findings, read_text, identities, *, legacy):
+    from controls import FULL_ACCEPTANCE, FULL_TERMS
+
+    issued = [f for f in findings if f["rule"] in ("F02", "F03")]
+    if legacy and not any(f["status"] in ("ok","risk") for f in issued):
+        return
+    facts = {f["id"]:f for f in graph["facts"]}
+    fields = {*SETTLEMENT_FIELDS, "contract_account"}
+    units = {u for kind in ("contract","invoice","acceptance") for u in graph["documents_by_kind"].get(kind, [])}
+    linked = defaultdict(list)
+    for edge in graph["edges"]:
+        unit, field = edge["from"], edge["type"]
+        if field not in fields or unit not in units:
+            continue
+        for ref in edge["evidence"]:
+            f = facts.get(ref)
+            if not f or (f.get("unit") or f["doc"], f["field"]) != (unit, field) or f["status"] not in ("anchored","confirmed"):
+                raise ValueError("付款依据的图谱关系与所引字段或所属单据不一致。")
+            linked[unit,field].append(f)
+    if read_text:
+        pages = {}
+        for f in facts.values():
+            line = f.get("source_line")
+            if not line or f["field"] not in fields or (f.get("unit") or f["doc"]) not in units:
+                continue
+            page = (f["doc"], f["page"])
+            if page not in pages:
+                pages[page] = (read_text(*page) or "").splitlines()
+            n = line["number"]
+            if type(n) is not int or not 1 <= n <= len(pages[page]) or pages[page][n-1] != line["text"]:
+                raise ValueError("付款依据所引原行与本版页文不一致。")
+    expected = []
+    def collect(rule, status, detail, evidence, scope=()):
+        if rule in ("F02","F03"):
+            expected.append((rule, status, detail, list(dict.fromkeys(evidence)), list(scope)))
+    check(graph, linked, collect, FULL_TERMS, FULL_ACCEPTANCE, identities=identities)
+    actual = [(f["rule"], f["status"], f["detail"], f["evidence"], f["scope"]) for f in issued]
+    if not legacy:
+        if actual != expected:
+            raise ValueError("收款行的账号比对结果、结算依据或原件引文与该行不一致。")
+        return
+    approved = {(rule, ref):(status, set(evidence), set(scope)) for rule,status,_,evidence,scope in expected
+                for ref in evidence if ref.startswith("payment/recipient/")}
+    for rule,status,_,evidence,scope in actual:
+        if status in ("ok","risk"):
+            row_refs = [ref for ref in evidence if ref.startswith("payment/recipient/")]
+            if len(row_refs)!=1 or approved.get((rule,row_refs[0]))!=(status,set(evidence),set(scope)):
+                raise ValueError("旧版收款行的结论缺少对应主体与合同号的原文依据，请重新执行付款审核。")
+
+
+def settlement_holds(graph):
+    kinds = graph["documents_by_kind"]
+    fields = {unit:{"total","currency","unit","adjustment"} for kind in ("contract","invoice","acceptance")
+              for unit in kinds.get(kind, [])}
+    for field, kind in (("payment_term","contract"), ("acceptance_result","acceptance")):
+        for unit in kinds.get(kind, []):
+            fields[unit].add(field)
+    holds = defaultdict(list)
+    for fact in graph["facts"]:
+        unit = fact.get("unit") or fact["doc"]
+        if fact["field"] in fields.get(unit, ()) and fact["status"] not in ("anchored","confirmed"):
+            holds[unit].append(fact["id"])
+    for gap in graph.get("gaps", []):
+        for unit in (gap["doc"], f"unit/{gap['doc']}/p{gap['page']}"):
+            if unit in fields and (not gap.get("field") or gap["field"] in fields[unit]):
+                holds[unit].append(gap["id"])
+    for caution in graph.get("cautions", []):
+        for unit in (caution["doc"], "unit/" + caution["page_id"]):
+            holds[unit].append(caution["page_id"])
+    return holds
+
+
+def check(graph, linked, record, full_terms, accepted, *, identities=None):
     from calculations import in_yuan, money
 
     request=graph["payment_request"]
@@ -300,6 +404,8 @@ def check(graph, linked, record, full_terms, accepted):
            f"付款主体为{request['payer']}。申请 {total:,.2f} 元，{len(rows)} 行合计 {summed:,.2f} 元，差额 {total-summed:,.2f} 元。",
            [REQUEST,*refs])
     kinds=graph["documents_by_kind"]
+    identities=identities or payment_identity.PaymentIdentities(graph)
+    holds=settlement_holds(graph)
     def unique(unit,field):
         facts=linked[unit,field]
         values={key(f["value"]) for f in facts}
@@ -307,30 +413,30 @@ def check(graph, linked, record, full_terms, accepted):
     def val(unit,field):
         fact=unique(unit,field)
         return key(fact["value"]) if fact else ""
-    def same_parties(unit,row):
-        return val(unit,"buyer")==key(request["payer"]) and val(unit,"seller")==key(row["name"])
     def facts_for(units,fields):
         return list(dict.fromkeys(f["id"] for unit in units for field in fields for f in linked[unit,field]))
     for idx,row in enumerate(rows,1):
         ref=recipient_id(idx)
         prefix=f"第 {idx} 行 · {row['name']} · {Decimal(row['amount']):,.2f} 元。"
-        contracts=contracts_for(kinds.get("contract",[]),val,request["payer"],row)
-        record("F02",*account_finding(graph,linked,idx,row,contracts))
+        contracts,review=identities.resolve(kinds.get("contract",[]),request["payer"],row["name"],row["reference"])
+        record("F02",*account_finding(graph,linked,idx,row,contracts,review))
         if len(contracts)!=1:
-            record("F03","missing",prefix+"待核本行应付金额、对应期次和付款条件。",[ref],contracts)
+            record("F03","missing",prefix+"待核本行应付金额、对应期次和付款条件。",[ref,*review],contracts)
             continue
         contract=contracts[0]
-        number=val(contract,"contract_id")
+        number=identities.values.get((contract,"contract_id"),"")
         units=[contract]
         evidence_ok=bool(number)
         for kind in ("invoice","acceptance"):
-            matches=[u for u in kinds.get(kind,[]) if same_parties(u,row) and number and val(u,"contract_id")==number]
+            matches,disputed=identities.resolve(kinds.get(kind,[]),request["payer"],row["name"],number) if number else ([],[])
+            review.extend(disputed)
             units.extend(matches)
             evidence_ok=evidence_ok and len(matches)==1
-        basis=[ref,*facts_for(units,("contract_id","buyer","seller","total","currency","unit","payment_term","acceptance_result","adjustment"))]
-        repeated=sum(key(other["name"])==key(row["name"]) and
-                     (not other["reference"] or key(other["reference"])==number) for other in rows)>1
-        comparable=evidence_ok and not repeated and val(contract,"payment_term").rstrip("。") in full_terms and not graph.get("cautions") and not any(
+        unresolved=[ref for unit in units for ref in holds[unit]]
+        basis=[ref,*facts_for(units,SETTLEMENT_FIELDS),*review,*unresolved]
+        repeated=sum(payment_identity.literal(other["name"])==payment_identity.literal(row["name"]) and
+                     (not other["reference"] or payment_identity.literal(other["reference"])==number) for other in rows)>1
+        comparable=evidence_ok and not repeated and val(contract,"payment_term").rstrip("。") in full_terms and not unresolved and not any(
             linked[u,"adjustment"] for u in units)
         if comparable:
             amounts=[]
@@ -339,7 +445,9 @@ def check(graph, linked, record, full_terms, accepted):
                 original=unique(u,"total")
                 amounts.append(money(original) if original and currency and in_yuan(currency) and val(u,"unit") in ("元","人民币元") else None)
             comparable=(all(v==Decimal(row["amount"]) for v in amounts) and val(units[-1],"acceptance_result").rstrip("。") in accepted)
-        record("F03","ok" if comparable else "missing",prefix+("同号合同、发票与验收单金额相符，合同载明一次全额结算，验收记载合格。" if comparable else
-               "全额结算对应关系尚未成立。请逐笔核实分期、部分付款、共同分摊或尚待满足的验收条件。"),basis,units)
+        explanation=("同号合同、发票与验收单金额相符，合同载明一次全额结算，验收记载合格。" if comparable else
+                     "请逐字核对所引原件的主体与合同号；发票或验收单尚未唯一归属此行。" if review else
+                     "全额结算对应关系尚未成立。请逐笔核实分期、部分付款、共同分摊或尚待满足的验收条件。")
+        record("F03","ok" if comparable else "missing",prefix+explanation,basis,units)
     for suffix, indexes in shared_accounts(request):
         record("F05", *shared_account_finding(suffix, indexes))

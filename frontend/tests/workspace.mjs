@@ -110,7 +110,7 @@ function caseArgument(name) {
 const paymentCase = caseArgument('--payment-case');
 const paymentRequest = caseArgument('--payment-request');
 const contractAccounts = caseArgument('--payment-contract-accounts');
-const receiptRows = caseArgument('--payment-receipt-rows');
+const receiptRows = caseArgument('--payment-rows') || caseArgument('--payment-receipt-rows');
 const supplementCase = caseArgument('--supplement-case');
 const peerCase = caseArgument('--peer-case');
 const fieldCase = caseArgument('--field-case');

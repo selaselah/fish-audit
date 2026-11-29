@@ -45,6 +45,7 @@ import installment_approval
 import approval_names
 import approval_changes
 import party_readings
+import payment_identity
 import installment_counts
 import warranty_service
 import warranty_register
@@ -180,6 +181,7 @@ def complete_line(field, value, quote):
 class Material:
     def __init__(self, graph, unit):
         self.unit = unit
+        self.payment_scope = graph.get("payment_contract_scope") == payment_identity.FORMAT
         self.calendar = contract_calendar.by_field(graph.get("contract_effect_sources", {}), unit)
         self.mandate_format = graph.get("delegation_coverage", {}).get("format")
         self.mandate_pages = [p for p in graph.get("delegation_coverage", {}).get("pages", []) if p["unit"]==unit]
@@ -225,6 +227,8 @@ class Material:
 
     def single(self, field):
         rows = self.fields[field]
+        if self.payment_scope and field in payment_identity.PREFIX:
+            return payment_identity.agreed(field,rows) if not self.incomplete(field) else ""
         values = {norm(f["value"]) for f in rows}
         return next(iter(values)) if len(values) == 1 and not self.incomplete(field) else ""
 
@@ -238,6 +242,8 @@ class Material:
         return self.date(field) if field in self.calendar else day(self.single(field))
 
     def body(self, field):
+        if self.payment_scope and field in payment_identity.PREFIX:
+            return self.single(field)
         rows = self.fields[field]
         values = {row_body(f) for f in rows}
         return next(iter(values)) if len(values) == 1 and not self.incomplete(field) else ""

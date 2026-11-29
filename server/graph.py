@@ -17,6 +17,7 @@ from delegation import ENTITY_TYPES as DELEGATION_ENTITIES, TITLES as MANDATE_TI
 from contract_changes import NUMBER_TYPES as ADDENDUM_NUMBERS, TITLES as ADDENDUM_TITLES, attach as record_addenda, number_target
 import delivery_batches
 import receipt_packets
+import payment_identity
 import equipment_models
 import equipment_exchanges
 import stage_payments
@@ -89,13 +90,11 @@ PRINTED_TITLES = {label: field for field, labels in {
 }.items() for label in labels}
 LABELS = {
     **PERFORMANCE_LABELS,
-    "payer": ("付款户名","付款人名称","付款人户名"), "payee": ("收款户名","收款人名称","收款人户名"),
+    **payment_identity.LABELS, **payment_identity.BANK_LABELS,
     "contract_account": ("约定收款账号","合同收款账号"), "payee_account": ("收款账号","收款人账号"),
     "transfer_amount": ("付款金额","转账金额","交易金额"), "paid_on": ("付款日期","转账日期","交易日期"),
     "transfer_ref": ("交易流水号","银行流水号"), "transfer_status": ("交易状态","转账状态"),
-    "buyer": ("采购方", "购方", "购买方", "甲方", "买方", "需方", "采购单位", "验收单位"),
-    "seller": ("供应方", "销方", "销售方", "乙方", "卖方", "供方", "供应商", "供货单位"),
-    "contract_id": ("合同编号", "合同号"), "invoice_id": ("发票号码", "票据号码", "发票号"),
+    "invoice_id": ("发票号码", "票据号码", "发票号"),
     "invoice_code": ("发票代码",), "claim_full_ref": CLAIM_PAIR_LABELS,
     "net": ("不含税金额", "不含税合计", "不含税价款", "金额合计"),
     "tax": ("税额", "税款"), "total": ("价税合计", "含税总额", "含税总价", "含税金额", "含税合计"),

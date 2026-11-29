@@ -43,7 +43,7 @@ export async function checkRowSwitch(ctx,cid,revision) {
       assert.equal(await evaluate('!!document.querySelector(".attachment-preview img")'),false);
       return;
     }
-    const primary=facts.get(row.title || row.sources[0]);
+    const primary=facts.get(row.title || row.sources?.[0] || row.facts[0]);
     await wait(q('.attachment-plane img')+'?.naturalWidth>0','row original loaded');
     assert.equal(await evaluate(q('[data-attachment][aria-pressed=true]')+'.dataset.attachment'),primary.doc);
     const allowedPages=row.facts.map(id=>facts.get(id)).filter(f=>f.doc===primary.doc).map(f=>f.page);
@@ -139,15 +139,29 @@ export async function checkRowSwitch(ctx,cid,revision) {
     assert.deepEqual(await evaluate('[...document.querySelectorAll("#review-context .review-payees tbody tr")].map(e=>e.cells[1].textContent)'),request.recipients.map(r=>r.name));
     await input.click(q('#review-dialog [data-close]'));
   }
-  const ref=request?first.sources[0]:first.title;
-  assert.ok(ref);
   await input.click(q('#payment-row-content .row-evidence-button'));
   await wait(q('#payment-row-dialog')+'.open','inspect row evidence');
-  const source=q('#payment-row-proof a[href*="fact='+encodeURIComponent(ref)+'"]');
-  await input.click(source);
-  await wait(q('#page-dialog')+'.open && '+q('.evidence-row.located')+'?.dataset.fact==='+JSON.stringify(ref),'selected row opens the matching issued source');
-  assert.equal(await evaluate(activeTab+'.dataset.rowKey'),first.key);
-  await input.click(q('#page-dialog [data-close]'));
+  let ref=request?first.sources[0]:first.title;
+  if (!ref && graph.payment_contract_scope==='payment-recipient-contract/2') {
+    const candidate=first.facts.map(id=>facts.get(id)).find(f=>['buyer','seller','contract_id'].includes(f.field));
+    if (candidate) {
+      ref=candidate.id;
+      const link=q('.row-identity-review a[href*="fact='+encodeURIComponent(ref)+'"]');
+      assert.equal(await evaluate(link+'.textContent'),(candidate.source_line?.text || candidate.quote)+' · 第 '+candidate.page+' 页');
+      for (const width of [320,390,768,820,1024,1440]) {
+        await size(ctx,width);await inspect(ctx,width,'#payment-row-dialog','payment-identity-review');
+        await checkFlatRows(ctx,'#payment-row-content tr',1);
+      }
+    }
+  }
+  if (ref) {
+    await input.click(q('#payment-row-proof a[href*="fact='+encodeURIComponent(ref)+'"]'));
+    await wait(q('#page-dialog')+'.open && '+q('.evidence-row.located')+'?.dataset.fact==='+JSON.stringify(ref),'selected row opens the matching issued source');
+    assert.equal(await evaluate(activeTab+'.dataset.rowKey'),first.key);
+    await input.click(q('#page-dialog [data-close]'));
+  } else {
+    await input.click(q('#payment-row-dialog [data-close]'));
+  }
   if (rows.length>1) {
     for (const [param,id,allowed] of [['fact',ref,last.facts],['finding',first.checks[0],last.checks]]) {
       if (!id || allowed.includes(id)) continue;

@@ -277,6 +277,31 @@ const PaymentRows = (() => {
         proof.append(el('h3','原件引文'),items);
       }
       const checks=(row.location?.checks || []).map(id=>findings.get(id)).filter(Boolean);
+      if (bundle?.report.graph.payment_contract_scope==='payment-recipient-contract/2') {
+        const pending=new Map(), gaps=bundle.report.graph.gaps || [];
+        for (const f of checks) {
+          if (f.status!=='missing' || !['F02','F03'].includes(f.rule)) continue;
+          for (const ref of f.evidence) {
+            const fact=index.facts.get(ref);
+            if (fact && Object.hasOwn(partyFields,fact.field) && !f.scope.includes(fact.unit || fact.doc)) {
+              const printed=fact.source_line?.text || fact.quote;
+              pending.set(ref,linkTo(printed+' · 第 '+fact.page+' 页',row,{fact:ref}));
+            } else if (!fact && index.nodes.get(ref)?.type==='page') {
+              for (const gap of gaps.filter(g=>g.id===ref && g.quote && g.line && Object.hasOwn(partyFields,g.field))) {
+                if (f.scope.includes(gap.doc) || f.scope.includes('unit/'+ref)) continue;
+                pending.set(ref+'/l'+gap.line,action(gap.quote+' · 第 '+gap.page+' 页',()=>{
+                  dialog.close();openPage(gap.doc,gap.page,null,gap.line);
+                },'text-button'));
+              }
+            }
+          }
+        }
+        if (pending.size) {
+          const items=box('row-proof-links row-identity-review');
+          items.append(...pending.values());
+          proof.append(el('h3','归属待核的引文'),items);
+        }
+      }
       if (checks.length) {
         const items=box('row-proof-links');
         for (const f of checks) items.append(linkTo((names[f.rule] || f.title)+' · '+(states[f.status] || statusName(f.status)),row,{finding:f.id}));
@@ -339,7 +364,7 @@ const PaymentRows = (() => {
           pages.get(fact.doc).add(fact.page);
         }
         current.scope={key,refs,pages,terms:new Set(location.terms),checks:new Set([...location.checks,...(location.terms || [])]),
-          preferred:location.title || location.sources?.[0],whole:request?'整笔付款':'整版底稿'};
+          preferred:location.title || location.sources?.[0] || location.facts[0],whole:request?'整笔付款':'整版底稿'};
       }
       panel.dataset.payrow=selected?.key || '';
       tabs.select(panel.dataset.payrow);
