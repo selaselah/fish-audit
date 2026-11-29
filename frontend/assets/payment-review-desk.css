@@ -29,12 +29,12 @@
 .review-pane-heading small,.payment-ai-result small,.payment-signature time { color:var(--muted); font-size:.8rem; }
 #payment-original,#payment-outcome { display:flex; flex-direction:column; align-items:stretch; gap:9px; }
 #payment-original[hidden],#payment-outcome[hidden] { display:none; }
-#payment-original-page { width:100%; min-width:0; min-height:40px; text-overflow:ellipsis; }
+#payment-original-page { width:100%; min-width:0; min-height:44px; text-overflow:ellipsis; }
 .payment-original-frame { flex:1 1 auto; position:relative; min-height:9rem; border:1px solid var(--line); border-radius:5px; background:var(--soft); }
 .payment-original-scroll { position:absolute; inset:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; padding:4px 5px; }
 .payment-original-scroll img { display:block; width:100%; height:auto; margin-inline:auto; }
 .original-zoom-label { position:absolute; bottom:6px; right:6px; display:flex; align-items:center; gap:5px; padding:3px 7px;
-  min-height:32px; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:5px; font-size:.74rem; }
+  min-height:44px; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:5px; font-size:.74rem; }
 #payment-outcome { border-top:3px solid var(--accent); }
 .payment-final-status { font-size:clamp(1.1rem,1.55vw,1.45rem); line-height:1.35; overflow-wrap:anywhere; }
 .payment-final-status[data-decision=approve] { color:var(--confirmed); }

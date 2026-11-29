@@ -1142,17 +1142,9 @@ function finding(item,rowScope) {
 function finishFinding(item,heading,node) {
   if (graphIndex(state.bundle.report.graph).nodes.has('finding/'+item.id))
     node.append(action('查看证据路径',()=>showFindingPath(item),'text-button'));
-  const policy = state.bundle.report.policy;
-  const reportGraph=state.bundle.report.graph;
-  const extra=traceReferences(reportGraph,item).map(ref=>graphIndex(reportGraph).nodes.get(ref))
-    .filter(n=>n?.type==='method_reference' && n.id.startsWith('source/')).map(n=>n.id.slice(7));
-  const refs=[...new Set([...(policy.rule_sources?.[item.rule] || []),...extra])];
-  if (refs.length) node.append(lazyFold('核对制度出处与适用范围',()=>{
-    const entries=refs.filter(id=>policy.sources?.[id]).map(id=>[id,policy.sources[id]]);
-    const panes=entries.length?[RuleCatalog.sourceChooser(entries,policy.version)]:[];
-    if (entries.length!==refs.length) panes.push(el('p','此版底稿有制度条目待核。','small'));
-    return panes;
-  }));
+  const {report}=state.bundle, refs=RuleCatalog.findingSourceIds(report,item);
+  if (refs.length) node.append(lazyFold('核对制度出处与适用范围',
+    ()=>RuleCatalog.archivedSources(report.policy,refs,report.policy.version)));
   const row = box('finding');
   row.dataset.finding = item.id;
   row.dataset.findingStatus = item.status;

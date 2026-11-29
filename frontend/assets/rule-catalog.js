@@ -58,6 +58,18 @@ const RuleCatalog = (() => {
     return pane;
   }
 
+  function findingSourceIds(report,finding) {
+    const {nodes}=graphIndex(report.graph);
+    const extra=traceReferences(report.graph,finding).map(ref=>nodes.get(ref))
+      .filter(n=>n?.type==='method_reference' && n.id.startsWith('source/')).map(n=>n.id.slice(7));
+    return [...new Set([...(report.policy?.rule_sources?.[finding.rule] || []),...extra])];
+  }
+  function archivedSources(policy,refs,version) {
+    const entries=refs.filter(id=>policy?.sources?.[id]).map(id=>[id,policy.sources[id]]);
+    const panes=entries.length?[sourceChooser(entries,version)]:[];
+    if (entries.length!==refs.length) panes.push(el('p','此版底稿有制度条目待核。','small'));
+    return panes;
+  }
   function render(data,params) {
     const sources=data.sources || (data.background?{background:data.background}:{});
     const mappings=data.rule_sources || {};
@@ -186,5 +198,5 @@ const RuleCatalog = (() => {
     populate(Boolean(selected && !all[mode].some(r=>r.key===selected)));
     return root;
   }
-  return {render,sourceChooser};
+  return {render,sourceChooser,findingSourceIds,archivedSources};
 })();

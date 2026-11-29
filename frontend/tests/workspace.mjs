@@ -112,8 +112,9 @@ const paymentCase = caseArgument('--payment-case');
 const paymentRequest = caseArgument('--payment-request');
 const chatCase = caseArgument('--payment-chat');
 const chatOriginals = caseArgument('--payment-chat-originals');
+const chatBasis = caseArgument('--payment-chat-basis');
 const contractAccounts = caseArgument('--payment-contract-accounts');
-const receiptRows = chatCase || chatOriginals || caseArgument('--payment-rows') || caseArgument('--payment-receipt-rows');
+const receiptRows = chatCase || chatOriginals || chatBasis || caseArgument('--payment-rows') || caseArgument('--payment-receipt-rows');
 const supplementCase = caseArgument('--supplement-case');
 const peerCase = caseArgument('--peer-case');
 const fieldCase = caseArgument('--field-case');
@@ -394,6 +395,9 @@ try {
   } else if (chatOriginals) {
     const {checkChatOriginals}=await import('./payment-chat.mjs');
     await checkChatOriginals({root,call,evaluate,wait},chatOriginals);
+  } else if (chatBasis) {
+    const {checkChatBasis}=await import('./payment-chat.mjs');
+    await checkChatBasis({root,call,evaluate,wait},chatBasis,process.argv.includes('--live'));
   } else if (chatCase) {
     const {checkPaymentChat}=await import('./payment-chat.mjs');
     await checkPaymentChat({root,call,evaluate,wait},chatCase,process.argv.includes('--live'));

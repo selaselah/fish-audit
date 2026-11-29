@@ -120,6 +120,22 @@ const PaymentChat = (() => {
     group.querySelector('summary').append(el('small',pages.length+' 页 · '+count+' 项'));
     return [...sources,group];
   }
+  function ruleBasis(ctx,f,expanded=false) {
+    const {report}=ctx.bundle;
+    const fold=lazyFold('执行依据',()=>{
+      const version=f.version?'规则版本 '+f.version:'';
+      const items=[el('small',[f.id,version].filter(Boolean).join(' · '),'chat-rule-version'),el('p',f.basis)];
+      const refs=RuleCatalog.findingSourceIds(report,f);
+      if (refs.length) {
+        const policyVersion=report.policy?.version;
+        items.push(...RuleCatalog.archivedSources(report.policy,refs,policyVersion!==f.version?policyVersion:null));
+      } else items.push(el('small','此版未归档制度出处。','chat-rule-version'));
+      return items;
+    });
+    fold.className='chat-rule-basis';
+    fold.open=expanded;
+    return fold;
+  }
   function checkDisclosure(ctx,f) {
     const fold=el('details','','chat-disclosure'), header=el('summary','','chat-check');
     fold.dataset.chatFinding=f.id;
@@ -127,7 +143,7 @@ const PaymentChat = (() => {
     fold.append(header);
     fold.addEventListener('toggle',()=>{
       if (fold.open && !fold.querySelector('.chat-check-body')) {
-        fold.append(box('chat-check-body',el('p',f.detail),...citations(ctx,f),
+        fold.append(box('chat-check-body',el('p',f.detail),...citations(ctx,f),...(f.basis?[ruleBasis(ctx,f)]:[]),
           paperLink(ctx,'查看检查 '+f.id,{finding:f.id},'chat-source')));
       }
     });
@@ -207,10 +223,12 @@ const PaymentChat = (() => {
         card.append(paperLink(ctx,'第 '+key+' 行 · '+row.name,{payrow:key}),
           el('p','¥'+PaymentApplication.display(PaymentApplication.cents(row.amount))+(row.reference?' · '+row.reference:'')));
       }
-    } else if (answer.kind==='findings') {
+    } else if (answer.kind==='findings' || answer.kind==='basis') {
       for (const id of answer.findings) {
         const f=ctx.findings.get(id);if (!f) continue;
-        const check=box('chat-answer-check',findingLink(ctx,f),el('p',f.detail),...citations(ctx,f));
+        const check=box('chat-answer-check',findingLink(ctx,f));
+        if (answer.kind==='findings') check.append(el('p',f.detail),...citations(ctx,f));
+        if (f.basis) check.append(ruleBasis(ctx,f,answer.kind==='basis'));
         check.dataset.chatFinding=f.id;card.append(check);
       }
     } else if (answer.kind==='evidence') {

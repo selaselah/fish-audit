@@ -87,6 +87,12 @@ class PaymentChatTests(unittest.TestCase):
         self.assertIn("d01/p1/f203",[r[0] for r in payload["evidence"]])
         self.assertEqual(len(payload["checks"]),180)
         self.assertEqual(payload["checks"][0][0],"F03-202")
+        with patch("payment_chat.structured",return_value=(answer,self.trace)) as model:
+            result = selection(report,None,[],"检查 F03-202 直接引用了哪个原件字段？")
+            payload = json.loads(model.call_args.args[2][0]["text"])
+            self.assertEqual(result["facts"],["d01/p1/f202"])
+            self.assertEqual(payload["evidence"][0][0],"d01/p1/f202")
+            self.assertEqual(payload["cited_fields"],{"F03-202":["d01/p1/f202"]})
         report["graph"]["documents"][0]["ext"] = ".jpg"
         with patch("payment_chat.structured", return_value=(answer,self.trace)) as model:
             selection(report,None,history,"给我 d01/p1/f202 的识别引文。")
@@ -106,6 +112,42 @@ class PaymentChatTests(unittest.TestCase):
         with patch("payment_chat.structured",return_value=({"answer":{"kind":"findings","refs":["F02-2","F02-1"]}},self.trace)):
             result = selection(report,None,[],"哪项检查引用 d01/p1/f1？")
             self.assertEqual(result["findings"],["F02-1"])
+
+    def test_named_check_can_only_return_its_archived_basis_or_cited_fields(self):
+        report = self.store.report("synthetic",1)["report"]
+        for check in report["findings"]:
+            check["basis"] = "本版归档的收款依据，核对合同所列收款方。"
+        report["policy"] = {"version":"合成旧版", "rule_sources":{"F02":["payment"],"H07":["follow-up"]},
+                            "sources":{"payment":{"title":"演练付款制度","locator":"第八节"},"follow-up":{"title":"另一程序的制度"}}}
+        row = {"key":"1","checks":["F02-1"],"facts":["d01/p1/f1"]}
+        for kind, refs, question, scope, expected in [
+                ("basis",["F02-1","F02-2"],"按 finding/f02-1，只看本版的执行依据。",None,["F02-1"]),
+                ("basis",["F02-1"],"F02-2 的依据是什么？",row,[]),
+                ("basis",["F02-1"],"对照 F02-1/F02-2 的执行依据。",row,[]),
+                ("findings",["F02-1"],"请解释检查 F02-11。",row,[]),
+                ("basis",["F02-1"],"Z99-0 的执行依据是什么？",None,[]),
+                ("evidence",["d02/p1/f1","d01/p1/f1"],"F02-1 引用了哪一项原文？",None,["d01/p1/f1"]),
+                ("basis",["F02-1"],"F02-1 与 d02/p1/f1 如何对应？",None,[]),
+                ("summary",[],"为什么 F02-2 是待核？",row,[])]:
+            with self.subTest(question=question), patch("payment_chat.structured",return_value=({"answer":{"kind":kind,"refs":refs}},self.trace)) as model:
+                result = selection(report,scope,[],question)
+                self.assertEqual(result["kind"],kind if expected else "unsupported")
+                self.assertEqual(result["facts"]+result["findings"],expected)
+                payload = json.loads(model.call_args.args[2][0]["text"])
+                if expected:
+                    self.assertEqual(payload["cited_fields"]["F02-1"],["d01/p1/f1"])
+                    self.assertEqual(payload["checks"][0][-1],report["findings"][0]["basis"])
+                    self.assertEqual(payload["policy"],{"version":"合成旧版","rule_sources":{"F02":["payment"]},
+                                                        "sources":{"payment":["演练付款制度","第八节",None]}})
+
+    def test_procedure_answers_require_archived_basis_and_preserve_contract_numbers(self):
+        report = self.store.report("synthetic",1)["report"]
+        report["graph"]["payment_request"]["recipients"][0]["reference"] = "F02-75"
+        with patch("payment_chat.structured",return_value=({"answer":{"kind":"payment","refs":["1"]}},self.trace)) as model:
+            result = selection(report,None,[],"合同号 F02-75 的收款行是哪一行？")
+            self.assertEqual(result["rows"],["1"])
+            schema = model.call_args.args[3]["properties"]["answer"]["anyOf"]
+            self.assertFalse(any("basis" in choice["properties"]["kind"]["enum"] for choice in schema))
 
     def test_invalid_model_references_and_duplicate_in_flight_questions(self):
         url=self.base+"?payrow=1"

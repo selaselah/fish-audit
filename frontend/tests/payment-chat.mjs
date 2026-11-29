@@ -5,6 +5,57 @@ import {browserInput,inspect,openDebugIntake,openFeedback,openPageTools,size} fr
 import {checkFlatRows} from './payment-rows.mjs';
 
 const q=s=>'document.querySelector('+JSON.stringify(s)+')';
+export async function checkChatBasis(ctx,id,live) {
+  const {root,call,evaluate,wait}=ctx, input=browserInput(ctx);
+  const base=root+'/api/cases/'+id, task=await (await fetch(base)).json();
+  assert.ok(task.title.startsWith('合成演练'));
+  await call('Network.enable');
+  await call('Network.setBlockedURLs',{urls:[root+'/api/controls*']});
+  for (const rev of new Set([1,task.rev])) {
+    const paper=base+'/reports/'+rev, bundle=await (await fetch(paper)).json(), {report}=bundle;
+    const row=bundle.payment_rows[1], finding=report.findings.find(f=>row.checks.includes(f.id) && f.rule==='F03');
+    const sourceKeys=report.policy.rule_sources[finding.rule], check='#chat-result [data-chat-finding="'+finding.id+'"]';
+    const basis=check+' .chat-rule-basis', pane=basis+' .catalog-sources';
+    assert.ok(sourceKeys.length>1);
+    for (const width of [1440,1024,820,768,390,320]) {
+      await size(ctx,width);await call('Page.navigate',{url:root+'/workpaper/'+id+'?rev='+rev+'&payrow='+row.key});
+      await wait(q('#chat-result h3')+'?.textContent==="本行审核发现"','pinned row');
+      if (width<=1000) await input.click(q('#payment-chat-open'));
+      await input.click(q('#chat-result [data-status="'+finding.status+'"]'));
+      if (!await evaluate(q(check))) await input.click(q('#chat-result .chat-more'));
+      await input.click(q(check+' > summary'));await wait(q(basis)+'?.isConnected','archived procedure');
+      assert.equal(await evaluate(q(basis)+'.open'),false);
+      await input.click(q(basis+' > summary'));
+      await wait(q(pane+' select')+'?.options.length==='+sourceKeys.length,'archived sources');
+      assert.equal(await evaluate(q(basis+' > p')+'.textContent'),finding.basis);
+      assert.equal(await evaluate(q(basis+' .chat-rule-version')+'.textContent'),finding.id+' · 规则版本 '+finding.version);
+      for (const [index,key] of sourceKeys.entries()) {
+        if (index) {
+          await evaluate(q(pane+' [aria-label="下一条制度出处"]')+'.focus()');await input.key('Enter');
+        }
+        const source=report.policy.sources[key];
+        await wait(q(pane)+'?.dataset.source==='+JSON.stringify(key),'switch signed references');
+        assert.deepEqual(await evaluate('['+[q(pane+' .catalog-source-title')+'.textContent',q(pane+' .catalog-locator')+'.textContent',
+          q(pane+' .catalog-scope p')+'.textContent',q(pane+' .catalog-official')+'.href'].join(',')+']'),
+          [source.title,[source.locator,source.edition].filter(Boolean).join(' · '),source.scope,source.url]);
+      }
+      assert.ok(await evaluate(q(pane)+'.scrollWidth<='+q(pane)+'.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth'));
+      await inspect(ctx,width,pane,'payment-chat-basis-r'+rev);
+      if (width===390 && live) {
+        const {turns}=await (await fetch(paper+'/chat?payrow='+row.key)).json();
+        const turn=turns.findLast(t=>t.answer?.kind==='basis' && t.answer.findings.includes(finding.id));
+        assert.ok(turn?.answer.response_id);
+        const reply='.chat-turn[data-key="'+turn.key+'"] [data-chat-finding="'+finding.id+'"] .chat-rule-basis';
+        await wait(q(reply)+'?.open && '+q(reply+' .catalog-source-title')+'?.textContent==='+JSON.stringify(report.policy.sources[sourceKeys[0]].title),'answer opens its archived source');
+        assert.equal(await evaluate(q(reply+' > p')+'.textContent'),finding.basis);
+      }
+    }
+    assert.equal((await (await fetch(paper)).json()).sha256,bundle.sha256);
+    console.log('PASS · R'+rev+' 第 '+row.key+' 行 '+finding.id+'、归档程序 '+finding.version+'、'+sourceKeys.length+' 条制度出处与适用范围，六种屏宽');
+  }
+  await call('Network.setBlockedURLs',{urls:[]});
+}
+
 export async function checkChatOriginals(ctx,id) {
   const {root,call,evaluate,wait}=ctx, input=browserInput(ctx);
   const base=root+'/api/cases/'+id, task=await (await fetch(base)).json();
@@ -114,6 +165,8 @@ export async function checkPaymentChat(ctx,id,live) {
     }
     const composer=await evaluate('(()=>{const b=document.querySelector("#chat-send"),r=b.getBoundingClientRect();return r.bottom<=innerHeight && document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===b})()');
     assert.ok(composer,'composer stays on screen and clear of feedback at '+width);
+    if (width<=1000) assert.ok(await evaluate(q('#page-tools-toggle')+'.getBoundingClientRect().top>='+q('.chat-scroll')+'.getBoundingClientRect().bottom && '+
+      q('#page-tools-toggle')+'.getBoundingClientRect().left>='+q('#chat-compose')+'.getBoundingClientRect().right'),'feedback leaves the last message and compose field readable');
     if ([320,390,1440].includes(width)) {
       await openPageTools(ctx);
       if (width<=390) assert.equal(await evaluate(q('#new-case')+'.getClientRects().length'),0);

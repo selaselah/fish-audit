@@ -16,6 +16,7 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
     assert.ok(inView,'payer, original and decision are in the first viewport at '+width);
     const clickable=await evaluate('["#payment-original .original-zoom-label","#payment-outcome .primary"].every(s=>{const b=document.querySelector(s),r=b.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("button")===b})');
     assert.ok(clickable,'reviewer can read and sign without overlays covering the controls at '+width);
+    assert.ok(await evaluate('["#payment-original-page","#payment-original .original-zoom-label"].every(s=>document.querySelector(s).getBoundingClientRect().height>=44)'),'original page controls at '+width);
     if ([390,1440].includes(width)) await accessibility(ctx,'付款同屏审核 '+width);
   }
   const picker=q('#payment-original-page');
