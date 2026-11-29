@@ -24,7 +24,7 @@ import {checkPaymentOpinions} from './payment-opinions.mjs';
 import {checkRelease,checkPublicRelease} from './payment-release.mjs';
 import {checkWalkthrough} from './walkthrough.mjs';
 import {checkPagePoints} from './walkthrough-points.mjs';
-import {checkRowSwitch,checkRowFeedback,checkSharedAccounts} from './payment-rows.mjs';
+import {checkRowSwitch,checkRowFeedback,checkSharedAccounts,checkManyRowTabs} from './payment-rows.mjs';
 import {checkPaymentDesk} from './payment-review-desk.mjs';
 import {checkContractModules} from './contract-modules.mjs';
 import {checkBatchPhase} from './batch-phase.mjs';
@@ -230,13 +230,13 @@ async function until(read, label, timeout = 15000) {
 }
 let ws;
 try {
-  let walkthroughCase,pointWorkspace;
+  let walkthroughCase,pointWorkspace,manyRows;
   if (walkthroughLocal || walkthroughTeam) {
     const args=['frontend/tests/walkthrough-fixture.py',join(scratch,'data')];
-    if (walkthroughTeam) args.push('--team');
+    args.push(walkthroughTeam?'--team':'--row-tabs');
     const result=execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',args,{encoding:'utf8',
       env:{...process.env,AUDIT_ACCESS_MODE:walkthroughTeam?'saas':'local',AUDIT_PUBLIC_ORIGIN:''}}).trim();
-    if (walkthroughLocal) walkthroughCase=result;
+    if (walkthroughLocal) ({case:walkthroughCase,many_rows:manyRows}=JSON.parse(result));
     else pointWorkspace=JSON.parse(result);
   }
   if (!seeded) start(process.env.AUDIT_PYTHON || 'server/.venv/bin/python', ['server/main.py'], {...process.env,
@@ -291,6 +291,7 @@ try {
     await checkRowFeedback({root,call,evaluate,wait},walkthroughCase || pointWorkspace.case,pointWorkspace?.workspace);
     await checkSharedAccounts({root,call,evaluate,wait},walkthroughCase || pointWorkspace.case,pointWorkspace?.workspace);
     await checkPaymentDesk({root,call,evaluate,wait},walkthroughCase || pointWorkspace.case,pointWorkspace?.workspace,true);
+    if (manyRows) await checkManyRowTabs({root,call,evaluate,wait},manyRows);
     await checkContractModules({root,call,evaluate,wait},pointWorkspace?.workspace);
   } else if (pointCase) {
     await checkPagePoints({root,call,evaluate,wait},pointCase);

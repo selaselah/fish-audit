@@ -65,9 +65,77 @@ const PaymentRows = (() => {
   }
 
   function clear() {
+    current?.tabs.disconnect();
     current=null;
+    const nav=$('#payment-row-nav'), desk=$('#payment-review-desk');
+    nav.hidden=true;nav.replaceChildren();
+    desk.removeAttribute('role');desk.removeAttribute('aria-labelledby');
     const panel=$('#payment-sheet');
     panel.hidden=true;panel.replaceChildren();delete panel.dataset.payrow;delete panel.dataset.revision;delete panel.dataset.caseId;
+  }
+
+  function rowTabs(rows,overview,change) {
+    const nav=$('#payment-row-nav'), desk=$('#payment-review-desk');
+    const strip=box('payment-row-tabs');
+    strip.setAttribute('role','tablist');strip.setAttribute('aria-label','付款行');
+    const buttons=new Map();
+    let active;
+    function add(key,label,description) {
+      const button=action('',()=>change(key),'payment-row-tab');
+      button.id='payment-row-tab-'+buttons.size;button.dataset.rowKey=key;
+      button.setAttribute('role','tab');button.setAttribute('aria-controls',desk.id);
+      button.setAttribute('aria-selected','false');button.tabIndex=-1;
+      button.title=description;
+      if (key) button.append(el('span',String(buttons.size),'row-tab-number'));
+      button.append(el('span',label,'row-tab-name'));
+      if (!key) button.append(el('span',rows.length+' 行','row-tab-count'));
+      buttons.set(key,button);strip.append(button);
+    }
+    add('',overview,overview+'，共 '+rows.length+' 行');
+    rows.forEach((row,index)=>add(row.key,row.name,'第 '+(index+1)+' 行，'+row.name+'，'+row.amount));
+
+    function scrollButton(direction,label) {
+      const button=action('',()=>strip.scrollBy({left:direction*strip.clientWidth*.8}),'row-tabs-scroll');
+      button.setAttribute('aria-label',label);button.title=label;button.append(glyph('chevron-down'));
+      return button;
+    }
+    const back=scrollButton(-1,'向左滚动付款行标签'), forward=scrollButton(1,'向右滚动付款行标签');
+    const arrows=box('row-tabs-arrows',back,forward);
+    arrows.hidden=true;nav.hidden=false;nav.replaceChildren(strip,arrows);
+    desk.setAttribute('role','tabpanel');
+    function scrollState() {
+      back.disabled=strip.scrollLeft<=1;
+      forward.disabled=strip.scrollLeft+strip.clientWidth>=strip.scrollWidth-1;
+    }
+    function keepVisible() {
+      if (!active) return;
+      const view=strip.getBoundingClientRect(), tab=active.getBoundingClientRect();
+      if (tab.left<view.left) strip.scrollLeft+=tab.left-view.left;
+      else if (tab.right>view.right) strip.scrollLeft+=tab.right-view.right;
+    }
+    const observer=new ResizeObserver(()=>{
+      arrows.hidden=strip.scrollWidth<=nav.clientWidth+1;
+      keepVisible();scrollState();
+    });
+    observer.observe(nav);
+    strip.addEventListener('scroll',scrollState,{passive:true});
+    strip.addEventListener('keydown',event=>{
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const index=[...strip.children].indexOf(event.target), total=buttons.size;
+      const next={ArrowLeft:(index-1+total)%total,ArrowRight:(index+1)%total,Home:0,End:total-1}[event.key];
+      if (next===undefined || index<0) return;
+      event.preventDefault();
+      const button=strip.children[next];button.focus({preventScroll:true});button.click();
+    });
+    return {
+      select(key) {
+        if (active) {active.setAttribute('aria-selected','false');active.tabIndex=-1;}
+        active=buttons.get(key);active.setAttribute('aria-selected','true');active.tabIndex=0;
+        desk.setAttribute('aria-labelledby',active.id);keepVisible();scrollState();
+      },
+      focus() {active?.focus();},
+      disconnect() {observer.disconnect();}
+    };
   }
 
   function render(detail,bundle) {
@@ -96,20 +164,13 @@ const PaymentRows = (() => {
     const heading=request
       ?box('payment-sheet-head',box('',el('small','付款主体'),el('h2',request.payer)),box('payment-total',el('small','申请总额 · 人民币 '+request.currency),el('strong',amount(request.total))))
       :box('payment-sheet-head',el('h2','付款凭证'),el('small','R'+bundle.rev+' · 回单原文'));
-    const label=el('label','付款行');label.htmlFor='payment-row-picker';
-    const select=el('select');select.id=label.htmlFor;select.setAttribute('aria-controls','payment-row-content case-panel');
-    select.add(new Option((request?'整笔付款':'全部凭证')+' · '+rows.length+' 行',''));
-    for (const [i,row] of rows.entries()) select.add(new Option((i+1)+' · '+row.name+' · '+row.amount,row.key));
-    const prev=action('',()=>change(rows[select.selectedIndex-2]?.key || ''),'row-step');
-    const next=action('',()=>change(rows[select.selectedIndex]?.key || ''),'row-step');
-    prev.id='payment-row-previous';next.id='payment-row-next';
-    for (const [button,name] of [[prev,'上一付款行'],[next,'下一付款行']]) {
-      button.setAttribute('aria-label',name);button.title=name;button.append(glyph('chevron-down'));
-    }
-    const controls=box('payment-row-controls',label,select,prev,next);
+    current?.tabs.disconnect();
     const message=el('p','','small payment-row-message');message.setAttribute('role','status');
+    const tabs=rowTabs(rows,request?'整笔付款':'全部凭证',key=>{
+      if (key!==panel.dataset.payrow || !message.hidden) change(key);
+    });
     const list=el('ol','','payment-payees');list.id='payment-row-content';list.setAttribute('aria-label',request?'收款明细':'凭证中的付款行');
-    panel.replaceChildren(heading,controls,message,list);
+    panel.replaceChildren(heading,message,list);
 
     function linkTo(label,row,params) {
       const query=new URLSearchParams({rev:String(bundle.rev),payrow:row.key,...params});
@@ -123,7 +184,7 @@ const PaymentRows = (() => {
       const name=el('strong');
       if (expanded) name.textContent=row.name;
       else {
-        const choose=action(row.name,()=>{change(row.key);select.focus({preventScroll:true});},'row-name-button');
+        const choose=action(row.name,()=>{change(row.key);tabs.focus();},'row-name-button');
         choose.setAttribute('aria-label','查看付款行，'+row.name);name.append(choose);
       }
       const text=box('payee-name',el('small','收款人'),name), side=box('payee-amount',el('small',request?'本行申请金额':'回单金额'),el('strong',row.amount));
@@ -201,8 +262,8 @@ const PaymentRows = (() => {
         current.scope={key,refs,pages,terms:new Set(location.terms),checks:new Set([...location.checks,...(location.terms || [])]),
           preferred:location.title || location.sources?.[0],whole:request?'整笔付款':'整版底稿'};
       }
-      select.value=selected?.key || '';panel.dataset.payrow=select.value;
-      prev.disabled=select.selectedIndex===0;next.disabled=select.selectedIndex>=rows.length;
+      panel.dataset.payrow=selected?.key || '';
+      tabs.select(panel.dataset.payrow);
       message.textContent=notice;
       message.hidden=!message.textContent;
       list.replaceChildren(...(selected?[selected]:rows).map(row=>rowItem(row,!!selected)));
@@ -214,12 +275,10 @@ const PaymentRows = (() => {
       pin(detail.id,bundle?.rev,key,state.tab);
       if (!bundle) current.localKey=key;
       show(key);
-      if (document.activeElement===prev && prev.disabled || document.activeElement===next && next.disabled) select.focus({preventScroll:true});
       renderCase();
       dispatchEvent(new Event('payment-row-change'));
     }
-    select.addEventListener('change',()=>change(select.value));
-    current={caseId:detail.id,bundle,show,change};
+    current={caseId:detail.id,bundle,show,change,tabs};
     show(requested);
   }
   function reveal(key) {
@@ -227,7 +286,7 @@ const PaymentRows = (() => {
   }
   function wholeButton() {
     return action('查看'+current.scope.whole,()=>{
-      reveal('');$('#payment-row-picker').focus();
+      reveal('');current.tabs.focus();
     },'text-button');
   }
   function scope() {return current?.bundle===state.bundle ? current?.scope : null;}

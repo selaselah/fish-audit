@@ -23,6 +23,7 @@ worker = Worker(store, extract, lambda graph, findings: ([], {"model":"fixture",
 client = create_app(store, worker).test_client()
 image = BytesIO()
 Image.new("RGB",(48,48),"white").save(image,"JPEG")
+photo=image.getvalue()
 image.seek(0)
 prefix="/api"
 headers={"Idempotency-Key":"walkthrough-test-fixture"}
@@ -45,4 +46,14 @@ assert reply.status_code == 202, reply.json
 worker.run(store.claim())
 case = reply.json["id"]
 assert store.report(case,1)["report"]["case_id"] == case
-print(json.dumps({"case":case,"workspace":workspace}) if team else case)
+if "--row-tabs" in sys.argv:
+    payee="合成演练"+"同名"*56+"收款单位"
+    rows=[{"name":payee,"amount":str(i),"reference":"演练合同"+str(i)} for i in range(1,101)]
+    form.update(title="合成演练 · 百行分款",files=(BytesIO(photo),filename),payment_request=json.dumps(
+        {"payer":"走查演练单位","total":"5050.00","currency":"CNY","recipients":rows}))
+    reply=client.post(prefix+"/payment-requests",headers={**headers,"Idempotency-Key":"row-tabs-limit"},data=form)
+    assert reply.status_code==202, reply.json
+    worker.run(store.claim())
+    print(json.dumps({"case":case,"many_rows":reply.json["id"]}))
+else:
+    print(json.dumps({"case":case,"workspace":workspace}) if team else case)

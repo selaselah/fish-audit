@@ -8,9 +8,6 @@
 .combined .payment-sheet-head { flex-wrap:wrap; gap:6px 12px; }
 .combined .payment-sheet-head h2 { font-size:1.05rem; }
 .combined .payment-total strong { font-size:1.35rem; }
-.combined .payment-row-controls { grid-template-columns:minmax(0,1fr) 36px 36px; gap:4px; padding:8px 0; }
-.combined .payment-row-controls label { grid-column:1/-1; }
-.combined .payment-row-controls .row-step { width:36px; min-height:40px; }
 .combined .payment-payees { max-height:12.8rem; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
 .combined .payment-payees > li { gap:4px; padding:5px 0; }
 .combined .payment-payees .row-name-button { min-height:28px; }
@@ -46,8 +43,6 @@
   #payment-review-desk.combined { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; }
   .combined #payment-sheet { grid-column:1/-1; }
   .combined .payment-payees { max-height:7rem; }
-  .combined .payment-row-controls { grid-template-columns:max-content minmax(0,22rem) 40px 40px; }
-  .combined .payment-row-controls label { grid-column:auto; }
   .payment-original-frame { min-height:6.25rem; }
 }
 @media (max-width:600px) {
@@ -58,8 +53,6 @@
   #case:has(.combined) > .back { display:none; }
   #case:has(.combined) > .heading { margin:2px 0 10px; }
   .combined #payment-sheet,.combined #payment-original,.combined #payment-outcome { padding:10px; }
-  .combined .payment-row-controls { grid-template-columns:minmax(0,1fr) 40px 40px; }
-  .combined .payment-row-controls label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
   .combined .payment-sheet-head h2 { font-size:.95rem; }
   .combined .payment-total { text-align:end; }
   .combined .payment-total strong { font-size:1.12rem; }
@@ -74,8 +67,8 @@
   #payment-outcome > .primary { padding-inline:3px; }
 }
 @media (max-width:600px) and (max-height:740px) {
+  #case:has(.combined) #case-basics { margin-bottom:4px; }
   .combined .payment-payees { max-height:3.6rem; }
-  .combined .payment-row-controls { padding-block:3px; }
   .combined #payment-sheet,.combined #payment-outcome,.combined #payment-original { padding-block:7px; }
   #payment-outcome { gap:4px; }
   #payment-review-desk.combined { margin-block:8px; }
