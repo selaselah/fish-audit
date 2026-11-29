@@ -14,7 +14,8 @@ from stage_transfers import LABELS as BANK_FIELDS, TITLES as BANK_TITLES
 
 CASES = {"later":"付款后补充收票前提", "earlier":"变更已生效，实付早于收票",
          "same_day":"补充协议生效与实付同日", "unsigned":"第二期变更乙方尚待盖章",
-         "split":"两笔验收款分别支付在补充协议生效前后"}
+         "split":"两笔验收款分别支付在补充协议生效前后",
+         "dated_pending":"验收款补充协议乙方列有日期且注明待盖章"}
 FIELDS = {**AGREEMENT_FIELDS, **RECEIPT_FIELDS, "原付款条款":"previous_payment_stage",
           "变更后付款条款":"revised_payment_stage"}
 OLD_TERM = "第二期：最终验收合格后支付60%"
@@ -37,8 +38,10 @@ def materials(seed, mode):
               ("变更适用时点","仅适用于本协议生效后支付的第二期验收款"),
               ("协议生效条款","本协议自双方盖章之日起生效"),("甲方签章",BUYER+"（已盖章）"),
               ("甲方盖章日期","2026年9月16日")]
-    if mode=="unsigned":
+    if mode in ("unsigned","dated_pending"):
         change.append(("乙方签章","待盖章"))
+        if mode=="dated_pending":
+            change.append(("乙方盖章日期","2026年9月22日"))
     else:
         day={"earlier":18,"same_day":21,"later":22,"split":22}[mode]
         change.extend([("乙方签章",SELLER+"（已盖章）"),("乙方盖章日期",f"2026年9月{day}日")])
@@ -68,20 +71,29 @@ def check(report, mode):
         # These generated PDFs contain printed signature columns. The title supplied at intake is a claim.
         by_day={f["payment_change"]["paid_on"]:f for f in payments}
         expected={"split":{"2026-09-21":-1,"2026-09-23":1},
-                  "earlier":{"2026-09-21":3},"later":{"2026-09-21":-1},
+                  "earlier":{"2026-09-21":3},"later":{"2026-09-21":-1},"dated_pending":{"2026-09-21":-1},
                   "same_day":{"2026-09-21":0},"unsigned":{"2026-09-21":None}}[mode]
         assert len(payments)==len(by_day) and by_day.keys()==expected.keys()
+        seal_risk=mode=="dated_pending" and report["policy"]["version"]>="2026.11.29.13"
         for when,days in expected.items():
             pay=by_day[when]
             change=pay["payment_change"]
-            assert change["applies"]=="pending" and change["effective_on"] is None and pay["status"]=="missing"
+            assert change["applies"]=="pending" and change["effective_on"] is None and pay["status"]==("risk" if seal_risk else "missing")
+            if report["policy"]["version"]>="2026.11.29.13" and mode in ("dated_pending","unsigned"):
+                notice,=change["seal_notices"]
+                fact,=[f for f in report["graph"]["facts"] if f["id"]==notice["signature_ref"]]
+                assert notice["side"]=="seller" and notice["notation"]=="待盖章" and fact["field"]=="seller_signature"
+                assert fact["quote"]==fact["source_line"]["text"]=="乙方签章：待盖章"
+                assert notice["date_ref"]==change["seller_date_ref"] and notice["stated_on"]==("2026-09-22" if seal_risk else None)
+            else:
+                assert "seal_notices" not in change
             if days is None or report["policy"]["version"]<"2026.11.29.12":
                 assert "recorded_order" not in change
             else:
                 assert change["recorded_order"]=={"latest_on":max(change["buyer_on"],change["seller_on"]),"days":days,
                         "evidence":[change["buyer_date_ref"],change["seller_date_ref"],change["paid_ref"]]}
         assert len({p["payment_change"]["paid_ref"] for p in payments})==len(payments)
-        assert phases[1]["payment_change"]["applies"]=="pending" and phases[1]["status"]=="missing"
+        assert phases[1]["payment_change"]["applies"]=="pending" and phases[1]["status"]==("risk" if seal_risk else "missing")
         assert report["result"]["human_required"]
         return
     payment,=payments

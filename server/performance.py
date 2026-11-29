@@ -750,9 +750,11 @@ def receipts_without_schedule(graph, contracts, plan_evidence, plan_units):
         yield result("H05","missing",detail,[*refs,*pages,*plan_evidence,*contract_pages],[*plan_units,unit])
 
 
-def compute(graph, version=FORMAT, *, include_unassigned_receipts=True, recheck_payment_opinions=False, compare_seal_dates=True):
+def compute(graph, version=FORMAT, *, include_unassigned_receipts=True, recheck_payment_opinions=False, compare_seal_dates=True,
+            review_seal_columns=True):
     results = performance_findings(graph,version,include_unassigned_receipts=include_unassigned_receipts,
-                                  recheck_payment_opinions=recheck_payment_opinions,compare_seal_dates=compare_seal_dates)
+                                  recheck_payment_opinions=recheck_payment_opinions,compare_seal_dates=compare_seal_dates,
+                                  review_seal_columns=review_seal_columns)
     if version == FORMAT:
         records = contract_comments.checks(graph, results)
         plan = next((f for f in results if f["rule"] == "H03"), None)
@@ -798,7 +800,8 @@ def compute(graph, version=FORMAT, *, include_unassigned_receipts=True, recheck_
     return results
 
 
-def performance_findings(graph, version, *, include_unassigned_receipts,recheck_payment_opinions=False,compare_seal_dates=True):
+def performance_findings(graph, version, *, include_unassigned_receipts,recheck_payment_opinions=False,
+                         compare_seal_dates=True,review_seal_columns=True):
     kinds = graph["documents_by_kind"]
     def materials(kind):
         return [Material(graph, unit) for unit in kinds.get(kind, ())]
@@ -848,7 +851,8 @@ def performance_findings(graph, version, *, include_unassigned_receipts,recheck_
     other_events = bool(repairs or retests or any(r.fields[k] or k in r.uncertain
                         for r in receipts for k in ("original_acceptance","repair_number","defect_closure")))
     approval_scope=approval_changes.scope(graph,contract,changes) if version==FORMAT and not extra_units else None
-    payment_change = payment_amendments.resolve(graph,contract,amendments,base_decision=signed,unassigned=extra_units) if version==FORMAT and not approval_scope else None
+    payment_change = payment_amendments.resolve(graph,contract,amendments,base_decision=signed,unassigned=extra_units,
+                                               review_seal_columns=review_seal_columns) if version==FORMAT and not approval_scope else None
     scoped_change = payment_change if payment_change and payment_change["scope_clear"] else None
     if changes and not scoped_change and not approval_scope:
         change = resolve_change(graph,contract,amendments,receipts,multiple_events=other_events or len(receipts)!=1,
@@ -1418,7 +1422,8 @@ def verify_findings(report, *, signing=False):
     include_receipts = policy.get("version", "") >= RECEIPT_COVERAGE_SINCE
     expected = [] if profile == "cn-travel-reimbursement/v1" else compute(
         report["graph"], marker, include_unassigned_receipts=include_receipts,
-        compare_seal_dates=policy.get("version","")>=payment_amendments.RECORDED_ORDER_SINCE)
+        compare_seal_dates=policy.get("version","")>=payment_amendments.RECORDED_ORDER_SINCE,
+        review_seal_columns=policy.get("version","")>=payment_amendments.SEAL_NOTICE_SINCE)
     found = [f for f in report["findings"] if f["rule"] in RULES]
     if len(found) != len(expected):
         raise ValueError("合同履约程序数量与证据图谱不符")

@@ -21,6 +21,9 @@ AGREEMENT = {"contract_addendum","base_contract_ref","addendum_number",*PARTIES,
              "buyer_sealed_on","seller_sealed_on"}
 SINCE = "2026.11.25.24"
 RECORDED_ORDER_SINCE = "2026.11.29.12"
+SEAL_NOTICE_SINCE = "2026.11.29.13"
+PENDING_SEALS = {"待盖章", "未盖章", "尚未盖章"}
+SIDES = {"buyer":"甲方", "seller":"乙方"}
 
 
 def sources(graph, read_text):
@@ -81,7 +84,7 @@ def edges(ledger):
                                                              "buyer_sealed_on","seller_sealed_on","payment_stage")]
 
 
-def resolve(graph, contract, changes, *, base_decision, unassigned):
+def resolve(graph, contract, changes, *, base_decision, unassigned, review_seal_columns=True):
     import addendum_execution
     import addendum_originals
     from contract_changes import SEALS, SOURCE_LABELS
@@ -157,6 +160,21 @@ def resolve(graph, contract, changes, *, base_decision, unassigned):
     seller,sref = at(agreement,"seller_sealed_on")
     entry.update(buyer_on=buyer.isoformat() if buyer else None,seller_on=seller.isoformat() if seller else None,
                  buyer_date_ref=bref,seller_date_ref=sref)
+    if review_seal_columns:
+        notices = []
+        for side in SIDES:
+            field = side+"_signature"
+            mark,ref = reading(agreement,field)
+            if mark not in PENDING_SEALS:
+                continue
+            fact, = agreement.fields[field]
+            if fact["quote"]!=fact["source_line"]["text"] or not any(r["field"]==field and r["facts"]==[ref] for r in local):
+                continue
+            on = entry[side+"_on"]
+            notices.append({"side":side,"notation":mark,"signature_ref":ref,"stated_on":on,
+                            "date_ref":entry[side+"_date_ref"] if on else None})
+        if notices:
+            entry["seal_notices"] = notices
     disposition = reading(agreement,"change_state")[0]
     if (any(s["field"]=="change_state" for s in local) and disposition not in ("已签署","已生效")):
         return decision("协议状态尚待确认，请取得双方最终签订的文本。")
@@ -225,31 +243,63 @@ def attach(item, entry):
         relation = f"早于协议所列较晚盖章日 {order['latest_on']} 共 {-days} 天" if days<0 else (
             f"晚于协议所列较晚盖章日 {order['latest_on']} 共 {days} 天" if days>0 else "与协议所列较晚盖章日相同，日内先后待核")
         detail += f" 回单付款日 {entry['paid_on']} {relation}。"
+    notices = entry.get("seal_notices",[])
+    for note in notices:
+        side = SIDES[note["side"]]
+        detail += f" {side}签章栏注明“{note['notation']}”"
+        detail += (f"，同一方的盖章日期栏另列 {note['stated_on']}，请核对定稿及签署记录。"
+                   if note["stated_on"] else "，请核对该方签署的定稿或签署记录。")
     if entry["applies"] in ("pending","same_day") and item["status"]=="ok":
         item.update(status="missing",detail=detail)
     else:
         item["detail"] += " " + detail
+    if (any(n["date_ref"] for n in notices) and (item["rule"]=="H04" or entry.get("paid_on"))
+            and item["status"] in ("ok","missing")):
+        item["status"] = "risk"
+
+
+def seal_edges(findings):
+    links = {}
+    for finding in findings:
+        change = finding.get("payment_change",{})
+        for notice in change.get("seal_notices",[]):
+            mark,day = notice["signature_ref"],notice["date_ref"]
+            if day:
+                links[mark,day] = {"type":"compares_amendment_seal_date","from":mark,"to":day,
+                                   "evidence":[change["effect_ref"],mark,day]}
+    return list(links.values())
 
 
 def verify_order_evidence(report):
-    def dated(item):
-        return "recorded_order" in item.get("payment_change",{})
+    def cites_columns(item):
+        change = item.get("payment_change",{})
+        return "recorded_order" in change or bool(change.get("seal_notices"))
 
-    findings = [f for f in report["findings"] if dated(f)]
+    findings = [f for f in report["findings"] if cites_columns(f)]
     expert = report.get("calls",{}).get("expert") or {}
-    procedures = [p for p in expert.get("input",{}).get("procedures",[]) if dated(p)]
+    procedures = [p for p in expert.get("input",{}).get("procedures",[]) if cites_columns(p)]
+    edges = report["graph"].get("edges",[])
+    if [e for e in edges if e["type"]=="compares_amendment_seal_date"]!=seal_edges(findings):
+        raise ValueError("补充协议签章栏与同方盖章日期的图谱关系不符")
     if not findings and not procedures:
         return
     if not expert.get("response_id") or len(findings)!=len(procedures):
-        raise ValueError("专家输入缺少本笔付款与协议所列盖章日的核对记录")
-    links={(e["type"],e["from"],e["to"]) for e in report["graph"]["edges"]
+        raise ValueError("专家输入缺少对应期款的签章栏或日期核对记录")
+    links={(e["type"],e["from"],e["to"]) for e in edges
            if e["type"] in ("records","supports_result") and e["evidence"]==[e["to"] if e["type"]=="records" else e["from"]]}
     for f in findings:
         c=f["payment_change"]
-        refs=c["recorded_order"]["evidence"]
-        if (f["rule"]!="H05" or refs!=[c["buyer_date_ref"],c["seller_date_ref"],c["paid_ref"]] or len(set(refs))!=3 or
-                any(r not in f["evidence"] or ("supports_result",r,"finding/"+f["id"]) not in links or
-                    ("records",r.rsplit("/",1)[0],r) not in links for r in refs)):
+        refs=[]
+        if "recorded_order" in c:
+            refs.extend(c["recorded_order"]["evidence"])
+            if f["rule"]!="H05" or refs!=[c["buyer_date_ref"],c["seller_date_ref"],c["paid_ref"]] or len(set(refs))!=3:
+                raise ValueError("盖章日期与本笔付款的比较未能定位到三处原行")
+        for notice in c.get("seal_notices",[]):
+            refs.extend([c["effect_ref"],notice["signature_ref"]])
+            if notice["date_ref"]:
+                refs.append(notice["date_ref"])
+        if any(r not in f["evidence"] or ("supports_result",r,"finding/"+f["id"]) not in links or
+               ("records",r.rsplit("/",1)[0],r) not in links for r in refs):
             raise ValueError("盖章栏及本笔回单日期缺少对应原行或发现依据")
         if not any(p.get("rule")==f["rule"] and p.get("stage")==f.get("stage") and p.get("status")==f["status"] and
                    p.get("observation")==f["detail"] and p.get("evidence")==f["evidence"] and p.get("payment_change")==c for p in procedures):

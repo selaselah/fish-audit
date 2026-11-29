@@ -616,6 +616,7 @@ def link_procedures(graph, findings, calls):
     edges.extend(substitution_dates.edges(findings))
     edges.extend(signing_parties.comparisons(findings))
     edges.extend(payment_windows.edges(findings))
+    edges.extend(payment_amendments.seal_edges(findings))
     expert_id = "model/expert"
     nodes.append({"id": expert_id, "type": "model_call", "label": "专家追加程序",
                   "response_id": calls["expert"].get("response_id"), "model": calls["expert"]["model"]})

@@ -4,8 +4,8 @@ import unittest
 from config import PERFORMANCE
 from contract_changes import verify_sources
 from controls import VERSION, execute
-from performance import verify_findings
-from payment_amendments import verify_order_evidence
+from performance import compute, verify_findings
+from payment_amendments import seal_edges, verify_order_evidence
 from test_contract_changes import CHANGE
 from test_invoice_conditions import ACK, INVOICE
 from test_performance import BANK_DOC, CONTRACT, RECEIPT, WARRANTY, material
@@ -60,7 +60,7 @@ class PaymentAmendmentTests(unittest.TestCase):
     def test_unsigned_or_undated_only_holds_this_installment(self):
         for field,value in (("seller_signature","待盖章"),("seller_sealed_on","2026-09-1 8"),("buyer_sealed_on",None)):
             g,fs=fixture(edit=lambda i,k,l,v:value if i==2 and k==field else v)
-            self.assertEqual([f["status"] for f in by_rule(fs,"H04")],["ok","missing","ok"])
+            self.assertEqual([f["status"] for f in by_rule(fs,"H04")],["ok","risk" if field=="seller_signature" else "missing","ok"])
             self.assertEqual(by_rule(fs,"H02")[0]["status"],"ok")
             self.assertEqual(by_rule(fs,"H05")[0]["payment_change"]["applies"],"pending")
             self.assertNotIn("invoice_receipt",by_rule(fs,"H05")[0])
@@ -106,7 +106,7 @@ class PaymentAmendmentTests(unittest.TestCase):
     def test_reported_seal_dates_remain_distinct_from_effectiveness(self):
         later=[(k,l,"2026-09-24" if k=="paid_on" else v) for k,l,v in BANK_DOC]
         def edit(i,k,l,v):
-            if i==2 and k=="seller_signature": return "待盖章"
+            if i==2 and k=="seller_signature": return "签章信息待核"
             if i==2 and k=="seller_sealed_on": return "2026-09-22"
             return v
         graph,findings=fixture(edit=edit,extra=[later])
@@ -139,6 +139,47 @@ class PaymentAmendmentTests(unittest.TestCase):
             pay,=by_rule(findings,"H05")
             self.assertEqual(pay["payment_change"].get("recorded_order",{}).get("days"),delta)
             if delta==0:self.assertIn("日内先后待核",pay["detail"])
+
+    def test_pending_seal_with_date_is_scoped_to_that_party_and_stage(self):
+        for side,notation in (("buyer","未盖章"),("seller","待盖章")):
+            with self.subTest(side=side):
+                graph,findings=fixture(edit=lambda i,k,l,v:notation if i==2 and k==side+"_signature" else v)
+                cited=[f for f in findings if f.get("payment_change",{}).get("seal_notices")]
+                self.assertEqual([f["rule"] for f in cited],["H04","H05"])
+                phase,payment=cited
+                c=phase["payment_change"];notice,=c["seal_notices"]
+                self.assertEqual(notice,{"side":side,"notation":notation,"signature_ref":next(f["id"] for f in graph["facts"]
+                                 if f["doc"]=="d02" and f["field"]==side+"_signature"),"date_ref":c[side+"_date_ref"],"stated_on":c[side+"_on"]})
+                self.assertEqual([f["status"] for f in cited],["risk","risk"])
+                self.assertEqual((c["applies"],c["effective_on"]),("pending",None))
+                self.assertEqual(payment["payment_change"]["seal_notices"],[notice])
+                self.assertEqual([p["status"] for p in by_rule(compute(graph,review_seal_columns=False),"H05")],["missing"])
+                procedures=[{**{k:f[k] for k in ("rule","stage","status","evidence","payment_change")},"observation":f["detail"]} for f in cited]
+                report={"graph":graph,"findings":findings,"calls":{"expert":{"response_id":"test","input":{"procedures":copy.deepcopy(procedures)}}}}
+                for f in cited:
+                    graph["edges"].extend({"type":"supports_result","from":ref,"to":"finding/"+f["id"],"evidence":[ref]} for ref in f["evidence"])
+                links=seal_edges(findings)
+                self.assertEqual(links,[{"type":"compares_amendment_seal_date","from":notice["signature_ref"],"to":notice["date_ref"],
+                                        "evidence":[c["effect_ref"],notice["signature_ref"],notice["date_ref"]]}])
+                graph["edges"].extend(links)
+                verify_order_evidence(report)
+                graph["edges"][-1]["to"]=c["buyer_date_ref" if side=="seller" else "seller_date_ref"]
+                with self.assertRaises(ValueError):verify_order_evidence(report)
+                graph["edges"][-1]["to"]=notice["date_ref"]
+                report["calls"]["expert"]["input"]["procedures"][1]["payment_change"]["seal_notices"][0]["signature_ref"]=c["effect_ref"]
+                with self.assertRaises(ValueError):verify_order_evidence(report)
+
+    def test_other_party_date_and_duplicate_signing_columns_do_not_establish_a_conflict(self):
+        def unsigned(i,k,l,v):
+            if i==2 and k=="seller_signature":return "尚未盖章"
+            if i==2 and k=="seller_sealed_on":return None
+            return v
+        _,findings=fixture(edit=unsigned)
+        p,=by_rule(findings,"H05");notice,=p["payment_change"]["seal_notices"]
+        self.assertEqual((p["status"],notice["side"],notice["date_ref"],notice["stated_on"]),("missing","seller",None,None))
+        self.assertFalse(seal_edges(findings))
+        _,findings=fixture(edit=unsigned,omit=[(2,"乙方签章：演练乙（已盖章）")])
+        self.assertFalse(any(f.get("payment_change",{}).get("seal_notices") for f in findings))
 
     def test_preserve_disputed_or_ambiguous_bank_records(self):
         g,fs=fixture(omit=[(5,"回单备注：交易已撤销")])
