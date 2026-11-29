@@ -14,6 +14,7 @@ SCOPE_FORMAT = "payment-recipient-contract/1"
 SCOPE_SINCE = "2026.11.29.16"
 ACCOUNT_FORMAT = "payment-declared-accounts/1"
 ACCOUNT_SINCE = "2026.11.29.17"
+LITERAL_ACCOUNT_SINCE = "2026.11.29.18"
 RULES = {
     "F01": ("付款申请分款合计", "一笔申请使用一个付款主体和币种，各收款行金额按分加总后与独立填写的申请总额核对。"),
     "F02": ("收款对象与账户依据", "逐行比对已核原件中的付款主体、收款主体与约定账户。第三方代收需核对其授权依据。"),
@@ -22,6 +23,9 @@ RULES = {
     "F05": ("不同收款人填报相同账号", "逐行比较本次提单的收款人全称和所填账号。名称不同而账号相同时，核查账户户名及收款授权。"),
 }
 MONEY = re.compile(r"(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?")
+ACCOUNT_NUMBER = re.compile(r"[0-9０-９]+(?:[ 　－-]+[0-9０-９]+)*")
+ACCOUNT_LABEL = re.compile(r"^\s*(?:合同约定收款账号|约定收款账号|合同收款账号)\s*[:：]\s*")
+PARTIES_AND_ACCOUNT = ("buyer","seller","contract_id","contract_account")
 
 
 def amount(value):
@@ -82,11 +86,9 @@ def shared_accounts(request):
     rows = request["recipients"]
     by_number = defaultdict(list)
     for index, row in enumerate(rows, 1):
-        raw = row["account"]
-        if re.fullmatch(r"[0-9０-９]+(?:[ 　－-]+[0-9０-９]+)*", raw):
-            number = account_key(raw)
-            if number:
-                by_number[number].append(index)
+        number = account_key(row["account"])
+        if number:
+            by_number[number].append(index)
     return [(number[-4:], indexes) for number, indexes in by_number.items()
             if len({key(rows[i-1]["name"]) for i in indexes}) > 1]
 
@@ -159,7 +161,7 @@ def attach(graph,request):
     graph["edges"].extend(shared_account_edges(shared_accounts(request)))
 
 
-def verify(graph,request,version="",*,signing=False,findings=None):
+def verify(graph,request,version="",*,signing=False,findings=None,read_text=None):
     if request!=graph.get("payment_request"):
         raise ValueError("签收所据付款申请与提单原记录不一致。")
     nodes=[n for n in graph["nodes"] if n["type"] in ("payment_request","payment_recipient")]
@@ -189,6 +191,8 @@ def verify(graph,request,version="",*,signing=False,findings=None):
                 raise ValueError("共用账号风险或所引付款行与提单原记录不一致。")
     elif signing and groups:
         raise ValueError("该付款申请中不同收款人填报了相同账号，请重新执行审核后核对账户归属。")
+    if findings is not None and (version>=LITERAL_ACCOUNT_SINCE or signing):
+        verify_contract_accounts(graph,request,findings,version,read_text)
 
 
 def key(value):
@@ -196,8 +200,92 @@ def key(value):
 
 
 def account_key(value):
+    if not ACCOUNT_NUMBER.fullmatch(value):
+        return None
     digits=re.sub(r"[ -]","",key(value))
     return digits if re.fullmatch(r"[0-9]{6,34}",digits) else None
+
+
+def printed_account(fact):
+    number = account_key(fact["value"])
+    source = fact.get("source_line")
+    if not number or (fact.get("status") == "anchored" and not source):
+        return None
+    if fact.get("status") == "confirmed" and (fact.get("attestation") or {}).get("decision") != "confirm":
+        return None
+    lines = [fact["quote"]]
+    if source:
+        lines.append(source["text"])
+    for line in lines:
+        raw = ACCOUNT_LABEL.sub("",line.strip(),count=1).rstrip("。;；").strip()
+        if account_key(raw) != number:
+            return None
+    return number
+
+
+def account_finding(graph, linked, index, row, contracts):
+    ref=recipient_id(index)
+    prefix=f"第 {index} 行 · {row['name']} · {Decimal(row['amount']):,.2f} 元。"
+    refs=[REQUEST,ref,*dict.fromkeys(f["id"] for u in contracts for field in PARTIES_AND_ACCOUNT for f in linked[u,field])]
+    if len(contracts)!=1:
+        return "missing",prefix+"未唯一定位双方及本行收款依据；代收、分付或报销需另核原件。",refs,contracts
+    unit=contracts[0]
+    entries=linked[unit,"contract_account"]
+    printed={printed_account(f) for f in entries}
+    cited={f["id"] for f in entries}
+    pending=[f["id"] for f in graph.get("facts",[]) if f["field"]=="contract_account" and
+             (f.get("unit") or f["doc"])==unit and (f["id"] not in cited or f["status"] not in ("anchored","confirmed"))]
+    gaps=[g["id"] for g in graph.get("gaps",[]) if g.get("field")=="contract_account" and
+          unit in (g["doc"],f"unit/{g['doc']}/p{g['page']}")]
+    declared=account_key(row["account"])
+    if pending or gaps or not declared or len(printed)!=1 or None in printed:
+        reason="双方名称可定位。请核对提单和合同原件中唯一、完整的收款账号。"
+        return "missing",prefix+reason,list(dict.fromkeys([*refs,*pending,*gaps])),contracts
+    if declared in printed:
+        return "ok",prefix+"双方名称和完整收款账号与约定相符。",refs,contracts
+    return "risk",prefix+"申请收款账号与该合同约定账号不同，需核对变更或授权原件。",refs,contracts
+
+
+def verify_contract_accounts(graph, request, findings, version, read_text):
+    issued=[f for f in findings if f["rule"]=="F02"]
+    current=version>=LITERAL_ACCOUNT_SINCE
+    if not current and not any(f["status"] in ("ok","risk") for f in issued):
+        return
+    facts={f["id"]:f for f in graph["facts"]}
+    linked=defaultdict(list)
+    texts={}
+    contracts=graph["documents_by_kind"].get("contract",[])
+    for edge in graph["edges"]:
+        unit,field=edge["from"],edge["type"]
+        if field not in PARTIES_AND_ACCOUNT or unit not in contracts:
+            continue
+        for ref in edge["evidence"]:
+            f=facts.get(ref)
+            if not f or (f.get("unit") or f["doc"],f["field"])!=(unit,field) or f["status"] not in ("anchored","confirmed"):
+                raise ValueError("本行合同账户依据与已核字段不符。")
+            if field=="contract_account" and read_text and f.get("source_line"):
+                page=(f["doc"],f["page"])
+                if page not in texts:
+                    texts[page]=(read_text(*page) or "").splitlines()
+                line=f["source_line"]
+                n=line["number"]
+                if type(n) is not int or not 1<=n<=len(texts[page]) or texts[page][n-1]!=line["text"]:
+                    raise ValueError("合同收款账号所引原行与本版页文不一致。")
+            linked[unit,field].append(f)
+    def value(unit,field):
+        values={key(f["value"]) for f in linked[unit,field]}
+        return next(iter(values)) if len(values)==1 else ""
+    by_row={ref:f for f in issued for ref in f["evidence"] if ref.startswith("payment/recipient/")}
+    expected=[]
+    for i,row in enumerate(request["recipients"],1):
+        matches=contracts_for(contracts,value,request["payer"],row)
+        result=account_finding(graph,linked,i,row,matches)
+        old=by_row.get(recipient_id(i))
+        if not current and old and old["status"] in ("ok","risk") and old["status"]!=result[0]:
+            raise ValueError("旧版账号结论缺少完整、无歧义的原文依据，请重新执行付款审核。")
+        expected.append(result)
+    if current and [(f["status"],f["detail"],f["evidence"],f["scope"]) for f in issued]!=expected:
+        raise ValueError("收款行的账号比对结果或原件引文与提单、合同不一致。")
 
 
 def check(graph, linked, record, full_terms, accepted):
@@ -227,20 +315,11 @@ def check(graph, linked, record, full_terms, accepted):
         ref=recipient_id(idx)
         prefix=f"第 {idx} 行 · {row['name']} · {Decimal(row['amount']):,.2f} 元。"
         contracts=contracts_for(kinds.get("contract",[]),val,request["payer"],row)
-        refs=[REQUEST,ref,*facts_for(contracts,("buyer","seller","contract_id","contract_account"))]
+        record("F02",*account_finding(graph,linked,idx,row,contracts))
         if len(contracts)!=1:
-            record("F02","missing",prefix+"未唯一定位双方及本行收款依据；代收、分付或报销需另核原件。",refs,contracts)
             record("F03","missing",prefix+"待核本行应付金额、对应期次和付款条件。",[ref],contracts)
             continue
         contract=contracts[0]
-        wanted=account_key(row["account"])
-        printed=account_key(val(contract,"contract_account"))
-        if wanted and printed:
-            same=wanted==printed
-            record("F02","ok" if same else "risk",prefix+("双方名称和完整收款账号与约定相符。" if same else
-                   "申请收款账号与该合同约定账号不同，需核对变更或授权原件。"),refs,contracts)
-        else:
-            record("F02","missing",prefix+"双方名称可定位，待补全或核实双方账户比对所需的完整账号。",refs,contracts)
         number=val(contract,"contract_id")
         units=[contract]
         evidence_ok=bool(number)

@@ -1628,6 +1628,11 @@ button.mandate-day.signing-day[aria-pressed=true] { box-shadow:inset 0 0 0 1px c
 .shared-account-list th:first-child { width:5em; }
 .shared-account-list td:last-child { font-variant-numeric:tabular-nums; }
 .shared-account-list .text-button { padding-inline:0; min-height:44px; }
+.contract-account-proof .shared-account-list th:first-child { width:52%; }
+.contract-account-proof .shared-account-heading { justify-content:flex-start; }
+.contract-account-proof :is(button,a) { scroll-margin-block:4rem; }
+.contract-account-proof .source-jump { display:block; min-height:44px; align-content:center; }
+.contract-account-proof .shared-account-list td .tag { display:block; margin-top:3px; }
 .payment-ledger-title { display:flex; align-items:center; flex-wrap:wrap; gap:0 12px; }
 .payment-ledger-title button { font-size:.83rem; }
 @media (max-width:650px) {

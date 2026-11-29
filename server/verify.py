@@ -420,6 +420,9 @@ def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,
             require((fact["status"]=="confirmed") == (decision.get("decision")=="confirm"),"履约字段与核图决定不符")
             if fact["status"]=="confirmed":
                 require(decision.get("source_check"),"履约字段缺少当时的原页核图回执")
+        if (fact["field"]=="contract_account" and graph.get("payment_request") and
+                report["policy"]["version"]>=payment_request.LITERAL_ACCOUNT_SINCE):
+            verify_transcription(fact,page_calls,nodes,"合同收款账号")
         if fact.get("origin")=="printed_claim_pair" or (fact["field"]=="claim_full_ref" and not fact.get("amendment")):
             trace = page_calls[fact["doc"],fact["page"]]
             index = fact["id"].rsplit("/f",1)[-1]
@@ -616,6 +619,15 @@ def verify(source, strict_rules=False, *, rule_checker=None, render_addenda=Fals
         if report["policy"]["profile"]==payment_request.PROFILE or "payment_request" in journal or "payment_request" in report["graph"]:
             require(isinstance(journal.get("payment_request"),dict),"付款提单记录缺失")
             payment_request.verify(report["graph"],journal["payment_request"],report["policy"]["version"],findings=report["findings"])
+            if report["policy"]["version"]>=payment_request.LITERAL_ACCOUNT_SINCE:
+                latest={row["fact"]:{k:v for k,v in row.items() if k!="seq"} for row in
+                        sorted(journal["attestations"],key=lambda row:row["seq"]) if row["rev"]<revision}
+                for fact in report["graph"]["facts"]:
+                    if fact["field"]=="contract_account":
+                        decision=latest.get(fact["id"])
+                        require(fact.get("attestation")==decision and
+                                (fact["status"]=="confirmed")==bool(decision and decision["decision"]=="confirm"),
+                                "合同收款账号与该版人工核图记录不一致")
         verify_referrals(journal)
         resolved = next((p for p in journal.get("referrals",[]) if p["resolved_rev"] == revision), None)
         require(bool(resolved) == ("peer_review" in report), "复核版与签收日志的归属不符")

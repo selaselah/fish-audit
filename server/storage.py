@@ -990,20 +990,21 @@ class Store:
         if not row or hashlib.sha256(row["content"].encode()).hexdigest()!=row["hash"]:
             raise CaseError("待签收底稿与留存的版本摘要不符。",409)
         paper = json.loads(row["content"])
+        def page_text(doc,page):
+            page_row = db.execute("SELECT text FROM pages WHERE case_id=? AND doc=? AND number=?",(case_id,doc,page)).fetchone()
+            return page_row[0] if page_row else None
         instruction_json = row["payment_request"] if "payment_request" in row.keys() else None
         if instruction_json or paper["policy"].get("profile")==payment_instructions.PROFILE:
             try:
                 instruction=json.loads(instruction_json or "null")
                 if not instruction:
                     raise ValueError("付款申请原记录缺失。")
-                payment_instructions.verify(paper["graph"],instruction,paper["policy"]["version"],signing=True,findings=paper["findings"])
+                payment_instructions.verify(paper["graph"],instruction,paper["policy"]["version"],signing=True,
+                                            findings=paper["findings"],read_text=page_text)
                 if not payment_instructions.balanced(instruction):
                     raise ValueError("申请总额与收款行合计不符，请退回更正。")
             except (ValueError,KeyError,TypeError) as error:
                 raise CaseError(str(error),409) from error
-        def page_text(doc,page):
-            row = db.execute("SELECT text FROM pages WHERE case_id=? AND doc=? AND number=?",(case_id,doc,page)).fetchone()
-            return row[0] if row else None
         def page_layout(doc, page):
             return stored_page_layout(db,case_id,doc,page)
         if (any(f.get("quality_comparison") or f.get("payment_quality") or f.get("reading_caveats") for f in paper["findings"]) or

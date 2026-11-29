@@ -255,3 +255,43 @@ export async function checkSharedAccounts(ctx,cid,wid) {
   }
   console.log('PASS · 共用账号核对、保留填报格式、原始提单行定位和六种屏宽');
 }
+
+export async function checkContractAccountRows(ctx,cid) {
+  const {root,call,evaluate,wait}=ctx, input=browserInput(ctx);
+  const bundle=await (await fetch(root+'/api/cases/'+cid+'/reports/1')).json();
+  const {graph,findings}=bundle.report, issued=findings.filter(f=>f.rule==='F02');
+  assert.deepEqual(issued.map(f=>f.status),['ok','risk','missing']);
+  const fact=graph.facts.find(f=>f.field==='contract_account' && f.status==='anchored');
+  const base=root+'/workpaper/'+cid+'?rev=1';
+  for (const [i,f] of issued.entries()) {
+    const key=String(i+1), selector='[data-contract-account="'+f.id+'"]', proof=selector+' .contract-account-proof';
+    await call('Page.navigate',{url:base+'&payrow='+key+'&finding='+f.id});
+    await wait(q(selector+' > summary')+'?.getClientRects().length','row account in the evidence trail');
+    await input.click(q(selector+' > summary'));
+    await wait(q(proof)+'?.getClientRects().length','raw comparison available');
+    const values=()=>evaluate('[...document.querySelectorAll('+JSON.stringify(proof+' tbody tr')+')].map(tr=>tr.cells[1].textContent)');
+    assert.deepEqual(await values(),[i===2?'字符待核':'尾号 2361','尾号 2361']);
+    if (i===1) {
+      assert.match(await evaluate(q(proof)+'.innerText'),/第 11 位开始不同/);
+      for (const width of [320,390,768,820,1024,1440]) {
+        await size(ctx,width);await inspect(ctx,width,proof,'contract-account');
+      }
+    }
+    await input.click(q(proof+' .shared-account-toggle'));
+    assert.deepEqual(await values(),[graph.payment_request.recipients[i].account,fact.source_line.text]);
+    await input.click(q(proof+' .source-jump'));
+    await wait(q('#page-dialog')+'.open && '+q('.evidence-row.located')+'?.dataset.fact==='+JSON.stringify(fact.id),'matching original page and field');
+    assert.equal(await evaluate(activeTab+'.dataset.rowKey'),key);
+    await input.click(q('#page-dialog [data-close]'));
+    await call('Page.navigate',{url:base+'&payrow='+key});
+    if (f.status==='ok') continue;
+    const finding='[data-finding="'+f.id+'"]';
+    await wait(q(finding+' .finding-disclosure > summary')+'?.getClientRects().length','issued account in row checks');
+    await input.click(q(finding+' .finding-disclosure > summary'));
+    await input.click(q(selector+' > summary'));
+    await wait(q(proof)+'?.getClientRects().length','row comparison expanded');
+    await input.click(q(proof+' tbody tr:first-child button'));
+    await wait(q('#payment-recipient-'+key+' .payment-row-account')+'?.open','declared value opened in original payment row');
+  }
+  console.log('PASS · 三行合同账号逐位核对、原字符回显、原件定位与六种屏宽');
+}

@@ -6,10 +6,13 @@ const PaymentRows = (() => {
   const states={ok:'相符',missing:'待补证',issue:'有问题',risk:'有风险'};
   const partyFields={buyer:'合同买方',seller:'合同卖方',contract_id:'合同编号'};
 
-  function accountSuffix(value) {
+  function accountDigits(value) {
+    if (!/^[0-9０-９]+(?:[ 　－-]+[0-9０-９]+)*$/u.test(value)) return '';
     const digits=value.normalize('NFKC').replace(/[ -]/g,'');
-    return /^[0-9]{6,34}$/.test(digits)?digits.slice(-4):'';
+    return /^[0-9]{6,34}$/.test(digits)?digits:'';
   }
+
+  const accountSuffix=value=>accountDigits(value).slice(-4);
 
   function openSource(line,account=false) {
     reveal(line?String(line):'');
@@ -38,17 +41,78 @@ const PaymentRows = (() => {
       const cell=tr.insertCell(), masked='尾号 '+accountSuffix(row.account);
       cell.textContent=masked;cells.push({cell,masked,raw:row.account});
     }
+    const frame=box('shared-account-list',table);
+    if (cells.length>4) {frame.tabIndex=0;frame.setAttribute('role','region');frame.setAttribute('aria-label','收款明细，可滚动');}
+    const panel=box('shared-accounts',box('shared-account-heading',el('strong','原始提单'),accountToggle(cells)),frame);
+    panel.dataset.accountFinding=item.id;
+    return panel;
+  }
+
+  function accountToggle(cells) {
     const toggle=action('显示完整账号',()=>{
       const show=toggle.getAttribute('aria-pressed')!=='true';
       toggle.setAttribute('aria-pressed',String(show));
       for (const {cell,masked,raw} of cells) cell.textContent=show?raw:masked;
     },'shared-account-toggle');
     toggle.setAttribute('aria-pressed','false');
-    const frame=box('shared-account-list',table);
-    if (cells.length>4) {frame.tabIndex=0;frame.setAttribute('role','region');frame.setAttribute('aria-label','收款明细，可滚动');}
-    const panel=box('shared-accounts',box('shared-account-heading',el('strong','原始提单'),toggle),frame);
-    panel.dataset.accountFinding=item.id;
-    return panel;
+    return toggle;
+  }
+
+  function contractAccount(item,graph) {
+    if (item.rule!=='F02' || !item.version || item.version<'2026.11.29.18') return null;
+    const index=graphIndex(graph), refs=new Set(item.evidence);
+    const recipients=item.evidence.map(ref=>index.nodes.get(ref)).filter(n=>n?.type==='payment_recipient');
+    const line=recipients[0]?.line, row=graph.payment_request?.recipients[line-1];
+    if (!row || recipients.length!==1) return null;
+    const fold=lazyFold('核对提单与合同账号',()=>{
+      const table=el('table'), head=table.createTHead().insertRow(), body=table.createTBody(), cells=[];
+      table.setAttribute('aria-label','提单与合同账号原文');
+      for (const title of ['记录来源','账号原文']) {const th=el('th',title);th.scope='col';head.append(th);}
+      function add(source,raw,digits,status) {
+        const tr=body.insertRow(), label=tr.insertCell(), cell=tr.insertCell();
+        label.append(source);
+        if (status) label.append(tag(status));
+        const masked=digits?'尾号 '+digits.slice(-4):raw?'字符待核':'未提供';
+        cell.textContent=masked;cells.push({cell,masked,raw:raw || '未提供'});
+      }
+      const declared=accountDigits(row.account);
+      add(action('提单第 '+line+' 行',()=>openSource(line,true),'text-button'),row.account,declared);
+      const printed=new Set();
+      function digitsIn(raw) {
+        return accountDigits(raw.trim().replace(/^(?:合同约定收款账号|约定收款账号|合同收款账号)\s*[:：]\s*/u,'').replace(/[。;；]+$/u,'').trim());
+      }
+      for (const ref of refs) {
+        const f=index.facts.get(ref);
+        if (f?.field!=='contract_account' || !item.scope.includes(f.unit || f.doc)) continue;
+        const text=f.source_line?.text || f.quote, digits=digitsIn(text);
+        const where=f.source_line?' · 第 '+f.source_line.number+' 行':' · 核图引文';
+        const source=Team.paperLink(f.name+' · 第 '+f.page+' 页'+where,state.detail.id,'source-jump',
+          new URLSearchParams({rev:String(state.bundle.rev),payrow:String(line),fact:f.id}));
+        add(source,text,digits,f.status);printed.add(digits);
+        if (digits!==accountDigits(f.value) || !digits && text!==f.value) {
+          add(el('small',f.amendment?'人工补正值':'模型抄录值'),f.value,accountDigits(f.value));
+        }
+      }
+      for (const gap of graph.gaps) {
+        if (!refs.has(gap.id) || gap.field!=='contract_account' || !gap.quote ||
+            !item.scope.some(unit=>unit===gap.doc || unit==='unit/'+gap.doc+'/p'+gap.page)) continue;
+        const name=index.documents.get(gap.doc).name;
+        add(action(name+' · 第 '+gap.page+' 页第 '+gap.line+' 行',()=>openPage(gap.doc,gap.page,null,gap.line),'text-button'),gap.quote,digitsIn(gap.quote),'missing');
+      }
+      if (cells.length===1) add(el('span','合同收款账号'),'','');
+      const panel=box('shared-accounts contract-account-proof',box('shared-account-heading',el('strong','原始记录'),accountToggle(cells)),
+        box('shared-account-list',table));
+      if (item.status==='risk' && declared && printed.size===1) {
+        const [number]=printed;
+        if (number && number!==declared) {
+          let pos=0;while (declared[pos]===number[pos]) pos++;
+          panel.append(el('p','从左起第 '+(pos+1)+' 位开始不同。','small'));
+        }
+      }
+      return [panel];
+    });
+    fold.dataset.contractAccount=item.id;
+    return fold;
   }
 
   function pin(caseId,rev,key,tab,preview) {
@@ -298,5 +362,5 @@ const PaymentRows = (() => {
     const saved=field && (!lastPage || field.split('/').slice(0,2).join('/')===lastPage)?field:lastPage;
     pin(state.detail.id,state.bundle.rev,key,tab,preview || saved);
   }
-  return {render,clear,reveal,scope,wholeButton,pinTab,accountTable,openSource};
+  return {render,clear,reveal,scope,wholeButton,pinTab,accountTable,contractAccount,openSource};
 })();

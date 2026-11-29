@@ -981,6 +981,8 @@ function finding(item,rowScope) {
     const accounts=PaymentRows.accountTable(item,state.bundle.report.graph);
     if (accounts) {node.append(accounts);return finishFinding(item,heading,node);}
   }
+  const contractAccount=PaymentRows.contractAccount(item,state.bundle.report.graph);
+  if (contractAccount) node.append(contractAccount);
   if (rowScope) {
     const originalRefs=item.evidence.filter(id=>rowScope.refs.has(id));
     if (originalRefs.length) node.append(lazyFold('核对本行引文（'+originalRefs.length+'）',

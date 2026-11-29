@@ -1747,6 +1747,8 @@ function provenancePanel(report) {
     if (f.calculations?.length) result.append(lazyFold('复算金额',()=>f.calculations.map(calculationPanel)));
     const shared=f.rule==='F05' && PaymentRows.accountTable(f,graph);
     trail.replaceChildren(program,shared?box('trace-part',shared):traceEvidence(f,index,references),result);
+    const declared=PaymentRows.contractAccount(f,graph);
+    if (declared) trail.append(declared);
     if (f.rule==='B03') {
       const comparison=accountComparison(f,graph);
       if (comparison) trail.append(comparison);
