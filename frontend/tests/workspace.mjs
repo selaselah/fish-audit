@@ -25,6 +25,7 @@ import {checkRelease,checkPublicRelease} from './payment-release.mjs';
 import {checkWalkthrough} from './walkthrough.mjs';
 import {checkPagePoints} from './walkthrough-points.mjs';
 import {checkRowSwitch,checkRowFeedback,checkSharedAccounts} from './payment-rows.mjs';
+import {checkPaymentDesk} from './payment-review-desk.mjs';
 import {checkContractModules} from './contract-modules.mjs';
 import {checkBatchPhase} from './batch-phase.mjs';
 import {checkBatchStandard} from './batch-standard.mjs';
@@ -289,6 +290,7 @@ try {
     }
     await checkRowFeedback({root,call,evaluate,wait},walkthroughCase || pointWorkspace.case,pointWorkspace?.workspace);
     await checkSharedAccounts({root,call,evaluate,wait},walkthroughCase || pointWorkspace.case,pointWorkspace?.workspace);
+    await checkPaymentDesk({root,call,evaluate,wait},walkthroughCase || pointWorkspace.case,pointWorkspace?.workspace,true);
     await checkContractModules({root,call,evaluate,wait},pointWorkspace?.workspace);
   } else if (pointCase) {
     await checkPagePoints({root,call,evaluate,wait},pointCase);
@@ -384,6 +386,7 @@ try {
     const {checkPaymentRequest}=await import('./payment-request.mjs');
     await checkPaymentRequest({root,call,evaluate,wait},paymentRequest);
     await checkRowSwitch({root,call,evaluate,wait},paymentRequest);
+    await checkPaymentDesk({root,call,evaluate,wait},paymentRequest);
   } else if (designCase) {
     await checkReviewDesign({root,call,evaluate,wait},designCase);
   } else if (traceCase) {
@@ -1630,7 +1633,7 @@ try {
       await call('Emulation.setDeviceMetricsOverride',{width,height:860,deviceScaleFactor:1,mobile:false});
       assert.ok(await evaluate('document.querySelector("#review-dialog").scrollWidth<=document.querySelector("#review-dialog").clientWidth+1'),'legacy approval at '+width);
     }
-    await click('保留 R1 并重新审计','document.querySelector("#review-error")');
+    await click('保留 R1 并重新审核','document.querySelector("#review-error")');
     const next=await until(async()=>{const item=await get('');return item.rev===2 && item.status==='ready' && item;},'reassessed masked case',120000);
     assert.equal(next.decisions.length,0);
     assert.equal((await get('/reports/2')).report.result.verdict,'review');
@@ -1918,7 +1921,7 @@ try {
     }
     assert.deepEqual((await get('')).decisions,[]);
     if (process.argv.includes('--live')) {
-      await click('保留 R1 并重新审计','document.querySelector("#review-error")');
+      await click('保留 R1 并重新审核','document.querySelector("#review-error")');
       await wait('document.querySelector("#version").value==="2" && document.querySelector("#case-status").textContent==="待复核"','recalculated I02',240000);
       const next=await get('/reports/2');
       assert.ok(next.report.findings.some(f=>f.rule==='I02' && f.status==='risk'));
@@ -1941,7 +1944,7 @@ try {
     await wait('document.querySelector("#trace-select")?.value==='+JSON.stringify(finding.id),'pinned I02 evidence path');
     await evaluate('[...document.querySelectorAll(".trace-sources summary")].find(s=>s.textContent.startsWith('+JSON.stringify(prior.title)+')).click()');
     await wait('document.querySelector(".trace-sources .invoice-source")?.textContent.includes('+JSON.stringify(prior.quote)+')','historical field in the evidence path');
-    await click('审计结论');
+    await evaluate('document.querySelector("#tabs [data-tab=report]").click()');
     const selector='[data-finding="'+finding.id+'"]';
     await wait('!!document.querySelector('+JSON.stringify(selector)+')','I02 finding');
     await evaluate('[...document.querySelector('+JSON.stringify(selector)+').querySelectorAll("summary")].find(s=>s.textContent.startsWith("核对前案签收依据")).click()');
@@ -2132,7 +2135,7 @@ try {
     const source=window.matches.find(m=>target.pathname.endsWith('/'+m.case_id));
     assert.equal(target.searchParams.get('rev'),String(source.rev));
     assert.ok(source.evidence.some(e=>e.fact===target.searchParams.get('fact') && e.field==='transfer_amount'));
-    await click('审计结论');
+    await evaluate('document.querySelector("#tabs [data-tab=report]").click()');
     await wait('[...document.querySelectorAll("[data-finding]")].some(row=>row.dataset.finding==='+JSON.stringify(f.id)+' && row.textContent.includes("逐笔复算分期付款"))','ledger available in audit conclusions');
     await call('Page.navigate',{url:historic});
     await wait('document.querySelector("#page-dialog")?.open && document.querySelector(".located")?.dataset.fact==='+JSON.stringify(target.searchParams.get('fact')),'archived receipt amount on pinned original');
@@ -2498,7 +2501,7 @@ try {
       assert.equal(await evaluate('fetch("/api/w/'+path[1]+'/cases/'+path[3]+'").then(r=>r.json()).then(c=>c.decisions.at(-1).decision)'),'escalate');
       const usageUrl = '/api/workspaces/'+path[1]+'/team';
       const usageAtSignoff = await evaluate('fetch('+JSON.stringify(usageUrl)+').then(r=>r.json()).then(d=>d.usage)');
-      assert.ok(await evaluate('document.querySelector(".peer-panel").textContent.includes("等待同企业另一位")'));
+      assert.ok(await evaluate('document.querySelector("#payment-outcome").textContent.includes("等待另一位审核人员")'));
       await evaluate('document.querySelector("#nav-team").click()');
       await wait('!!document.querySelector("#team select[name=role]")','auditor invitation form');
       await evaluate('document.querySelector("#team select[name=role]").value="auditor"');

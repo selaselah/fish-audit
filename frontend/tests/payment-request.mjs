@@ -30,12 +30,23 @@ export async function checkPaymentRequest(ctx,id) {
   const widths=[1440,1024,820,768,390,320];
   await call('Page.navigate',{url:root+'/app#desk'});
   await wait(q('#queue-all strong')+'?.textContent.match(/^[0-9]/)','payment inbox');
+  assert.equal(await evaluate(q('#desk h1')+'.textContent'),'付款审核工作台');
   assert.equal(await evaluate(q('#desk-object')+'.value'),'payment');
   const counts=(await (await fetch(root+'/api/inbox?object=payment')).json()).counts;
   for (const key of ['all','processing','pending_review','returned','approved']) {
     assert.equal(await evaluate(q('[data-metric='+key+'] strong')+'.textContent'),counts[key].toLocaleString('zh-CN'));
   }
   assert.equal(counts.all,counts.processing+counts.pending_review+counts.returned+counts.approved);
+  for (const queue of ['processing','pending_review','returned','approved']) {
+    await click(q('[data-metric='+queue+']'));
+    await wait(q('[data-metric='+queue+']')+'.getAttribute("aria-pressed")==="true"','selected workflow queue');
+    assert.equal(await evaluate(q('#queue-count')+'.textContent'),counts[queue].toLocaleString('zh-CN')+' 项');
+  }
+  await evaluate('location.hash="desk?object=legacy&queue=pending_review"');
+  await wait(q('#desk-object')+'.value==="legacy" && '+q('#queue-pending-review')+'.ariaPressed==="true"','old-workpaper bookmark');
+  await click(q('#nav-desk'));
+  await wait(q('#desk-object')+'.value==="payment" && '+q('#queue-all')+'.ariaPressed==="true"','return to all payment applications');
+  assert.equal(await evaluate(q('#queue-count')+'.textContent'),counts.all.toLocaleString('zh-CN')+' 项');
   for(const width of widths) {
     await size(ctx,width);
     if (width===1440 || width===390) await accessibility(ctx,'付款审核工作台 '+width);
@@ -92,6 +103,12 @@ export async function checkPaymentRequest(ctx,id) {
     assert.equal(await evaluate(q('.archive-open[aria-pressed=true]')+'.dataset.attachment'),invoice.doc);
     assert.equal(await evaluate('document.querySelectorAll(".attachment-plane svg rect").length'),invoice.source_line.rects.length);
     if ([1440,390].includes(width)) {
+      assert.equal(new URLSearchParams((await evaluate('location.hash')).split('?')[1]).get('preview'),invoice.id);
+      await call('Page.reload',{ignoreCache:true});
+      await wait(q('#attachment-preview')+'?.dataset.preview==='+JSON.stringify(invoice.id)+' && '+q('.attachment-caption')+'?.textContent.includes("发票抬头")','reload into the invoice field');
+      assert.equal(await evaluate(q('#attachment-page')+'.value'),String(invoice.page));
+      assert.equal(await evaluate(q('#page-dialog')+'.open'),false);
+      assert.equal(await evaluate('document.querySelectorAll(".attachment-plane svg rect").length'),invoice.source_line.rects.length);
       await accessibility(ctx,'双栏原件与发票抬头 '+width);
       await evaluate(q('.attachment-workspace')+'.scrollIntoView({block:"start",behavior:"instant"})');
       await image('payment-sources-'+width);

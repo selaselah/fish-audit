@@ -1708,7 +1708,7 @@ function provenancePanel(report) {
     if (f.id===state.traceId && state.traceKey===key) option.selected=true;
     select.add(option);
   }
-  const label = el('label','选择审计发现','trace-finding-picker'); label.append(select);
+  const label = el('label','选择审核发现','trace-finding-picker'); label.append(select);
   const trail = box('trace-grid');
   trail.id='trace-details';
   const compare=box('trace-compare-host'); compare.id='trace-compare';
@@ -1760,6 +1760,6 @@ function provenancePanel(report) {
   }
   select.addEventListener('change',render); render();
   return box('panel trace-panel',
-    box('trace-heading',el('h2','审计证据路径'),el('span','R'+state.bundle.rev+' 底稿','trace-revision')),
+    box('trace-heading',el('h2','审核证据路径'),el('span','R'+state.bundle.rev+' 底稿','trace-revision')),
     box('trace-toolbar',label,modeButtons),compare,trail);
 }

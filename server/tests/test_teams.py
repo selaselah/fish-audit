@@ -78,7 +78,8 @@ class EnterpriseFlow(unittest.TestCase):
         note={"id":"b"*32,"text":"请核对第二付款行。","context":{"screen":"case","case_id":cid,"rev":1,"tab":"report","payrow":"2","anchor":"file-progress"}}
         first_check=owner.get(f"/api/w/{wid}/cases/{cid}/reports/1").json["payment_rows"][0]["checks"][0]
         for bad,status in [({"payrow":"3"},404),({"payrow":"d01"},404),({"payrow":"101"},400),({"rev":9},404),
-                           ({"params":{"finding":first_check}},409),({"doc":"d01","page":1},409)]:
+                           ({"params":{"finding":first_check}},409),({"doc":"d01","page":1},409),
+                           ({"tab":"evidence","doc":"d01","page":1,"params":{"preview":"d01/p1/f1"}},409)]:
             self.assertEqual(owner.post(endpoint,headers=headers,json={**note,"context":{**note["context"],**bad}}).status_code,status)
         self.assertEqual(owner.post(endpoint,headers=headers,json=note).status_code,201)
         self.assertEqual(owner.get(endpoint).json["notes"][0]["context"],note["context"])
@@ -195,6 +196,37 @@ class EnterpriseFlow(unittest.TestCase):
         with self.store.connect(write=True) as db:
             db.execute("UPDATE walkthrough_notes SET context=? WHERE workspace=? AND id=?",(encode(legacy),wid,stored["id"]))
         self.assertEqual(save(legacy).status_code,200)
+
+    def test_inline_preview_binds_the_original_page_field_and_revision(self):
+        owner,wid,headers=self.register("inline-reviewer")
+        cid=self.checked_invoice(owner,wid,headers,"inline-source-photo")
+        endpoint=f"/api/w/{wid}/walkthrough"
+        paper=f"/w/{wid}/workpaper/{cid}"
+        context={"screen":"case","case_id":cid,"rev":1,"tab":"evidence","doc":"d01","page":1}
+        field={"preview":"d01/p1/f1"}
+        def save(params,ident="1",**changes):
+            return owner.post(endpoint,headers=headers,json={"id":ident*32,"text":"核对附件预览。",
+                              "context":{**context,"params":params,**changes}})
+        for query in ("preview=d01/p1","rev=1&preview=d01/p0","rev=1&preview=d01/p1&fact=d01/p1/f1",
+                      "rev=1&preview=d01/p1&preview=d02/p1","rev=1&preview=d01/p1/f1&walktab=report"):
+            self.assertEqual(owner.get(paper+"?"+query).status_code,400)
+        destination=owner.get(paper+"?rev=1&preview=d01/p1/f1").location
+        self.assertIn(f"/app#w/{wid}/case/{cid}?",destination)
+        self.assertIn("walktab=evidence",destination)
+        for params,changes,expected in [(field,{"page":2},400),(field,{"line":1},404),
+                (field,{"tab":"report"},400),({"preview":"d01/p1"},{"tab":"graph"},409),
+                (field,{"dialog":"page-dialog"},400),(field,{"rev":99},404),
+                ({"preview":"d01/p1","fact":"d01/p1/f1"},{},400),({"preview":"d01/p1"},{'line':1},400),
+                ({"preview":"d01/p1/f99"},{},404),({"preview":"d01/p9"},{"page":9},404)]:
+            with self.subTest(params=params,changes=changes):
+                self.assertEqual(save(params,**changes).status_code,expected)
+        self.assertEqual(save(field).status_code,201)
+        self.assertEqual(save(field).status_code,200)
+        self.assertEqual(save({"preview":"d01/p1"},"2").status_code,201)
+        with self.store.connect(True) as db:
+            db.execute("UPDATE pages SET sha256=? WHERE case_id=?",("0"*64,cid))
+        self.assertEqual(save(field,"3").status_code,409)
+        self.assertEqual(len(owner.get(endpoint).json["notes"]),2)
 
     def test_walkthrough_point_is_bound_to_its_issued_page(self):
         admin,wid,headers = self.register("point-reviewer")

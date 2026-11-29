@@ -44,7 +44,7 @@ from report_comparison import compare as compare_reports
 import signature_purposes
 from rule_replay import RulesUnavailable, replay_from_git
 from storage import Store, encode, stamp
-from walkthrough import list_notes, save_note
+from walkthrough import PREVIEW_REF, list_notes, save_note
 from workbench import inbox, search_evidence
 
 
@@ -268,6 +268,15 @@ def create_app(store, worker):
             if len(request.args.getlist("rev"))!=1 or len(request.args.getlist("payrow"))!=1 or not re.fullmatch(payment_rows.ROW_KEY,row):
                 raise CaseError("请选择有效的底稿版次和付款行。",400)
             args["payrow"] = row
+        if "preview" in request.args:
+            preview=request.args["preview"]
+            ref=PREVIEW_REF.fullmatch(preview)
+            tab=request.args.get("walktab","evidence")
+            if ("rev" not in args or not ref or set(request.args)-{"rev","payrow","preview","walktab"}
+                    or tab not in {"report","evidence","graph","activity"} or ref[3] and tab!="evidence"
+                    or any(len(request.args.getlist(k))!=1 for k in request.args)):
+                raise CaseError("请选择底稿版本和附件预览位置。",400)
+            args.update(walktab=tab,preview=preview)
         if "fact" in request.args:
             ref = request.args["fact"]
             if not re.fullmatch(r"d[0-9]{2}/p[1-9][0-9]*/(?:[ft][1-9][0-9]*|h[a-f0-9]{12})",ref) or "rev" not in args:

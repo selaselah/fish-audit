@@ -1,9 +1,9 @@
 import {pointLabel} from './walkthrough-point.js';
 
-const screens = {home:'产品首页',desk:'付款审核工作台',case:'审计底稿',library:'证据检索',rules:'规则依据',team:'企业成员',account:'企业登录',contracts:'合同台账',contract:'合同人工审核'};
+const screens = {home:'产品首页',desk:'付款审核工作台',case:'付款审核底稿',library:'证据检索',rules:'规则依据',team:'企业成员',account:'企业登录',contracts:'合同台账',contract:'合同人工审核'};
 const sections = {main:'',sample:'采购底稿演示',payments:'分期案例',workflow:'采购付款案例',start:'新建付款申请'};
 const deskQueues = {processing:'处理中',pending_review:'待复核',returned:'已驳回',approved:'已通过'};
-const caseTabs = {report:'审计结论',evidence:'原件与引文',graph:'知识图谱',activity:'执行记录'};
+const caseTabs = {report:'审核结论',evidence:'原件与引文',graph:'知识图谱',activity:'执行记录'};
 const dialogs = {'page-dialog':'资料原页','sample-review':'演练原件','sample-compare':'原件对照','upload-dialog':'上传资料','contract-upload-dialog':'登记合同',
   'review-dialog':'人工验收','peer-dialog':'复核签收','amend-dialog':'补录原文','case-preview':'任务速览',
   'quick-dialog':'快速定位','case-finder':'查找案例','checkpoint-dialog':'资料处理记录'};
@@ -17,7 +17,7 @@ function fileLabel(name) {
   return chars.length<=96?name:chars.slice(0,65).join('')+'…'+chars.slice(-30).join('');
 }
 export function originalLine(context, bundle) {
-  const ref=context.params?.fact, report=bundle?.report;
+  const ref=context.params?.fact || context.params?.preview, report=bundle?.report;
   if (context.raw_ref?.startsWith('inspection-report-line/') && report?.case_id===context.case_id && bundle.rev===context.rev) {
     const source=SignaturePurposes.reportLines(report,context.doc,context.page).find(s=>s.ref===context.raw_ref && s.rawLine===context.line);
     return source?{file:graphIndex(report.graph).documents.get(context.doc).name,text:source.quote}:null;
@@ -26,7 +26,7 @@ export function originalLine(context, bundle) {
     const source=SignaturePurposes.locate(report,context.anchor);
     return source?{file:source.doc.name,text:source.row.reason,attribute:true}:null;
   }
-  if (context.dialog!=='page-dialog' || !context.line || !factID.test(ref || '') ||
+  if ((!context.params?.preview && context.dialog!=='page-dialog') || !context.line || !factID.test(ref || '') ||
       !report || report.case_id!==context.case_id || bundle.rev!==context.rev) return null;
   const {facts,documents,nodes}=graphIndex(report.graph);
   const fact=facts.get(ref), file=documents.get(context.doc), page=nodes.get(context.doc+'/p'+context.page);
@@ -50,11 +50,30 @@ function knownParams(search, keys) {
 }
 export function captureContext(owner, element, pagePoint) {
   const context=capturePosition(owner,element,pagePoint);
+  const compact=context.rev && !context.dialog && document.getElementById('payment-original')?.dataset.reviewPage;
+  if (compact && (element?.closest('#payment-original') || !element && !owner && context.tab!=='evidence' && Team.route().params.get('preview')===compact)) {
+    const [doc,page]=compact.split('/');
+    context.params={preview:compact};context.doc=doc;context.page=Number(page.slice(1));
+    context.anchor='payment-original';context.target=fileLabel(graphIndex(state.bundle.report.graph).documents.get(doc).name);
+  }
+  if (context.tab==='evidence' && !context.dialog && (!element || element.closest('#attachment-preview')) &&
+      (!owner || owner.closest('#attachment-preview'))) {
+    const ref=document.getElementById('attachment-preview')?.dataset.preview;
+    if (ref) {
+      const [doc,p]=ref.split('/'), graph=graphIndex(state.bundle.report.graph);
+      context.params={preview:ref};context.doc=doc;context.page=Number(p.slice(1));
+      const line=graph.facts.get(ref)?.source_line?.number;
+      if (line) context.line=line;
+      context.target=fileLabel(graph.documents.get(doc).name);
+      context.anchor=element?.closest('[id]')?.id || 'attachment-preview';
+    }
+  }
   const sheet=document.getElementById('payment-sheet')?.dataset;
   if (context.screen==='case' && context.rev && sheet?.caseId===context.case_id &&
       sheet.revision===String(context.rev) && sheet.payrow && Team.route().params.get('payrow')===sheet.payrow) {
     const scope=PaymentRows.scope(), params=context.params;
     if (scope && (!context.doc || scope.pages.get(context.doc)?.has(context.page)) &&
+        (!factID.test(params?.preview || '') || scope.refs.has(params.preview)) &&
         (!params?.fact || scope.refs.has(params.fact)) && (!params?.finding || scope.checks.has(params.finding)))
       context.payrow=sheet.payrow;
   }
@@ -373,11 +392,11 @@ export function returnUrl(c, workspace) {
     if (c.screen==='desk' && c.object==='legacy') filters.set('object','legacy');
     return base+c.screen+(filters.size?'?'+filters:'');
   }
-  const query = new URLSearchParams(knownParams(new URLSearchParams(c.params), caseKeys));
+  const query = new URLSearchParams(knownParams(new URLSearchParams(c.params), [...caseKeys,'preview']));
   if (c.rev) query.set('rev', c.rev);
   if (c.rev && c.payrow) query.set('payrow',c.payrow);
   if (c.tab) query.set('walktab', c.tab);
-  if (c.doc && !query.has('fact')) {
+  if (c.doc && !query.has('fact') && !query.has('preview')) {
     query.set('walkdoc', c.doc); query.set('walkpage', c.page);
     if (c.page_point) query.set('walkpoint',[c.page_point.x,c.page_point.y,c.page_point.page_sha256].join('.'));
     if (c.line) query.set('walkline', c.line);

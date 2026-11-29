@@ -12,7 +12,7 @@ const labels = {
   visual: '待核原图', confirmed: '人工已确认', disputed: '人工有异议', unsupported: '引用不支持取值',
   approve: '通过', return: '退回补件', escalate: '提交复核', top: '上部', middle: '中部', bottom: '下部',
 };
-const tabs = {report: '审计结论', evidence: '原件与引文', graph: '知识图谱', activity: '执行记录'};
+const tabs = {report: '审核结论', evidence: '原件与引文', graph: '知识图谱', activity: '执行记录'};
 const travelProfile = 'cn-travel-reimbursement/v1';
 const bankProfile = 'cn-bank-contract-payment/v1';
 const performanceProfile = 'cn-contract-performance/v1';
@@ -87,7 +87,7 @@ async function api(url, options = {}) {
   catch (error) {
     if (options.signal?.aborted) throw error;
     $('#connection').textContent = '连接中断'; $('#connection').dataset.offline='true';
-    throw new Error('暂时无法连接本机审计服务。服务恢复后可查看已提交任务。');
+    throw new Error('暂时无法连接本机审核服务。服务恢复后可查看已提交任务。');
   }
   const data = await response.json();
   if (!response.ok) {
@@ -477,7 +477,7 @@ function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,r
         if (source) row.append(el('blockquote',note.quote),tag(note.status),action('定位同页展示说明',()=>focusObservation(source),'ref'));
       }
       row.append(el('small',unchecked?'核对整张回单的流水栏、页脚和备注后，可在核图意见中记录展示范围。':
-        pending?'核对这条说明后可重新审计。':'取得完整流水后可查找相同回单、复算累计付款。','small'));
+        pending?'核对这条说明后可重新审核。':'取得完整流水后可查找相同回单、复算累计付款。','small'));
       if (editable && unchecked) row.append(action('记录流水展示范围',()=>{
         openReview([fact.id],true);
       },'ref'));
@@ -832,7 +832,7 @@ function sourceList() {
   let preview;
   for (const item of documents) {
     const pages = OriginalReader.pageNumbers(item,graph).filter(n=>!scope || scope.pages.get(item.id).has(n));
-    const open = action('',()=>preview?preview.show(item,pages[0]):openPage(item.id,pages[0]),'archive-open');
+    const open = action('',()=>preview?preview.openDocument(item,pages[0]):openPage(item.id,pages[0]),'archive-open');
     open.dataset.attachment=item.id;open.id='attachment-nav-'+item.id;
     open.disabled = !pages.length;
     const format = item.ext.slice(1).toUpperCase();
@@ -870,7 +870,7 @@ function calculationPanel(calculation) {
 
 function ruleReplayPanel(bundle) {
   const panel = box('panel rule-replay',el('h2','规则复算'),
-    el('p','使用本版图谱与已保存的专家建议，逐项核对审计发现和整案建议。','muted'));
+    el('p','使用本版图谱与已保存的专家建议，逐项核对审核发现和整案建议。','muted'));
   const check = ruleChecks.get(bundle);
   const button = action(check?.state==='running'?'正在匹配版本并复算…':'复算本版规则',async()=>{
     ruleChecks.set(bundle,{state:'running'});
@@ -896,7 +896,7 @@ function ruleReplayPanel(bundle) {
   if (check.checked_at) {
     const fields=[box('line',el('strong','底稿 SHA-256'),el('code',check.report_sha256))];
     if (check.commit) fields.push(box('line',el('strong','匹配规则的 Git 提交'),el('code',check.commit)));
-    if (check.findings_sha256) fields.push(box('line',el('strong','审计发现 SHA-256'),el('code',check.findings_sha256)));
+    if (check.findings_sha256) fields.push(box('line',el('strong','审核发现 SHA-256'),el('code',check.findings_sha256)));
     if (check.result_sha256) fields.push(box('line',el('strong','整案建议 SHA-256'),el('code',check.result_sha256)));
     for (const [name,hash] of Object.entries(check.modules || {})) fields.push(box('line',el('strong',name),el('code',hash)));
     panel.append(fold('查看 '+time(check.checked_at)+' 的复算记录',...fields),
@@ -1233,28 +1233,29 @@ function reportPanel() {
   const scope=PaymentRows.scope();
   const applicable=scope ? report.findings.filter(item=>scope.checks.has(item.id)) : report.findings;
   const performance = scope ? [] : report.findings.filter(PerformanceIndex.includes);
-  const verdict = report.result.verdict;
-  const mark = box('verdict-symbol',glyph(({pass:'shield-check',reject:'exclamation-diamond',review:'clipboard-check'})[verdict] || 'question-circle'));
-  const verdictLabel=scope ? (report.graph.payment_request?'整笔付款建议':'本版审计建议') : '审计建议';
-  const verdictLine=box('verdict-line',mark,box('verdict-name',el('span',verdictLabel,'verdict-label'),el('h2',statusName(verdict))));
-  appendHumanReview(verdictLine,report.result,'human-required');
-  const header=box('paper-outcome-head',verdictLine);
-  const conclusion = box('panel conclusion-panel',header);
-  conclusion.dataset.verdict = report.result.verdict;
-  const decision = state.detail.decisions.find(item => item.rev === state.bundle.rev);
-  if (decision) {
-    const human=fold((report.peer_review?'复核签收':'人工验收')+' · '+statusName(decision.decision),el('p', decision.note),
-      el('small', decision.reviewer + ' · ' + time(decision.time), 'small'));
-    human.className='paper-decision'; human.open=true;
-    if (state.bundle.invoice_approval && decision.invoice_check_hash)
-      human.append(invoiceApproval(state.bundle.invoice_approval,decision.invoice_check_hash));
-    conclusion.append(human);
-  } else if (state.detail.status === 'ready' && state.detail.rev === state.bundle.rev) {
-    header.append(action(report.graph.payment_request?'审核本笔付款':'填写验收意见', () => openReview(null), 'primary'));
-  } else header.append(el('span',state.detail.rev===state.bundle.rev?'当前状态暂不能验收':'历史底稿','paper-readonly'));
-  const priorities = scope ? [] : priorityFindings(applicable);
+  const decision=state.detail.decisions.find(item=>item.rev===state.bundle.rev);
+  const conclusion=box('panel conclusion-panel');
+  conclusion.dataset.verdict=report.result.verdict;
+  if (!report.graph.payment_request) {
+    const verdict=report.result.verdict;
+    const mark=box('verdict-symbol',glyph(({pass:'shield-check',reject:'exclamation-diamond',review:'clipboard-check'})[verdict] || 'question-circle'));
+    const verdictLine=box('verdict-line',mark,box('verdict-name',el('span',scope?'本版审核建议':'审核建议','verdict-label'),el('h2',statusName(verdict))));
+    appendHumanReview(verdictLine,report.result,'human-required');
+    const header=box('paper-outcome-head',verdictLine);conclusion.append(header);
+    if (decision) {
+      const human=fold((report.peer_review?'复核签收':'人工验收')+' · '+statusName(decision.decision),el('p',decision.note),
+        el('small',decision.reviewer+' · '+time(decision.time),'small'));
+      human.className='paper-decision';human.open=true;conclusion.append(human);
+    } else if (canReviewCurrentPaper()) {
+      header.append(action('填写验收意见',()=>openReview(null),'primary'));
+    } else header.append(el('span',state.detail.rev===state.bundle.rev?'当前状态暂不能验收':'历史底稿','paper-readonly'));
+  }
+  if (state.bundle.invoice_approval && decision?.invoice_check_hash)
+    (conclusion.querySelector('.paper-decision') || conclusion).append(invoiceApproval(state.bundle.invoice_approval,decision.invoice_check_hash));
+  const priorities=scope?[]:priorityFindings(applicable);
   if (priorities.length) conclusion.append(priorityQueue(priorities,report,state.bundle.rev));
-  const review = box('workpaper-grid',conclusion);
+  const review=box('workpaper-grid');
+  if (conclusion.childElementCount) review.append(conclusion);
   const peer = PeerReview.panel(state.detail,state.bundle);
   if (peer) review.append(peer);
   if (report.supplement) review.append(returnComparison(report,state.bundle.rev));
@@ -1525,7 +1526,7 @@ function activityPanel(log = ExecutionTrace.log(state.detail)) {
     return box('line', file, el('code', hash, 'small'));
   })));
   panel.append(el('p', '规则集版本 ' + bundle.report.policy.version, 'small'));
-  const rerun = action('保留此版并重新审计', async event => {
+  const rerun = action('保留此版并重新审核', async event => {
     if (!rerun.isConnected || rerun.hidden || state.bundle !== bundle || state.detail?.id !== bundle.report.case_id ||
         state.detail.status !== 'ready' || state.detail.rev !== bundle.rev) return;
     event.currentTarget.disabled = true;
@@ -1555,23 +1556,24 @@ function renderCase(forcePanel = false) {
   OriginalReader.sync();
   $('#case-title').textContent = data.title;
   $('#case-meta').textContent = data.payment_request ? '付款审核 · '+profileName(data.payment_request.scope) : '历史资料底稿 · '+profileName(data.profile);
-  $('#case-submitter').textContent=data.submitter_name || '未记录';
-  $('#case-department').textContent=data.submitter_department || '未记录';
+  $('#case-submitter').textContent=data.submitter_name || '原提单未记录';
+  $('#case-department').textContent=data.submitter_department || '原提单未记录';
   const arrival=$('#case-arrival');arrival.dateTime=data.created;
   arrival.textContent=new Date(data.created).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
   PaymentRows.render(data,state.bundle);
+  PaymentReviewDesk.render(data,state.bundle);
   $('#case-status').replaceChildren(caseStatus(data));
   const progress = $('#progress-panel');
   progress.hidden = !!state.bundle && ['ready','closed','in_review'].includes(data.status) && !data.error && !data.waiting_for_database;
   progress.replaceChildren(box('panel-head', el('strong', statusName(data.stage)), el('span', data.progress + '%', 'mono')));
-  const meter = el('progress'); meter.max = 100; meter.value = data.progress; meter.setAttribute('aria-label','审计任务进度');
+  const meter = el('progress'); meter.max = 100; meter.value = data.progress; meter.setAttribute('aria-label','审核任务进度');
   progress.append(meter, el('p', data.message, 'muted'));
   if (data.waiting_for_database) progress.append(el('p','后台任务正在等待数据库写入，解除占用后会继续。','note'));
   if (data.status === 'queued' || data.status === 'running') {
     const steps = ['prepare','extract','graph','controls','expert'];
     const position = steps.indexOf(data.stage);
     const timeline = el('ol','','stage-track');
-    timeline.setAttribute('aria-label','审计执行阶段');
+    timeline.setAttribute('aria-label','审核执行阶段');
     for (const [index,key] of steps.entries()) {
       const step = el('li', statusName(key), index < position ? 'done' : '');
       if (index === position) step.setAttribute('aria-current','step');
@@ -1617,7 +1619,7 @@ function renderCase(forcePanel = false) {
   const scopedTabs=PaymentRows.scope() && {evidence:'本行原件',graph:data.payment_request?'整笔图谱':'整版图谱',
     activity:data.payment_request?'整笔记录':'整版记录'};
   for (const button of nav.children) {
-    const id=button.dataset.tab, label=scopedTabs?.[id] || tabs[id];
+    const id=button.dataset.tab, label=scopedTabs?.[id] || (id==='report' && bundle.report.graph.payment_request?'审核明细':tabs[id]);
     if (button.lastElementChild.textContent!==label) button.lastElementChild.textContent=label;
     button.setAttribute('aria-pressed',String(state.tab===id));
   }
@@ -1644,6 +1646,7 @@ function clearCaseView() {
   OriginalReader.sync();
   displayedPaper = null;
   PageProgress.reset();
+  PaymentReviewDesk.clear();
   PaymentRows.clear();
   for (const id of ['case-submitter','case-department','case-arrival']) $('#'+id).textContent='';
   $('#supplement-family').hidden = true; $('#supplement-family').replaceChildren();
@@ -1719,7 +1722,8 @@ async function refresh() {
       state.detail = data; state.bundle = rev ? bundle : null;
       const requestedFinding = route.params.get('finding');
       const requestedView=route.params.get('view');
-      const walkTab=route.params.get('walktab');
+      const walkTab=route.params.has('preview') && !bundle?.report.graph.payment_request?'evidence':
+        route.params.get('walktab') || (route.params.has('preview')?'evidence':null);
       if (state.bundle && Object.hasOwn(tabs,walkTab) && !requestedView && !requestedFinding && state.openedCitation!==location.hash) {
         state.tab=walkTab;
         if (!route.params.has('fact') && !route.params.has('walkdoc')) state.openedCitation=location.hash;
@@ -1948,7 +1952,7 @@ function showInvoiceReviewConflict(container,problem) {
   }
   container.replaceChildren(el('strong',problem.message),list);
   if (history.count>history.changes.length)
-    container.append(el('p','显示 '+history.changes.length+' / '+history.count+' 处变化，重新审计可核对全部匹配。','small'));
+    container.append(el('p','显示 '+history.changes.length+' / '+history.count+' 处变化，重新审核可核对全部匹配。','small'));
 }
 function canReviewCurrentPaper() {
   return state.detail?.status==='ready' && state.detail.rev===state.bundle?.rev &&
@@ -2172,7 +2176,7 @@ $('#review-form').addEventListener('submit', async event => {
       approve.checked=false; approve.disabled=true;
       updateReviewDecision();
       showInvoiceReviewConflict(message,error);
-      message.append(action('保留 R'+pending.rev+' 并重新审计',async e=>{
+      message.append(action('保留 R'+pending.rev+' 并重新审核',async e=>{
         const rerun = e.currentTarget; rerun.disabled = true;
         try {
           await post(Team.cases()+'/'+pending.id+'/rerun',{rev:pending.rev});
@@ -2324,7 +2328,7 @@ $('#upload-form').addEventListener('submit', async event => {
     if (workspace !== Team.current?.id) return;
     $('#upload-dialog').close(); resetIntake(); location.hash = Team.hash('case/' + id);
   } catch (error) { $('#upload-error').textContent = error.message; }
-  finally { button.disabled = false; button.textContent = '提交并开始审计'; }
+  finally { button.disabled = false; button.textContent = '提交并开始审核'; }
 });
 for (const button of document.querySelectorAll('[data-close]')) button.addEventListener('click', () => button.closest('dialog').close());
 Desk.bind();

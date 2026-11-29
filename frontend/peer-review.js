@@ -1,6 +1,11 @@
 const PeerReview = {
   pending: null,
 
+  canResolve(detail,pin,first) {
+    return pin && !pin.resolved_rev && pin.rev===detail.rev && detail.status==='in_review' && detail.can_review!==false &&
+      first?.decision==='escalate' && (!Team.current || first.actor!==Team.session.user?.id);
+  },
+
   findingLink(caseId, rev, finding, separate=false) {
     const params = new URLSearchParams({rev:String(rev),finding:finding.id});
     const original = Team.paperLink(finding.rule+' · '+finding.title,caseId,'source-jump',params);
@@ -30,12 +35,12 @@ const PeerReview = {
       return panel;
     }
     const pin = detail.referrals?.find(row=>row.rev===bundle.rev);
-    if (!pin) return null;
+    if (!pin || bundle.report.graph.payment_request) return null;
     const first = detail.decisions.find(row=>row.rev===pin.rev);
     const panel = box('panel peer-panel',el('h3','复核签收'));
     if (pin.resolved_rev) {
       panel.append(Team.paperLink('查看复核签收版 R'+pin.resolved_rev,detail.id,'source-jump',new URLSearchParams({rev:pin.resolved_rev})));
-    } else if (Team.current && first.actor===Team.session.user.id) {
+    } else if (!this.canResolve(detail,pin,first)) {
       panel.append(el('p','已转交，等待同企业另一位审计人员复核。','muted'));
     } else {
       panel.append(el('p','核对转交意见与原版发现后，记录复核决定。','muted'),
@@ -79,7 +84,7 @@ const PeerReview = {
       if (!pending) return;
       const findings = [...$('#peer-findings').querySelectorAll('input:checked')].map(input=>input.value);
       const error = $('#peer-error'); error.replaceChildren();
-      if (!findings.length) { error.textContent='请勾选至少一项已核对的审计发现。'; return; }
+      if (!findings.length) { error.textContent='请勾选至少一项已核对的审核发现。'; return; }
       const submit = $('#peer-submit'); submit.disabled = true;
       try {
         const {url,...pins} = pending;

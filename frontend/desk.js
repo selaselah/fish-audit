@@ -134,7 +134,7 @@ const Desk = {
       .map(id=>[id,data.lanes[id]]);
     if (!lanes.some(([id])=>id===this.lane)) this.lane=lanes.find(([,lane])=>lane.total)[0];
     const selector=box('lane-selector'), board=box('verdict-board');
-    selector.setAttribute('role','group'); selector.setAttribute('aria-label','选择审计建议');
+    selector.setAttribute('role','group'); selector.setAttribute('aria-label','选择审核建议');
     const selectLane=id=>{
       this.lane=id;
       for (const b of selector.children) b.setAttribute('aria-pressed',String(b.dataset.laneChoice===id));
@@ -239,7 +239,7 @@ const Desk = {
       if (task.payment_request) content.insertBefore(PaymentApplication.summary(task.payment_request),sources);
       const processing = () => ['queued','running'].includes(task.status);
       if (processing()) {
-        const meter=el('progress'); meter.max=100; meter.setAttribute('aria-label','审计任务进度');
+        const meter=el('progress'); meter.max=100; meter.setAttribute('aria-label','审核任务进度');
         const heading=el('h3'), message=el('p','','muted');
         const progress=box('preview-section',heading,meter,message);
         content.insertBefore(progress,sources);
@@ -266,14 +266,14 @@ const Desk = {
       const hadFocus=document.activeElement===open;
       footer.replaceChildren(pinned);
       if (hadFocus) pinned.focus();
-      const loading=el('p','正在读取 R'+task.rev+' 审计建议…','muted');
+      const loading=el('p','正在读取 R'+task.rev+' 审核建议…','muted');
       content.insertBefore(loading,sources);
       const {report} = await api(path+'/reports/'+task.rev,{signal:request.signal});
       if (!current()) return;
       loading.remove();
       const verdict=box('preview-verdict',tag(report.result.verdict));
       appendHumanReview(verdict,report.result,'small');
-      const result=box('preview-section',el('h3','审计建议'),verdict);
+      const result=box('preview-section',el('h3','审核建议'),verdict);
       const signed=task.decisions.find(d=>d.rev===task.rev);
       if (signed) result.append(el('p','人工决定 · '+statusName(signed.decision),'small'));
       const priorities=priorityFindings(report.findings);
@@ -304,14 +304,17 @@ const Desk = {
     }
   },
   async load(epoch) {
-    const subject=Team.route().params.get('object');
-    if (subject==='legacy' || subject==='payment') $('#desk-object').value=subject;
-    this.updateFilterBadge();
-    const queue=Team.route().params.get('queue');
-    if (queue && queue!==state.filter && document.querySelector('[data-metric="'+CSS.escape(queue)+'"]')) {
-      state.filter=queue;
+    const route=Team.route().params;
+    const subject=route.get('object')==='legacy'?'legacy':'payment';
+    const queue=route.get('queue');
+    const filter=[...document.querySelectorAll('[data-metric]')].some(b=>b.dataset.metric===queue)?queue:'all';
+    if ($('#desk-object').value!==subject || state.filter!==filter) {
       this.page=1;
+      this.verdict='';
     }
+    $('#desk-object').value=subject;
+    state.filter=filter;
+    this.updateFilterBadge();
     const view=Team.current?.role==='employee' ? 'list' : this.view;
     const params = new URLSearchParams({q:$('#case-search').value.trim(), profile:$('#desk-profile').value,
       sort:$('#desk-sort').value, page:String(this.page), status:state.filter,object:$('#desk-object').value,view});
@@ -334,16 +337,16 @@ const Desk = {
       button.setAttribute('aria-pressed', String(state.filter===key));
     }
     const active = document.querySelector('[data-filter="'+state.filter+'"] span');
-    $('#queue-title').textContent = state.filter === 'all' ? (view==='board'?'AI 审计建议':'任务台账') : active.textContent;
+    $('#queue-title').textContent = state.filter === 'all' ? (view==='board'?'AI 审核建议':'任务台账') : active.textContent;
     $('#queue-count').textContent = data.total.toLocaleString('zh-CN')+' 项';
     $('#desk-views').hidden=Team.current?.role==='employee';
     $('#desk-density-label').hidden=view!=='board';
     for (const b of $('#desk-views').children) b.setAttribute('aria-pressed',String(b.dataset.deskView===view));
-    const filter=$('#verdict-filter');
-    filter.hidden=!this.verdict; filter.replaceChildren();
+    const chip=$('#verdict-filter');
+    chip.hidden=!this.verdict; chip.replaceChildren();
     if (this.verdict) {
       const clear=action(this.laneLabels[this.verdict],()=>{ this.setView('list'); $('#desk-views [data-desk-view=list]').focus(); },'verdict-chip');
-      clear.setAttribute('aria-label','移除建议筛选：'+this.laneLabels[this.verdict]); clear.append(glyph('x-lg')); filter.append(clear);
+      clear.setAttribute('aria-label','移除建议筛选：'+this.laneLabels[this.verdict]); clear.append(glyph('x-lg')); chip.append(clear);
     }
     const focus=document.activeElement;
     const focused=['previewCase','caseId','laneChoice','moreLane'].find(k=>focus?.dataset[k]);

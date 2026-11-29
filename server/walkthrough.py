@@ -17,7 +17,8 @@ from storage import encode, stamp
 
 SCREENS = {"home", "desk", "case", "rules", "library", "team", "account", "contracts", "contract"}
 HOME_PARAMS = {"scene", "slip", "copy", "edition", "batch", "record", "pdf", "carrier", "term", "agreement"}
-CASE_PARAMS = {"view", "stage", "instrument", "receipt", "ticket", "call", "agreement", "acceptance", "finding", "fact", "prior", "entry", "filing", "part"}
+CASE_PARAMS = {"view", "stage", "instrument", "receipt", "ticket", "call", "agreement", "acceptance", "finding", "fact", "prior", "entry", "filing", "part", "preview"}
+PREVIEW_REF = re.compile(r"(d[0-9]{2,8})/p([1-9][0-9]{0,7})(?:/([ft][1-9][0-9]{0,7}|h[a-f0-9]{12}))?")
 READING_LOCATION = r"reading-d[0-9]{2,8}-p[1-9][0-9]{0,7}-l[1-9][0-9]{0,7}"
 PURPOSE_PIN = re.compile(r"signature-purpose-(H0[1245]-[1-9][0-9]{0,7})-(d[0-9]{2,8})(?:-r([1-9][0-9]{0,7}))?")
 FORM_PIN = re.compile(r"form-(H0[1245]-[1-9][0-9]{0,7})-(d[0-9]{2,8})-p([1-9][0-9]{0,7})-l([1-9][0-9]{0,7})")
@@ -87,6 +88,12 @@ def check_context(value):
     if ("doc" in result) != ("page" in result) or ("line" in result and "page" not in result):
         raise CaseError("走查原页位置不完整。", 400)
     params = result.get("params", {})
+    if "preview" in params:
+        ref=PREVIEW_REF.fullmatch(params["preview"])
+        if (not ref or set(params)!={"preview"} or not result.get("rev") or not result.get("tab") or ref[3] and result["tab"]!="evidence"
+                or {"dialog","page_point","raw_ref"}.intersection(result)
+                or (result.get("doc"),result.get("page"))!=(ref[1],int(ref[2])) or "line" in result and not ref[3]):
+            raise CaseError("请选择本版附件预览中的原页或字段。",400)
     if "payrow" in result and not result.get("rev"):
         raise CaseError("请选择付款行所在的底稿版本。",400)
     anchor = result.get("anchor", "")
@@ -404,23 +411,28 @@ def save_note(store, workspace, author, role, data):
         if "rev" in context and not db.execute("SELECT 1 FROM reports WHERE case_id=? AND rev=?",
                                                (context["case_id"], context["rev"])).fetchone():
             raise CaseError("未找到记录时的底稿版本。", 404)
-        if point := context.get("page_point"):
-            page = db.execute("""SELECT json_extract(n.value,'$.sha256'), p.sha256
+        position = context.get("params",{})
+        preview = PREVIEW_REF.fullmatch(position.get("preview",""))
+        fact_ref = position.get("fact") or (preview[0] if preview and preview[3] else None)
+        point = context.get("page_point")
+        if point or preview:
+            page = db.execute("""SELECT json_extract(n.value,'$.sha256'), p.sha256, json_type(r.content,'$.graph.payment_request')
                 FROM reports r JOIN pages p ON p.case_id=r.case_id, json_each(r.content,'$.graph.nodes') n
                 WHERE r.case_id=? AND r.rev=? AND p.doc=? AND p.number=?
                 AND json_extract(n.value,'$.type')='page' AND json_extract(n.value,'$.id')=p.doc||'/p'||p.number""",
                 (context["case_id"], context["rev"], context["doc"], context["page"])).fetchone()
             if not page:
                 raise CaseError("这版底稿中没有所标记的原页。", 404)
-            if not page[0] == page[1] == point["page_sha256"]:
+            if preview and context["tab"]!="evidence" and page[2]!="object":
+                raise CaseError("该版资料底稿可从原件与引文查看附件。",409)
+            if not page[0] or page[0]!=page[1] or point and page[0]!=point["page_sha256"]:
                 raise CaseError("原图标记与这版底稿的页图摘要不符。", 409)
-        position = context.get("params",{})
         if row_key:=context.get("payrow"):
             paper=store.report(context["case_id"],context["rev"])["report"]
             row=next((row for row in payment_rows.locations(paper) if row["key"]==row_key),None)
             if not row:
                 raise CaseError("该版底稿没有所选的付款行。",404)
-            if (position.get("fact") and position["fact"] not in row["facts"] or
+            if (fact_ref and fact_ref not in row["facts"] or
                     position.get("finding") and position["finding"] not in row["checks"]+row.get("terms",[])):
                 raise CaseError("这条引文或检查未归属所选付款行。",409)
             if context.get("doc"):
@@ -428,7 +440,7 @@ def save_note(store, workspace, author, role, data):
                 if not any(f["id"] in refs and f["doc"]==context["doc"] and f["page"]==context["page"] for f in paper["graph"]["facts"]):
                     raise CaseError("该原件页未归属所选付款行。",409)
         anchor = context.get("anchor","")
-        if fact_ref:=position.get("fact"):
+        if fact_ref:
             if "rev" not in context:
                 raise CaseError("请选择引文所在的底稿版本。",400)
             facts=db.execute("""SELECT json_extract(f.value,'$.doc'),json_extract(f.value,'$.page'),json_extract(f.value,'$.source_line.number')

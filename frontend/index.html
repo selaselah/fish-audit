@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ffffff">
-  <meta name="description" content="采购财会资料的核验、证据勾稽与审计底稿验收。">
+  <meta name="description" content="采购财会资料的核验、证据勾稽与付款底稿复核。">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
   <title>Fish Audit · 审核工作台</title>
@@ -112,6 +112,8 @@
   <script src="/assets/payment-application.js" defer></script>
   <script src="/assets/payment-rows.js" defer></script>
   <script src="/assets/attachment-preview.js" defer></script>
+  <script src="/assets/payment-review-desk.js" defer></script>
+  <link rel="stylesheet" href="/assets/payment-review-desk.css">
   <script src="/peer-review.js" defer></script>
   <link rel="stylesheet" href="/assets/original-reader.css">
   <script src="/assets/original-reader.js" defer></script>
@@ -152,7 +154,7 @@
     </section>
     <section id="team" hidden><div class="heading"><h1>企业成员</h1></div><div id="team-panel"></div></section>
     <section id="desk" hidden>
-      <div class="heading"><div><p class="eyebrow" id="workspace-name"></p><h1>付款审核</h1></div>
+      <div class="heading"><div><p class="eyebrow" id="workspace-name"></p><h1>付款审核工作台</h1></div>
         <button class="primary" id="new-case"><i aria-hidden="true" class="ui-glyph ic-plus-lg"></i> 新建付款申请</button></div>
       <div class="desk-stack">
       <nav class="queue-overview" aria-label="工作队列">
@@ -171,7 +173,7 @@
             <button type="button" data-desk-view="list" aria-pressed="false"><i aria-hidden="true" class="ui-glyph ic-card-checklist"></i>台账</button>
           </div><label class="search-field"><i aria-hidden="true" class="ui-glyph ic-search"></i><span class="visually-hidden">搜索任务、提交人或编号</span><input type="search" id="case-search" maxlength="100" placeholder="搜索任务、提交人或编号" aria-keyshortcuts="/"><kbd aria-hidden="true">/</kbd></label>
             <details class="desk-filters" id="desk-filters"><summary><i aria-hidden="true" class="ui-glyph ic-sliders2"></i>筛选<span id="filter-count" hidden></span></summary>
-              <div class="selects"><label>审核对象<select id="desk-object"><option value="payment">付款申请</option><option value="legacy">历史资料底稿</option></select></label><label>核对范围<select id="desk-profile" aria-label="审计范围"><option value="">全部范围</option><option value="cn-procurement-full-settlement/v1">采购与付款</option><option value="cn-contract-performance/v1">分期付款</option><option value="cn-travel-reimbursement/v1">差旅报销</option><option value="cn-bank-contract-payment/v1">付款回单核对</option></select></label>
+              <div class="selects"><label>审核对象<select id="desk-object"><option value="payment">付款申请</option><option value="legacy">历史资料底稿</option></select></label><label>核对范围<select id="desk-profile" aria-label="核对范围"><option value="">全部范围</option><option value="cn-procurement-full-settlement/v1">采购与付款</option><option value="cn-contract-performance/v1">分期付款</option><option value="cn-travel-reimbursement/v1">差旅报销</option><option value="cn-bank-contract-payment/v1">付款回单核对</option></select></label>
               <label>排序<select id="desk-sort" aria-label="排序"><option value="updated">最近更新</option><option value="created">最近提交</option></select></label><label id="desk-density-label" class="density-choice"><span>显示卡片详情</span><input id="desk-density" type="checkbox" role="switch"></label><button type="button" id="reset-filters">恢复默认</button></div>
             </details></div>
         </div>
@@ -196,13 +198,17 @@
     <section id="rules" hidden><a class="back" href="#desk">返回工作台</a><div class="heading"><div><h1>规则依据</h1></div></div><div id="catalog"></div></section>
     <section id="case" hidden>
       <a class="back" href="#desk">返回任务台账</a>
-      <div class="heading"><div><p class="eyebrow" id="case-meta"></p><h1 id="case-title"></h1></div><span id="case-status"></span></div>
+      <div class="heading"><div><p class="eyebrow" id="case-meta"></p><h1 id="case-title" data-case-field="提单标题"></h1></div><span id="case-status"></span></div>
       <dl id="case-basics" aria-label="提单信息">
         <div id="case-submitter-field" data-case-field="提单人"><dt>提单人</dt><dd id="case-submitter"></dd></div>
         <div id="case-department-field" data-case-field="提单部门"><dt>提单部门</dt><dd id="case-department"></dd></div>
         <div id="case-arrival-field" data-case-field="流程到达日期"><dt>流程到达日期</dt><dd><time id="case-arrival" title="资料首次进入本系统的北京时间"></time></dd></div>
       </dl>
-      <section id="payment-sheet" aria-label="本次付款" tabindex="-1" hidden></section>
+      <div id="payment-review-desk">
+        <section id="payment-sheet" aria-label="本次付款" tabindex="-1" hidden></section>
+        <section id="payment-original" aria-label="付款附件" hidden></section>
+        <section id="payment-outcome" aria-label="整笔付款结论" hidden></section>
+      </div>
       <div id="progress-panel" class="board progress-panel" aria-live="polite"></div>
       <button id="file-progress" type="button" aria-haspopup="dialog" aria-controls="checkpoint-dialog" hidden>
         <i class="ui-glyph ic-file-earmark-text" aria-hidden="true"></i><strong>逐份资料进度</strong>
@@ -240,7 +246,7 @@
   <dialog id="quick-dialog" aria-labelledby="quick-title">
     <h2 class="visually-hidden" id="quick-title">快速定位</h2>
     <div class="quick-input"><i class="ui-glyph ic-search" aria-hidden="true"></i>
-      <input id="quick-query" type="text" role="combobox" aria-label="搜索可用操作、发现或原件" aria-controls="quick-results" aria-expanded="true" aria-autocomplete="list" placeholder="查找操作、审计发现或原件" autocomplete="off" maxlength="120" autofocus>
+      <input id="quick-query" type="text" role="combobox" aria-label="搜索可用操作、发现或原件" aria-controls="quick-results" aria-expanded="true" aria-autocomplete="list" placeholder="查找操作、审核发现或原件" autocomplete="off" maxlength="120" autofocus>
       <button type="button" id="quick-close" aria-label="关闭快速定位"><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button></div>
     <div id="quick-results" role="listbox" aria-label="可定位的项目"></div>
     <p id="quick-empty" hidden>没有匹配项</p><output id="quick-count" class="visually-hidden"></output>
@@ -270,7 +276,7 @@
     <form id="upload-form">
       <div class="dialog-head"><div><h2 id="upload-heading">新建付款申请</h2><small id="intake-workspace" class="small"></small></div><button class="icon-button" type="button" data-close aria-label="关闭资料提交"><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button></div>
       <div class="intake-fields"><label>任务名称<input id="upload-title" required maxlength="100" placeholder="例如 档案柜采购 · 十月验收"></label>
-      <label>审计范围<select id="upload-profile">
+      <label>核对范围<select id="upload-profile">
         <option value="cn-procurement-full-settlement/v1" data-icon="inboxes" data-scope="发票与全额结算">采购与付款</option>
         <option value="cn-contract-performance/v1" data-icon="journal-text" data-scope="签章、验收与质保">分期付款</option>
         <option value="cn-travel-reimbursement/v1" data-icon="receipt" data-scope="报销单与具名发票">差旅报销</option>
@@ -295,7 +301,7 @@
       <div class="intake-capacity" id="intake-capacity" hidden><output id="intake-count"></output><span id="intake-size"></span><progress max="12" value="0" aria-label="整案文件份数"></progress></div>
       <ul id="chosen-files" aria-label="已选资料" aria-live="polite"></ul>
       <p id="upload-error" role="alert"></p>
-      <div class="intake-footer"><span>提交后，资料页图及证据内容将发送至 OpenAI。</span><button class="primary" id="submit-files">提交并开始审计</button></div>
+      <div class="intake-footer"><span>提交后，资料页图及证据内容将发送至 OpenAI。</span><button class="primary" id="submit-files">提交并开始审核</button></div>
     </form>
   </dialog>
   <dialog id="page-dialog" class="wide-dialog" aria-labelledby="page-title">
@@ -321,7 +327,7 @@
       <div class="dialog-head"><h2 id="peer-title">复核签收</h2><button class="plain" type="button" data-close>关闭</button></div>
       <p id="peer-origin" class="note"></p>
       <div id="peer-payment" hidden></div>
-      <fieldset class="peer-fields"><legend>本次复核依据</legend><p class="small">勾选已核对的审计发现。可打开原版证据查看引文与页图。</p><div id="peer-findings"></div></fieldset>
+      <fieldset class="peer-fields"><legend>本次复核依据</legend><p class="small">勾选已核对的审核发现。可打开原版证据查看引文与页图。</p><div id="peer-findings"></div></fieldset>
       <label>复核决定<select id="peer-decision" required><option value="">请选择决定</option><option value="approve">通过</option><option value="return">退回补件</option></select></label>
       <label>复核人<input id="peer-reviewer" required maxlength="50" autocomplete="name"></label>
       <label>复核意见<textarea id="peer-note" rows="3" required maxlength="2000"></textarea></label>

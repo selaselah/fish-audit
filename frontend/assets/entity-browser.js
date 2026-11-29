@@ -177,7 +177,7 @@ const EntityBrowser = (() => {
     nav.setAttribute('role','group'); nav.setAttribute('aria-label','知识图谱查看方式');
     content.id='graph-direction-content'; more.className='graph-relations';
     const forms=new Map(), programs=new Set(graph.edges.filter(e=>e.type==='procedure_result').map(e=>e.to));
-    if (report.findings.some(f=>programs.has('finding/'+f.id))) forms.set('findings',['按审计发现',()=>provenancePanel(report)]);
+    if (report.findings.some(f=>programs.has('finding/'+f.id))) forms.set('findings',['按审核发现',()=>provenancePanel(report)]);
     forms.set('entities',['按业务对象',()=>panel(graph)]);
     const built=new Map();
     function show(mode) {

@@ -51,12 +51,14 @@ const PaymentRows = (() => {
     return panel;
   }
 
-  function pin(caseId,rev,key,tab) {
+  function pin(caseId,rev,key,tab,preview) {
     const params=new URLSearchParams();
     if (rev) {
       params.set('rev',rev);
       if (key) params.set('payrow',key);
-      if (tab!=='report') params.set('walktab',tab);
+      const ref=preview || (tab==='evidence' && AttachmentPreview.remembered(state.bundle.report.graph,key));
+      if (tab!=='report' || ref) params.set('walktab',tab);
+      if (ref) params.set('preview',ref);
     }
     history.replaceState(history.state,'',Team.hash('case/'+caseId+(params.size?'?'+params:'')));
     state.openedCitation=location.hash;
@@ -92,8 +94,8 @@ const PaymentRows = (() => {
     panel.hidden=false;panel.dataset.caseId=detail.id;panel.dataset.revision=String(bundle?.rev || '');
     panel.setAttribute('aria-label',request?'本次付款':'历史付款凭证');
     const heading=request
-      ?box('payment-sheet-head',box('',el('small','付款主体'),el('h2',request.payer)),box('payment-total',el('small','本次申请 · 人民币'),el('strong',amount(request.total))))
-      :box('payment-sheet-head',el('h2','付款凭证'),el('small','按本版原件列示'));
+      ?box('payment-sheet-head',box('',el('small','付款主体'),el('h2',request.payer)),box('payment-total',el('small','申请总额 · 人民币 '+request.currency),el('strong',amount(request.total))))
+      :box('payment-sheet-head',el('h2','付款凭证'),el('small','R'+bundle.rev+' · 回单原文'));
     const label=el('label','付款行');label.htmlFor='payment-row-picker';
     const select=el('select');select.id=label.htmlFor;select.setAttribute('aria-controls','payment-row-content case-panel');
     select.add(new Option((request?'整笔付款':'全部凭证')+' · '+rows.length+' 行',''));
@@ -124,7 +126,11 @@ const PaymentRows = (() => {
         const choose=action(row.name,()=>{change(row.key);select.focus({preventScroll:true});},'row-name-button');
         choose.setAttribute('aria-label','查看付款行，'+row.name);name.append(choose);
       }
-      const text=box('payee-name',name), side=box('payee-amount',el('strong',row.amount));
+      const text=box('payee-name',el('small','收款人'),name), side=box('payee-amount',el('small',request?'本行申请金额':'回单金额'),el('strong',row.amount));
+      if (request && !expanded) {
+        item.append(text,side);
+        return item;
+      }
       if (row.entry) {
         if (row.entry.reference) text.append(el('small','填报合同号 · '+row.entry.reference));
         if (row.entry.account) {
@@ -145,17 +151,22 @@ const PaymentRows = (() => {
       } else {
         const {title,fields}=row;
         const doc=index.documents.get(title.doc);
-        if (expanded) text.append(el('small',fields.payer?'凭证付款方 · '+fields.payer.value:'凭证付款方待核'));
-        text.append(linkTo(doc.name+' · 第 '+title.page+' 页',row,{fact:title.id}));
-        if (expanded) {
-          const printed=box('row-source-links');
-          for (const [key,label] of [['payer','付款户名'],['payee','收款户名'],['transfer_amount','凭证金额'],['paid_on','付款日期']]) {
-            const f=fields[key];
-            if (f) printed.append(linkTo(label+' · '+f.value,row,{fact:f.id}));
-          }
-          if (printed.childElementCount) text.append(fold('回单字段 · '+printed.childElementCount+' 项',printed));
+        const basics=el('dl','','receipt-basics');
+        for (const [key,label] of [['payer','付款人'],['paid_on','付款日期'],['payment_designation','款项用途']]) {
+          const f=fields[key];
+          if (!f && key!=='payer') continue;
+          const value=el('dd');
+          if (f) value.append(linkTo(f.value,row,{fact:f.id}));
+          else value.textContent='待核';
+          basics.append(box('',el('dt',label),value));
         }
-        side.append(el('small',fields.currency?.value || '币种待核'));
+        text.append(basics);
+        text.append(linkTo(doc.name+' · 第 '+title.page+' 页',row,{fact:title.id}));
+        if (expanded && fields.payee) name.replaceChildren(linkTo(row.name,row,{fact:fields.payee.id}));
+        if (fields.transfer_amount) side.querySelector('strong').replaceChildren(linkTo(row.amount,row,{fact:fields.transfer_amount.id}));
+        const currency=el('small','币种待核');
+        if (fields.currency) currency.replaceChildren('币种 · ',linkTo(fields.currency.value,row,{fact:fields.currency.id}));
+        side.append(currency);
       }
       for (const id of row.location?.checks || []) {
         const finding=findings.get(id);
@@ -220,9 +231,13 @@ const PaymentRows = (() => {
     },'text-button');
   }
   function scope() {return current?.bundle===state.bundle ? current?.scope : null;}
-  function pinTab(tab) {
-    const selected=scope();
-    if (selected) pin(current.caseId,current.bundle.rev,selected.key,tab);
+  function pinTab(tab,preview) {
+    if (!state.bundle) return;
+    const sheet=$('#payment-original');
+    const lastPage=sheet.dataset.reviewPage, key=scope()?.key;
+    const field=tab==='evidence'?AttachmentPreview.remembered(state.bundle.report.graph,key):null;
+    const saved=field && (!lastPage || field.split('/').slice(0,2).join('/')===lastPage)?field:lastPage;
+    pin(state.detail.id,state.bundle.rev,key,tab,preview || saved);
   }
   return {render,clear,reveal,scope,wholeButton,pinTab,accountTable,openSource};
 })();

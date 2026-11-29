@@ -375,6 +375,8 @@ q('#walk-saved').onclick=async()=>{
 text.addEventListener('input',draft);
 text.addEventListener('focus',followLocation);
 addEventListener('payment-row-change',followLocation);
+addEventListener('attachment-preview-change',followLocation);
+addEventListener('payment-original-change',followLocation);
 text.addEventListener('beforeinput',followLocation);
 text.addEventListener('keydown',event=>{
   if (event.key==='Enter' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey &&

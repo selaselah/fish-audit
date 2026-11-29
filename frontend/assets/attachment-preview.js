@@ -1,10 +1,11 @@
 const AttachmentPreview = (() => {
   const choices=new WeakMap();
+  function remembered(graph,key) {return choices.get(graph)?.get(key || '');}
   function create(nav,graph,docs,scope) {
     const root=el('section','','attachment-workspace');
     root.setAttribute('aria-label','附件与原页预览');
     const right=el('section','','attachment-preview'), title=el('h3');
-    right.setAttribute('aria-label','原页预览');
+    right.id='attachment-preview';right.tabIndex=-1;right.setAttribute('aria-label','原页预览');
     const docById=new Map(docs.map(d=>[d.id,d]));
     const numbers=new Map(docs.map(d=>[d.id,OriginalReader.pageNumbers(d,graph).filter(n=>!scope || scope.pages.get(d.id)?.has(n))]));
     const factById=new Map(graph.facts.map(f=>[f.id,f]));
@@ -48,10 +49,26 @@ const AttachmentPreview = (() => {
     keys.addEventListener('toggle',()=>{if(keys.open) list();});search.addEventListener('input',list);
     keys.addEventListener('keydown',e=>{if (e.key==='Escape') {e.preventDefault();keys.open=false;toggle.focus();}});
     select.addEventListener('change',()=>show(current,Number(select.value)));
-    function show(doc,n,f) {
+    function show(doc,n,f,updateLink=true) {
       current=doc;page=n;fact=f;
-      savedViews.set(viewKey,{id:doc.id,page:n,fact:f?.id});
-      for(const b of nav.querySelectorAll('[data-attachment]')) b.setAttribute('aria-pressed',String(b.dataset.attachment===doc.id));
+      if (n) {
+        const ref=f?.id || doc.id+'/p'+n;
+        right.dataset.preview=ref;
+        savedViews.set(viewKey,ref);
+        if (updateLink) {
+          PaymentRows.pinTab('evidence',ref);
+          dispatchEvent(new Event('attachment-preview-change'));
+        }
+      }
+      for(const b of nav.querySelectorAll('[data-attachment]')) {
+        const active=b.dataset.attachment===doc.id;
+        b.setAttribute('aria-pressed',String(active));
+        if (active && nav.scrollHeight>nav.clientHeight) {
+          const container=nav.getBoundingClientRect(), item=b.getBoundingClientRect();
+          if (item.top<container.top) nav.scrollTop+=item.top-container.top;
+          else if (item.bottom>container.bottom) nav.scrollTop+=item.bottom-container.bottom;
+        }
+      }
       title.textContent=doc.name;select.replaceChildren(...numbers.get(doc.id).map(p=>new Option('第 '+p+' 页',String(p))));
       select.value=String(n);select.disabled=numbers.get(doc.id).length<2;full.disabled=!n;
       loading?.abort();scroller.replaceChildren();scroller.scrollTop=0;
@@ -74,16 +91,33 @@ const AttachmentPreview = (() => {
     }
     if (!choices.has(graph)) choices.set(graph,new Map());
     const savedViews=choices.get(graph), viewKey=scope?.key || '';
-    const saved=savedViews.get(viewKey), preferred=factById.get(scope?.preferred);
-    if (saved && numbers.get(saved.id)?.includes(saved.page)) {
-      show(docById.get(saved.id),saved.page,factById.get(saved.fact));
+    const params=Team.route().params, preferred=factById.get(scope?.preferred);
+    if (params.has('preview')) {
+      const ref=params.get('preview'), parts=/^(d\d{2,8})\/p([1-9]\d{0,7})(?:\/(?:[ft][1-9]\d{0,7}|h[a-f0-9]{12}))?$/.exec(ref);
+      const n=parts && Number(parts[2]), f=factById.get(ref);
+      const bound=parts && numbers.get(parts[1])?.includes(n) &&
+        (ref===parts[1]+'/p'+n || f?.doc===parts[1] && f.page===n && (!scope || scope.refs.has(ref)));
+      const oneLocation=params.getAll('rev').length===1 && params.getAll('preview').length===1 && params.getAll('payrow').length<=1 &&
+        !['fact','view','finding','walkdoc'].some(key=>params.has(key));
+      if (bound && oneLocation && params.get('rev')===String(state.bundle.rev) && (params.get('payrow') || '')===viewKey) {
+        show(docById.get(parts[1]),n,f,false);
+      } else {
+        title.textContent='选择附件';select.disabled=true;full.disabled=true;
+        caption.textContent='此位置未列入当前版本或付款行。请选择附件或关键信息。';
+      }
     } else if (preferred && numbers.get(preferred.doc)?.includes(preferred.page)) {
-      show(docById.get(preferred.doc),preferred.page,preferred);
+      show(docById.get(preferred.doc),preferred.page,preferred,false);
     } else {
       const doc=docs.find(d=>numbers.get(d.id).length) || docs[0];
-      if (doc) show(doc,numbers.get(doc.id)[0]);
+      if (doc) show(doc,numbers.get(doc.id)[0],null,false);
     }
-    return {root,show};
+    function openDocument(doc,n) {
+      show(doc,n);
+      if (matchMedia('(max-width:680px)').matches && bar.getBoundingClientRect().bottom>innerHeight) {
+        right.focus({preventScroll:true});right.scrollIntoView({block:'start'});
+      }
+    }
+    return {root,openDocument};
   }
-  return {create};
+  return {create,remembered};
 })();
