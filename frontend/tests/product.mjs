@@ -6,6 +6,7 @@ import {checkPublicCompare} from './prior-installment.mjs';
 import {checkPublicInspection} from './inspection-coverage.mjs';
 import {checkPublicWordSigning} from './word-signing.mjs';
 import {checkPublicCalendar} from './contract-calendar.mjs';
+import {openDebugIntake} from './review-screen.mjs';
 
 // These are the three public, watermarked originals of the equipment-quality exercise, R7.
 const digests = {
@@ -257,11 +258,10 @@ export async function checkProduct({root,call,evaluate,wait}) {
     await wait('!!document.querySelector("#account-panel input[name=password]")','enterprise login');
     assert.deepEqual(await checkTextContrast(evaluate,'#account-panel button.primary'),primary);
   } else {
-    await wait('!!document.querySelector("#desk:not([hidden]) #new-case")','local workbench');
-    assert.deepEqual(await checkTextContrast(evaluate,'#new-case'),primary);
+    await wait('document.querySelector("#desk-banner")?.hidden===false','local workbench');
     await checkTextContrast(evaluate,'.queue-total strong','.queue-total');
-    await evaluate(select('#new-case')+'.click()');
-    await wait('document.querySelector("#upload-dialog").open','upload dialog');
+    await openDebugIntake({call,evaluate,wait});
+    assert.deepEqual(await checkTextContrast(evaluate,'#submit-files'),primary);
     for (const name of ['contract.pdf','receipt.pdf']) {
       await evaluate('(()=>{const data=new DataTransfer();data.items.add(new File(["fixture"],'+JSON.stringify(name)+',{type:"application/pdf"}));document.querySelector(".upload-zone").dispatchEvent(new DragEvent("drop",{dataTransfer:data,bubbles:true}));})()');
     }
@@ -276,9 +276,9 @@ export async function checkProduct({root,call,evaluate,wait}) {
     assert.ok(await evaluate('document.querySelector(".intake-footer").innerText.includes("OpenAI") && !document.querySelector(".intake-requirements").open'));
     for (const width of [1440,390,320]) {
       await call('Emulation.setDeviceMetricsOverride',{width,height:width<600?844:900,deviceScaleFactor:1,mobile:width<600});
-      assert.ok(await evaluate('document.querySelector("#upload-dialog").scrollWidth<=document.querySelector("#upload-dialog").clientWidth+1'));
+      assert.ok(await evaluate('document.querySelector("#apply").scrollWidth<=document.querySelector("#apply").clientWidth+1'));
       if (width!==320) {
-        const clip=await evaluate('(()=>{const r=document.querySelector("#upload-dialog").getBoundingClientRect(); return {x:r.left+scrollX,y:r.top+scrollY,width:r.width,height:r.height,scale:1}})()');
+        const clip=await evaluate('(()=>{const r=document.querySelector("#apply").getBoundingClientRect(); return {x:r.left+scrollX,y:r.top+scrollY,width:r.width,height:Math.min(r.height,innerHeight),scale:1}})()');
         await capture(call,'intake-'+width,clip);
       }
     }
@@ -308,6 +308,7 @@ export async function checkReviewDesign({root,call,evaluate,wait}, caseId) {
   const fact = report.graph.facts.find(f => f.doc===doc.id && f.field==='measured_result');
   assert.ok(fact.source_line.rects.length);
   await wait('!!document.querySelector("#queue-all strong")?.textContent.match(/^[0-9]/)','local desk');
+  assert.ok(await evaluate('document.querySelector("#payment-subnav").hidden && document.querySelector("[data-desk-view=list]").ariaPressed==="true"'));
   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'/',code:'Slash'});
   assert.equal(await evaluate('document.activeElement.id'),'case-search');
   await call('Input.dispatchKeyEvent',{type:'keyUp',key:'/',code:'Slash'});
@@ -316,6 +317,7 @@ export async function checkReviewDesign({root,call,evaluate,wait}, caseId) {
   await evaluate('document.querySelector("#reset-filters").click()');
   assert.ok(await evaluate('document.querySelector("#filter-count").hidden && !document.querySelector("#desk-filters").open && document.querySelector("#desk-sort").value==="updated"'));
   await evaluate('document.querySelector("#desk-object").value="legacy";document.querySelector("#desk-object").dispatchEvent(new Event("change"))');
+  await evaluate('document.querySelector("#desk-filters summary").click();document.querySelector("[data-desk-view=board]").click();document.querySelector("#desk-filters summary").click()');
   await evaluate('document.querySelector("#case-search").value="合成演练";document.querySelector("#case-search").dispatchEvent(new Event("input"))');
   const subset = await (await fetch(root+'/api/inbox?'+new URLSearchParams({q:'合成演练',status:'all',object:'legacy'}))).json();
   await wait('document.querySelector("[data-metric=all] strong").textContent==='+JSON.stringify(subset.total.toLocaleString('zh-CN')),'synthetic-only queue');
@@ -351,12 +353,13 @@ export async function checkReviewDesign({root,call,evaluate,wait}, caseId) {
   await wait('!!document.querySelector(".verdict-chip") && !!document.querySelector(".ledger-header")','board to filtered ledger');
   assert.equal(await evaluate('document.querySelector("#queue-count").textContent'),bucket[1].total.toLocaleString('zh-CN')+' 项');
   assert.deepEqual(await evaluate('[...document.querySelectorAll(".ledger-row [data-case-id]")].slice(0,3).map(n=>n.dataset.caseId)'),bucket[1].cases.map(c=>c.id));
-  await evaluate('document.querySelector(".verdict-chip").click()');
-  await wait('document.querySelector("#queue-count").textContent==='+JSON.stringify(board.total.toLocaleString('zh-CN')+' 项')+' && document.querySelector("#verdict-filter").hidden','remove recommendation filter');
+  await evaluate('document.querySelector("#queue-all").click()');
+  await wait('document.querySelector("#queue-count").textContent==='+JSON.stringify(board.total.toLocaleString('zh-CN')+' 项')+' && document.querySelector("#verdict-filter").hidden','all tasks clears the recommendation while keeping the search');
   await call('Page.reload');
   await wait('!!document.querySelector(".ledger-header") && document.querySelector("[data-desk-view=list]").getAttribute("aria-pressed")==="true"','preferred view on reload');
-  await evaluate('document.querySelector("[data-desk-view=board]").click()');
+  await evaluate('document.querySelector("#desk-filters summary").click();document.querySelector("[data-desk-view=board]").click();document.querySelector("#desk-filters summary").click()');
   await wait('!!document.querySelector(".verdict-board")','restore grouped view');
+  await call('Page.reload');await wait('!!document.querySelector(".verdict-board")','explicit board preference survives reload');
   const groups={processing:'处理中',pending_review:'待复核',returned:'已驳回',approved:'已通过'};
   assert.equal(Object.keys(groups).reduce((sum,k)=>sum+subset.counts[k],0),subset.total);
   for (const [key,label] of Object.entries(groups)) {

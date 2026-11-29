@@ -26,6 +26,20 @@ export function browserInput({call,evaluate}) {
   }
   return {key,pointAt,tap,click};
 }
+export async function openDebugIntake(ctx) {
+  const input=browserInput(ctx);
+  await ctx.wait(q('#desk-debug summary')+'?.getClientRects().length','local debug menu');
+  await input.click(q('#desk-debug summary'));
+  await input.click(q('#new-case'));
+  await ctx.wait(q('#apply #upload-form')+' && '+q('#desk')+'.hidden','standalone payment intake');
+}
+export async function openDeskTool(ctx,label) {
+  const input=browserInput(ctx);
+  await input.click(q('#quick-open'));
+  await ctx.evaluate(q('#quick-query')+'.value='+JSON.stringify(label)+';'+q('#quick-query')+'.dispatchEvent(new Event("input"))');
+  await ctx.wait(q('#quick-results .quick-label')+'?.textContent==='+JSON.stringify(label),'authorized tool '+label);
+  await input.key('Enter');
+}
 export async function size(ctx,width) {
   await ctx.call('Emulation.setDeviceMetricsOverride',{width,height:width<600?844:950,deviceScaleFactor:1,mobile:width<600});
   await ctx.evaluate('document.fonts.ready.then(()=>true)');

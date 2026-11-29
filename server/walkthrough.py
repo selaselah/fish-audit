@@ -15,7 +15,7 @@ from payment_quality import FORMAT as QUALITY_FORMAT, OPEN_FORMAT
 from storage import encode, stamp
 
 
-SCREENS = {"home", "desk", "case", "rules", "library", "team", "account", "contracts", "contract"}
+SCREENS = {"home", "desk", "apply", "case", "rules", "library", "team", "account", "contracts", "contract"}
 HOME_PARAMS = {"scene", "slip", "copy", "edition", "batch", "record", "pdf", "carrier", "term", "agreement"}
 CASE_PARAMS = {"view", "stage", "instrument", "receipt", "ticket", "call", "agreement", "acceptance", "finding", "fact", "prior", "entry", "filing", "part", "preview"}
 PREVIEW_REF = re.compile(r"(d[0-9]{2,8})/p([1-9][0-9]{0,7})(?:/([ft][1-9][0-9]{0,7}|h[a-f0-9]{12}))?")
@@ -49,9 +49,10 @@ def check_context(value):
     patterns = {"anchor": r"[a-zA-Z][a-zA-Z0-9_-]{0,95}", "dialog": r"[a-z][a-z0-9-]{0,40}"}
     if screen == "home":
         patterns["section"] = r"main|sample|payments|workflow|start"
+    if screen in {"desk", "apply"}:
+        patterns["intake"] = r"contract|purchase|travel|payment"
     if screen == "desk":
         patterns["object"] = r"legacy|payment"
-        patterns["intake"] = r"contract|purchase|travel|payment"
         patterns["queue"] = r"processing|pending_review|returned|approved"
     if screen == "contract":
         patterns["contract_id"] = r"[a-f0-9]{32}"

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
-import {browserInput,inspect,size} from './review-screen.mjs';
+import {browserInput,inspect,openDeskTool,size} from './review-screen.mjs';
 
 const q=s=>'document.querySelector('+JSON.stringify(s)+')';
 
@@ -53,9 +53,10 @@ export async function checkContractModules(ctx,wid) {
   await wait(q('.contract-signed')+'?.innerText.includes("请与双方核对验收标准。")','human opinion recorded');
   await click(q('#contract-back'));
   await wait(q('.contract-register .tag')+'?.textContent==="已退回"','signed contract is in its own ledger');
-  await click(q('#nav-desk'));await wait('!'+q('#payment-subnav')+'.hidden && !'+q('#desk')+'.hidden','payment tools restored');
+  await click(q('#nav-desk'));await wait(q('#payment-subnav')+'.hidden && !'+q('#desk')+'.hidden','payment task entry');
   assert.equal(await payments(),before);
   assert.equal(await evaluate('!![...document.querySelectorAll("#case-list a")].find(a=>a.textContent.includes("独立合同"))'),false);
+  await openDeskTool(ctx,'证据检索');await wait('!'+q('#library')+'.hidden && !'+q('#payment-subnav')+'.hidden','workspace evidence search');
   await call('Page.navigate',{url:'about:blank'});
   await call('Page.navigate',{url:record});
   await wait(q('.contract-signed')+'?.textContent.includes("验收标准")','permanent contract location');

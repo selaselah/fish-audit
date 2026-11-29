@@ -172,6 +172,9 @@ class EnterpriseFlow(unittest.TestCase):
             queue={"screen":"desk","queue":"pending_review","anchor":"queue-pending-review"}
             saved=restarted.post(url,json={**note,"id":"b"*32,"context":queue})
             self.assertEqual((saved.status_code,saved.json["note"]["context"]),(201,queue))
+            intake={"screen":"apply","intake":"travel","anchor":"upload-title"}
+            saved=restarted.post(url,json={**note,"id":"d"*32,"context":intake})
+            self.assertEqual((saved.status_code,saved.json["note"]["context"]),(201,intake))
             for invalid in ({**queue,"queue":"attention"},{"screen":"home","queue":"returned"}):
                 self.assertEqual(client.post(url,json={**note,"context":invalid}).status_code,400)
 

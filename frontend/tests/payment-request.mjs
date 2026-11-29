@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {accessibility,browserInput,size} from './review-screen.mjs';
+import {accessibility,browserInput,openDebugIntake,size} from './review-screen.mjs';
 import {checkFlatRows} from './payment-rows.mjs';
 
 const q=selector=>'document.querySelector('+JSON.stringify(selector)+')';
@@ -29,9 +29,13 @@ export async function checkPaymentRequest(ctx,id) {
     await writeFile(join(process.env.AUDIT_UI_SHOTS,name+'.png'),Buffer.from(capture.data,'base64'));
   }
   const widths=[1440,1024,820,768,390,320];
-  await call('Page.navigate',{url:root+'/app#desk'});
+  await call('Page.navigate',{url:root+'/app?walkat=payment-subnav#desk'});
   await wait(q('#queue-all strong')+'?.textContent.match(/^[0-9]/)','payment inbox');
-  assert.equal(await evaluate(q('#desk h1')+'.textContent'),'付款审核工作台');
+  await wait(q('#queue-all')+'.classList.contains("walk-mark") && document.activeElement.id==="queue-all"','existing walkthrough returns to all payments');
+  assert.equal(await evaluate(q('header #desk-banner h1')+'.textContent'),'付款审核工作台');
+  assert.ok(await evaluate(q('#payment-subnav')+'.hidden && !'+q('#connection')+'.hidden && '+q('#queue-all')+'.closest(".board").contains('+q('#case-list')+')'));
+  assert.equal(await evaluate(q('#desk-views [data-desk-view=list]')+'.ariaPressed'),'true');
+  assert.equal(await evaluate(q('#new-case')+'.getClientRects().length'),0);
   assert.equal(await evaluate(q('#desk-object')+'.value'),'payment');
   const counts=(await (await fetch(root+'/api/inbox?object=payment')).json()).counts;
   for (const key of ['all','processing','pending_review','returned','approved']) {
@@ -50,11 +54,11 @@ export async function checkPaymentRequest(ctx,id) {
   assert.equal(await evaluate(q('#queue-count')+'.textContent'),counts.all.toLocaleString('zh-CN')+' 项');
   for(const width of widths) {
     await size(ctx,width);
+    assert.ok(await evaluate('(()=>{const strip=document.querySelector("#desk-metrics"),button=document.querySelector("#desk-feedback #walk-launch");return strip.scrollWidth<=strip.clientWidth+1 && !!button && getComputedStyle(button).position==="static" && button.getBoundingClientRect().bottom<=strip.getBoundingClientRect().top+1})()'),'one queue with unobstructed rows at '+width);
     if (width===1440 || width===390) await accessibility(ctx,'付款审核工作台 '+width);
   }
   await size(ctx,1440);
-  await click(q('#new-case'));
-  await wait(q('#upload-dialog')+'.open','payment application');
+  await openDebugIntake(ctx);
   assert.equal(await evaluate('document.querySelectorAll("#payment-payer").length'),1);
   await evaluate(q('#payment-total')+'.value="0.30";'+q('#add-payee')+'.click()');
   await evaluate('[...document.querySelectorAll("#payment-rows [data-field=amount]")].forEach((el,i)=>{el.value=i?"0.20":"0.10";el.dispatchEvent(new Event("input",{bubbles:true}))})');
@@ -67,7 +71,9 @@ export async function checkPaymentRequest(ctx,id) {
   await click(q('#payment-rows tr:first-child .recipient-remove'));
   assert.equal(await evaluate(q('#payment-rows [data-field=name]')+'.getAttribute("aria-label")'),'第 1 行，收款人全称');
   assert.equal(await evaluate(q('#payment-rows [data-field=amount]')+'.value'),'0.20');
-  await click(q('#upload-dialog [data-close]'));
+  await click(q('#apply .back'));
+  await call('Page.navigate',{url:root+'/app?walkat=upload-title#apply?scope=travel'});
+  await wait(q('#apply #upload-title')+'?.classList.contains("walk-mark") && document.activeElement.id==="upload-title" && '+q('#upload-profile')+'.value==="cn-travel-reimbursement/v1"','business note returns to the selected field and scope');
   await call('Page.navigate',{url:root+'/workpaper/'+id+'?rev='+rev});
   await wait(q('#payment-sheet')+'?.getClientRects().length && '+q('#version')+'?.value==='+JSON.stringify(String(rev)),'issued payment');
   assert.equal(await evaluate(q('#case-submitter')+'.textContent'),task.submitter_name);

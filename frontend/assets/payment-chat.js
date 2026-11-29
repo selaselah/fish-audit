@@ -67,17 +67,32 @@ const PaymentChat = (() => {
     const card=el('article','','chat-result-card');
     const counts=ctx.row?Object.fromEntries(Object.keys(labels).map(s=>[s,findings.filter(f=>f.status===s).length])):result.counts;
     const heading=el('h3',ctx.row?'本行审核发现':'付款审核结果');
-    card.append(box('chat-card-heading',heading,el('small',time(ctx.bundle.created))));
-    if (!ctx.row) {
-      const verdict=box('payment-ai-result',glyph(result.verdict==='pass'?'shield-check':'clipboard-check'),tag(result.verdict));
-      appendHumanReview(verdict,result,'small');card.append(verdict);
+    card.setAttribute('aria-label',heading.textContent);
+    const issued=el('time',time(ctx.bundle.created));issued.dateTime=ctx.bundle.created;
+    card.append(box('chat-card-heading',heading,issued));
+    const scopeName=report.graph.payment_request?'整笔':'整版';
+    const mark=ctx.row?el('span',scopeName+'建议','chat-verdict-scope'):
+      glyph(result.verdict==='pass'?'shield-check':'clipboard-check');
+    const verdict=box('payment-ai-result',mark,tag(result.verdict));
+    appendHumanReview(verdict,result,'small');
+    if (ctx.row) {
+      const whole=action('查看'+scopeName,()=>{
+        if (ctx!==current) return;
+        PaymentRows.reveal('');
+        const next=$('#chat-result article');
+        if (next) {next.tabIndex=-1;next.focus({preventScroll:true});}
+      },'text-button chat-whole');
+      verdict.append(whole);
     }
+    card.append(verdict);
     const metrics=box('chat-metrics'), list=box('chat-checks');
     let filter='', expanded=false;
     function fill() {
-      const matches=filter?findings.filter(f=>f.status===filter):priorityFindings(findings);
+      const pending=priorityFindings(findings);
+      const matches=filter?findings.filter(f=>f.status===filter):(pending.length?pending:findings);
       list.replaceChildren();
       for (const f of expanded?matches:matches.slice(0,2)) list.append(checkDisclosure(ctx,f));
+      if (!findings.length) list.append(el('p',ctx.row?'本版底稿没有单独归属本行的检查。':'本版底稿没有检查记录。','small'));
       if (matches.length>2) {
         const more=action(expanded?'收起检查':'展开其余 '+(matches.length-2)+' 项',()=>{
           expanded=!expanded;fill();list.querySelector('button')?.focus({preventScroll:true});
@@ -86,13 +101,29 @@ const PaymentChat = (() => {
       }
       for (const button of metrics.children) button.setAttribute('aria-pressed',String(button.dataset.status===filter));
     }
-    for (const status of ['issue','risk','missing']) {
+    for (const status of ['issue','risk','missing','ok']) {
       const button=action('',()=>{filter=filter===status?'':status;expanded=false;fill();},'chat-metric');
       button.dataset.status=status;button.disabled=!counts[status];
       button.append(el('strong',String(counts[status] || 0)),el('span',labels[status]));metrics.append(button);
     }
     card.append(metrics,list);fill();
     return card;
+  }
+  function showProgress(detail) {
+    const host=$('#chat-result');
+    let card=host.querySelector('.chat-progress');
+    if (!card) {
+      card=el('article','','chat-result-card chat-progress');
+      const meter=el('progress');meter.max=100;meter.setAttribute('aria-label','付款审核完成进度');
+      card.append(box('chat-card-heading',el('h3'),el('span')),meter,el('p'));
+      host.replaceChildren(el('small','审核助手','chat-byline'),card);
+    }
+    const working=detail.status==='queued' || detail.status==='running';
+    card.querySelector('h3').textContent=working?'付款审核进度':statusName(detail.status);
+    const value=detail.progress, known=working && Number.isFinite(value) && value>=0 && value<=100;
+    card.querySelector('.chat-card-heading span').textContent=known?value+'%':'';
+    const meter=card.querySelector('progress');meter.hidden=!known;if (known) meter.value=value;
+    card.querySelector('p').textContent=detail.message || (working?statusName(detail.stage):'等待出具审核结果。');
   }
   function answerCard(ctx,answer) {
     if (answer.kind==='summary') return resultCard(ctx);
@@ -132,8 +163,12 @@ const PaymentChat = (() => {
     for (const b of $('#chat-prompts').children) b.disabled=!enabled;
   }
   function showJump() {
-    const height=$('#chat-result').offsetHeight;
-    $('#chat-result-jump').hidden=!current?.bundle || !height || $('.chat-scroll').scrollTop<height;
+    const jump=$('#chat-result-jump'), log=$('.chat-scroll');
+    const overflow=log.scrollHeight-log.clientHeight;
+    const atReplies=log.scrollTop>0 && log.scrollTop>=Math.min($('#chat-result').offsetHeight,log.clientHeight/2,overflow-1);
+    jump.hidden=!current?.bundle || !current.turns.size || overflow<=0;
+    jump.textContent=atReplies?'查看审核卡':'最近问答';
+    jump.dataset.target=atReplies?'result':'latest';
   }
   function scrollEnd() {const log=$('.chat-scroll');log.scrollTop=log.scrollHeight;showJump();}
   function paint(ctx,scroll=false) {
@@ -154,7 +189,7 @@ const PaymentChat = (() => {
       log.append(group);
     }
     $('#chat-older').hidden=!ctx.older;
-    controls(ctx);if (scroll) scrollEnd();
+    controls(ctx);if (scroll) scrollEnd();else showJump();
   }
   function listUrl(ctx,before) {
     const query=new URLSearchParams();
@@ -180,7 +215,7 @@ const PaymentChat = (() => {
       if (data.sha256!==ctx.bundle.sha256) throw Error('对话所据的底稿版本已变化。');
       for (const t of data.turns) ctx.turns.set(t.key,t);
       if (!ctx.loaded || before) ctx.older=data.older;
-      const initial=!ctx.loaded;ctx.loaded=true;paint(ctx,(initial || bottom) && !before && ctx.turns.size>0);
+      const initial=!ctx.loaded;ctx.loaded=true;paint(ctx,!initial && bottom && !before && ctx.turns.size>0);
       if (before) log.scrollTop+=log.scrollHeight-prior;
       notice('');poll(ctx);
     } catch (e) {
@@ -217,9 +252,14 @@ const PaymentChat = (() => {
     initialized=true;
     addEventListener('audit-account-change',clear);
     $('.chat-scroll').addEventListener('scroll',showJump,{passive:true});
+    new ResizeObserver(showJump).observe($('.chat-scroll'));
     $('#chat-result-jump').onclick=()=>{
-      $('.chat-scroll').scrollTop=0;
-      const card=$('#chat-result article');if (card) {card.tabIndex=-1;card.focus({preventScroll:true});}
+      const latest=$('#chat-result-jump').dataset.target==='latest';
+      const target=latest?$('#chat-turns .chat-turn:last-child'):$('#chat-result article');
+      const log=$('.chat-scroll');
+      if (latest && target) log.scrollTop+=target.getBoundingClientRect().top-log.getBoundingClientRect().top-8;
+      else log.scrollTop=0;
+      if (target) {target.tabIndex=-1;target.focus({preventScroll:true});}
       showJump();
     };
     $('#payment-chat-open').onclick=()=>{
@@ -251,7 +291,7 @@ const PaymentChat = (() => {
     const rowKey=PaymentRows.scope()?.key || '', rev=bundle?.rev || 0;
     const key=[Team.current?.id,Team.session?.user?.id,detail.id,rev,bundle?.sha256,rowKey].join('/');
     if (current?.key===key) {
-      if (!bundle) $('#chat-result').textContent=detail.message;
+      if (!bundle) showProgress(detail);
       return;
     }
     current?.controller.abort();clearTimeout(current?.timer);
@@ -262,18 +302,19 @@ const PaymentChat = (() => {
       url:Team.cases()+'/'+detail.id+'/reports/'+rev+'/chat',turns:new Map(),older:false,loaded:false,sending:false};
     current=ctx;$('#payment-chat').hidden=false;$('#payment-chat-open').hidden=false;
     dispatchEvent(new Event('payment-chat-visibility'));
-    $('#chat-scope').textContent=ctx.rowLabel+(rev?' · R'+rev:'');
+    const recipient=row && bundle.report.graph.payment_request?.recipients[rowNumber-1];
+    $('#chat-scope').textContent=[ctx.rowLabel,recipient?.name,rev?'R'+rev:''].filter(Boolean).join(' · ');
     $('#chat-question').value='';$('#chat-question').placeholder=row?'询问这行付款…':wholeLabel==='整笔付款'?'询问这笔付款…':'询问这版凭证…';
     $('#chat-turns').replaceChildren();$('#chat-prompts').replaceChildren();$('#chat-older').hidden=true;notice('');
     if (bundle) {
       ctx.index=graphIndex(bundle.report.graph);
       const allowed=row && new Set([...row.checks,...row.terms || []]);
       ctx.findings=new Map(bundle.report.findings.filter(f=>!allowed || allowed.has(f.id)).map(f=>[f.id,f]));
-      $('#chat-result').replaceChildren(resultCard(ctx));
+      $('#chat-result').replaceChildren(el('small','审核助手 · R'+rev,'chat-byline'),resultCard(ctx));
       const prompts=row?['这行为什么要复核？','需要补哪些原件？']:['有哪些风险？','需要补哪些原件？'];
       for (const prompt of prompts) $('#chat-prompts').append(action(prompt,()=>send(ctx,prompt),'chat-prompt'));
       historyPage(ctx);
-    } else $('#chat-result').replaceChildren(el('p',detail.message || '等待出具审核结果。','chat-pending'));
+    } else showProgress(detail);
     controls(ctx);$('.chat-scroll').scrollTop=0;showJump();
   }
   return {render,clear};

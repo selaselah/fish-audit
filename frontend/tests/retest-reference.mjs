@@ -252,7 +252,7 @@ export async function checkRetestReference(ctx,cid) {
       const response=await fetch(root+'/api/walkthrough',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({id:'4'.repeat(32),text:opinion,context})});assert.equal(response.status,status);
     }
-    await go(root+'/app#desk');await wait(visible('#desk')+' && '+visible('body > #walk-launch'),'desk');
+    await go(root+'/app#desk');await wait(visible('#desk')+' && '+visible('#desk-feedback > #walk-launch'),'desk');
     await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','open saved notes');
     await click('#walk-saved');await wait(visible('#walk-history li a'),'recorded locations');
     await evaluate('Object.defineProperty(navigator.clipboard,"writeText",{configurable:true,value:async t=>{window.copiedWalkthrough=t}});true');

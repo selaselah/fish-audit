@@ -33,18 +33,21 @@ const Team = {
     // Other tabs need to close their previous account's recorder. Only signal that a change occurred.
     try { localStorage.setItem('fish-audit-account-change',crypto.randomUUID()); } catch { /* Storage can be disabled. */ }
   },
-  syncNav(view) {
+  syncNav(view,paymentView) {
     const signed = this.session.user;
     const guest = !signed && this.session.mode === 'saas';
     $('#nav-desk').hidden = guest;
+    $('#nav-apply').hidden = this.current?.role !== 'employee';
+    $('#nav-apply').href = this.hash('apply');
     $('#nav-contracts').hidden = guest;
     $('#nav-contracts').href = this.hash('contracts');
-    $('#payment-subnav').hidden = !['desk','rules','library','case'].includes(view);
+    $('#payment-subnav').hidden = !paymentView || view==='desk';
+    $('#desk-banner').hidden = view!=='desk';
+    $('#desk-debug').hidden = this.session.mode!=='local' || !!this.current;
+    if (view!=='desk' || $('#desk-debug').hidden) $('#desk-debug').open=false;
     $('#payment-ledger-link').hidden = guest;
     $('#payment-ledger-link').href = this.hash('desk');
-    if (view==='desk') $('#payment-ledger-link').setAttribute('aria-current','page');
-    else $('#payment-ledger-link').removeAttribute('aria-current');
-    $('#connection').hidden = $('#payment-subnav').hidden;
+    $('#connection').hidden = !paymentView;
     $('#nav-account').textContent = this.current?.name || signed?.name || '企业登录';
     $('#nav-team').hidden = this.current?.role !== 'admin';
     $('#nav-library').hidden = this.current?.role === 'employee' || (!signed && this.session.mode === 'saas');
@@ -86,13 +89,15 @@ const Team = {
   },
   go(id) {
     const route=this.route();
-    const manual=!route.id && /^(?:contracts|contract\/[a-f0-9]{32})$/.test(route.page);
-    location.hash='w/'+id+'/'+(manual?route.page:'desk');
+    const keepPage=!route.id && /^(?:apply|contracts|contract\/[a-f0-9]{32})$/.test(route.page);
+    const query=keepPage && route.page==='apply' && route.params.size?'?'+route.params:'';
+    location.hash='w/'+id+'/'+(keepPage?route.page:'desk')+query;
   },
   account(invite) {
     const panel = $('#account-panel'); panel.replaceChildren();
     const session = this.session;
     const intake=invite ? null : requestedIntakeProfile();
+    const route=this.route(), applying=!route.id && route.page==='apply';
     $('#account-title').textContent = invite ? '加入企业' : '企业工作区';
     if (session.user) {
       const user = session.user;
@@ -104,12 +109,12 @@ const Team = {
           const data = await post('/api/workspaces/join',{invite}); await this.load(); this.go(data.selected);
         }); current.append(form);
       }
-      const choosing=intake && session.mode==='saas' && !this.current && session.workspaces.length>1;
+      const choosing=(intake || applying) && session.mode==='saas' && !this.current && session.workspaces.length>1;
       const list = box('panel',el('h2',choosing?'选择本次审计所属企业':'我的企业'));
-      if (choosing) list.append(el('p',intake.label,'small'));
+      if (choosing) list.append(el('p',intake?.label || '新建付款申请','small'));
       for (const space of session.workspaces) list.append(box('line panel-head',
         box('',el('strong',space.name),el('small',this.roles[space.role],'small')),
-        link(choosing?'在此新建':'进入工作区','#w/'+space.id+'/desk','button')));
+        link(choosing?'在此新建':'进入工作区','#w/'+space.id+'/'+(applying?'apply'+(route.params.size?'?'+route.params:''):'desk'),'button')));
       if (!session.workspaces.length) list.append(el('p','可创建企业或打开管理员发给你的邀请链接。'));
       const form = el('form'); this.field(form,'企业名称','name');
       this.submit(form,'创建企业',async data => {
@@ -141,7 +146,8 @@ const Team = {
       const wanted = this.returnTo;
       this.returnTo = null;
       if (wanted && info.workspaces.some(w=>wanted.startsWith('#w/'+w.id+'/'))) location.hash = wanted;
-      else if (next && !(intake && info.mode==='saas' && info.workspaces.length>1)) this.go(next);
+      else if (next && !((intake || applying) && info.mode==='saas' && info.workspaces.length>1)) this.go(next);
+      else if (applying) await refresh();
       else { location.hash = 'account'; await refresh(); }
     });
     form.append(action(registering?'已有账号，去登录':(invite?'创建账号并接受邀请':'创建企业账号'),()=>{

@@ -138,7 +138,7 @@ function renderList() {
     list.append(box('ledger-row', box('case-name',icon,box('',title,metadata)), status, verdict,
       el('span', time($('#desk-sort').value==='updated' ? row.updated : row.created), 'small row-date'),peekButton(row,visible)));
   }
-  if (!visible.length) list.append(el('p', state.filter === 'all' && !$('#case-search').value && !$('#desk-profile').value ? '还没有任务，选择「新建付款申请」上传资料。' : '当前筛选条件下没有任务。', 'empty'));
+  if (!visible.length) list.append(el('p', state.filter === 'all' && !$('#case-search').value && !$('#desk-profile').value ? '尚未收到付款审核任务。' : '当前筛选条件下没有任务。', 'empty'));
   for (const button of document.querySelectorAll('[data-filter]')) {
     button.setAttribute('aria-pressed', String(button.dataset.filter === state.filter));
   }
@@ -1675,13 +1675,13 @@ async function refresh() {
     const match = /^case\/([a-f0-9]{32})$/.exec(route.page);
     const contract = /^contract\/([a-f0-9]{32})$/.exec(route.page);
     const invite = /^invite\/([A-Za-z0-9_-]{20,128})$/.exec(route.page)?.[1];
-    let view = match ? 'case' : contract ? 'contract' : (['rules','account','team','library','contracts'].includes(route.page) ? route.page : 'desk');
+    let view = match ? 'case' : contract ? 'contract' : (['apply','rules','account','team','library','contracts'].includes(route.page) ? route.page : 'desk');
     if (invite) view = 'account';
     if (route.id && !Team.current) {
       if (!session.user) Team.returnTo = location.hash;
       view = 'account';
     } else if (!route.id && session.mode === 'saas' && view !== 'account' && (view !== 'rules' || session.user)) {
-      const chooseCompany=view==='desk' && requestedIntakeProfile() && session.workspaces.length>1;
+      const chooseCompany=(view==='apply' || view==='desk' && requestedIntakeProfile()) && session.workspaces.length>1;
       if (session.workspaces.length && !chooseCompany) {
         const query=route.params.toString();
         location.replace(Team.hash('w/'+session.workspaces[0].id+'/'+route.page)+(query?'?'+query:''));
@@ -1692,14 +1692,26 @@ async function refresh() {
     if (view === 'team' && Team.current?.role !== 'admin') view = 'account';
     if (view === 'library' && Team.current?.role === 'employee') view = 'desk';
     const connection = $('#connection'), enteringPayment = connection.hidden;
-    Team.syncNav(view);
-    if (!connection.hidden && (enteringPayment || connection.dataset.offline==='true')) checkConnection();
-    for (const id of ['desk','rules','case','account','team','library','contracts','contract']) $('#'+id).hidden = id !== view;
     const paymentView=['desk','case','library','rules'].includes(view);
-    for (const id of ['desk','rules','team','account','library','contracts']) {
+    Team.syncNav(view,paymentView);
+    if (!connection.hidden && (enteringPayment || connection.dataset.offline==='true')) checkConnection();
+    for (const id of ['desk','apply','rules','case','account','team','library','contracts','contract']) $('#'+id).hidden = id !== view;
+    for (const id of ['desk','apply','rules','team','account','library','contracts']) {
       const nav = $('#nav-' + id);
       if (id===view || id==='desk' && paymentView || id==='contracts' && view==='contract') nav.setAttribute('aria-current','page');
       else nav.removeAttribute('aria-current');
+    }
+    const form=$('#upload-form'), host=view==='apply'?$('#apply'):$('#upload-dialog');
+    const moved=form.parentElement!==host;
+    if (moved) host.append(form);
+    if (view==='apply') {
+      prepareIntake();
+      const scope=IntakeProfiles.find(p=>p.key===route.params.get('scope'));
+      if (scope && (moved || form.dataset.scopeIntent!==scope.key)) {
+        $('#upload-profile').value=scope.id;profileChanged();
+      }
+      form.dataset.scopeIntent=scope?.key || '';
+      $('#network-error').hidden=true;return;
     }
     if (view==='contract' || view==='contracts') {
       if (view==='contract') await ContractReviews.detail(contract[1],epoch);
@@ -2204,7 +2216,6 @@ $('#review-form').addEventListener('submit', async event => {
     if (pending===state.review) { button.disabled=false; choices.disabled=false; updateReviewDecision(); }
   }
 });
-$('#new-case').addEventListener('click', () => openIntake());
 $('#supplement-fields').addEventListener('input',()=>{state.key=null; renderIntakeLimits();});
 const fileInput = $('#upload-files');
 const canEditFileList = typeof DataTransfer === 'function';

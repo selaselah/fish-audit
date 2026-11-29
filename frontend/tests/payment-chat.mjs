@@ -1,8 +1,41 @@
 import assert from 'node:assert/strict';
-import {browserInput,inspect,size} from './review-screen.mjs';
+import {readFile} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {browserInput,inspect,openDebugIntake,size} from './review-screen.mjs';
 import {checkFlatRows} from './payment-rows.mjs';
 
 const q=s=>'document.querySelector('+JSON.stringify(s)+')';
+export async function checkPaymentChatProgress(ctx) {
+  const {root,call,evaluate,wait}=ctx,input=browserInput(ctx);
+  assert.ok(!['8000','8010'].includes(new URL(root).port),'live submission uses a disposable local workspace');
+  const dir=resolve('docs/samples/generated/相似合同编号的两方分款');
+  const payment=JSON.parse(await readFile(join(dir,'付款申请.json'),'utf8'));
+  await size(ctx,1440);await call('Page.navigate',{url:root+'/app#desk'});
+  await openDebugIntake(ctx);
+  await input.click(q('#walk-launch'));
+  await wait(q('#walk-dialog')+'.open && !'+q('#walk-save')+'.disabled','feedback on the separate business form');
+  const note='合成走查 · 核对业务提单页的录入位置';
+  await evaluate(q('#walk-text')+'.value='+JSON.stringify(note)+';'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
+  await input.click(q('#walk-save'));await wait('!'+q('#walk-dialog')+'.open','business walkthrough saved');
+  const saved=(await (await fetch(root+'/api/walkthrough')).json()).notes.find(n=>n.text===note);
+  assert.equal(saved.context.screen,'apply');assert.equal(saved.context.intake,'purchase');
+  await evaluate(q('#upload-title')+'.value="合成演练 · 审核进度卡";'+q('#upload-submitter')+'.value="演练经办员";'+
+    q('#upload-department')+'.value="演练采购部";'+q('#payment-payer')+'.value='+JSON.stringify(payment.payer)+';'+
+    q('#payment-total')+'.value='+JSON.stringify(payment.total)+';'+q('#add-payee')+'.click()');
+  await evaluate('for(const [i,row] of '+JSON.stringify(payment.recipients)+'.entries()) for(const [k,v] of Object.entries(row)) {'+
+    'const field=document.querySelectorAll("#payment-rows tr")[i].querySelector("[data-field="+k+"]");field.value=v;field.dispatchEvent(new Event("input",{bubbles:true}));}');
+  const {root:dom}=await call('DOM.getDocument');
+  const {nodeId}=await call('DOM.querySelector',{nodeId:dom.nodeId,selector:'#upload-files'});
+  await call('DOM.setFileInputFiles',{nodeId,files:['合成演练1.pdf','合成演练2.pdf'].map(name=>join(dir,name))});
+  await input.click(q('#submit-files'));
+  await wait(q('#chat-result .chat-progress progress')+'?.getClientRects().length && state.detail.progress>0','server-backed progress inside the first chat card',120000);
+  assert.ok(await evaluate(q('#chat-question')+'.disabled && !'+q('.chat-metric')+' && '+q('.chat-progress progress')+'.value===state.detail.progress && '+q('.chat-progress p')+'.textContent===state.detail.message'));
+  await wait(q('#chat-result h3')+'?.textContent==="付款审核结果" && !'+q('.chat-prompt')+'?.disabled','issued result replaces progress in the same conversation',240000);
+  const id=await evaluate('state.detail.id'), bundle=await (await fetch(root+'/api/cases/'+id+'/reports/1')).json();
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("#chat-result .chat-metric")].map(b=>Number(b.querySelector("strong").textContent))'),
+    ['issue','risk','missing','ok'].map(key=>bundle.report.result.counts[key]));
+  console.log('PASS · 独立业务提单、走查位置、真实分页审核进度和同一对话中的 R1 结果卡');
+}
 export async function checkPaymentChat(ctx,id,live) {
   const {root,call,evaluate,wait}=ctx, input=browserInput(ctx);
   const url=root+'/workpaper/'+id+'?rev=1';
@@ -12,7 +45,9 @@ export async function checkPaymentChat(ctx,id,live) {
   await call('Page.navigate',{url});
   await wait(q('#chat-result h3')+'?.textContent==="付款审核结果" && !'+q('.chat-prompt')+'?.disabled','issued result appears as the first assistant card');
   assert.deepEqual(await evaluate('[...document.querySelectorAll(".chat-metric strong")].map(e=>Number(e.textContent))'),
-    ['issue','risk','missing'].map(s=>bundle.report.result.counts[s]));
+    ['issue','risk','missing','ok'].map(s=>bundle.report.result.counts[s]));
+  assert.equal(await evaluate(q('#chat-result > .chat-byline')+'.textContent'),'审核助手 · R1');
+  assert.equal(await evaluate(q('#chat-result time')+'.dateTime'),bundle.created);
   for (const width of [1440,1024,820,768,390,320]) {
     await size(ctx,width);await evaluate('scrollTo({top:0,behavior:"instant"})');
     await checkFlatRows(ctx,'#payment-row-content > tr',task.payment_request.recipients.length);
@@ -29,6 +64,12 @@ export async function checkPaymentChat(ctx,id,live) {
     }
   }
   await size(ctx,1440);
+  if (bundle.report.result.counts.ok) {
+    await input.click(q('.chat-metric[data-status=ok]'));
+    const matched=bundle.report.findings.find(f=>f.status==='ok');
+    await input.click(q('#chat-result [data-chat-finding="'+matched.id+'"] summary'));
+    await wait(q('#chat-result [data-chat-finding="'+matched.id+'"] a[href*="finding="]')+'?.getClientRects().length','matched checks can be audited from the card');
+  }
   const status=['risk','issue','missing'].find(s=>bundle.report.result.counts[s]>0);
   await input.click(q('.chat-metric[data-status="'+status+'"]'));
   assert.ok(await evaluate('[...document.querySelectorAll("#chat-result .chat-check .chat-severity")].every(x=>x.classList.contains('+JSON.stringify(status)+'))'));
@@ -36,6 +77,9 @@ export async function checkPaymentChat(ctx,id,live) {
   await wait(q('#chat-result .chat-check-body a[href*="finding="]')+'?.getClientRects().length','open finding inside the assistant card');
   await call('Page.navigate',{url:url+'&payrow=1'});
   await wait(q('#chat-result h3')+'?.textContent==="本行审核发现" && !'+q('.chat-prompt')+'?.disabled','row-bound chat');
+  assert.ok(await evaluate(q('#chat-scope')+'.textContent.includes('+JSON.stringify(task.payment_request.recipients[0].name)+')'));
+  assert.equal(await evaluate(q('#chat-result .chat-verdict-scope')+'.textContent'),'整笔建议');
+  assert.equal(await evaluate(q('#chat-result .payment-ai-result .tag')+'.textContent'),await evaluate('statusName('+JSON.stringify(bundle.report.result.verdict)+')'));
   if (live) {
     const history=()=>evaluate('(async()=>{const u=Team.cases()+"/"+state.detail.id+"/reports/1/chat?payrow=1";return (await api(u)).turns})()');
     async function ask(question,kind) {
@@ -69,10 +113,12 @@ export async function checkPaymentChat(ctx,id,live) {
     await inspect(ctx,1440,'#payment-chat','payment-chat-answer');
     await call('Page.reload',{ignoreCache:true});
     await wait(q(sourceTurn)+' && '+q('.chat-turn[data-key="'+follow.key+'"]'),'server-backed conversation survives refresh');
+    assert.equal(await evaluate(q('.chat-scroll')+'.scrollTop'),0,'a saved conversation opens at its audit result');
     await size(ctx,390);
     await input.click(q('#payment-chat-open'));
-    await evaluate(q('.chat-scroll')+'.scrollTop='+q('.chat-scroll')+'.scrollHeight');
-    await wait('!'+q('#chat-result-jump')+'.hidden','the current result is reachable from later replies');
+    await wait('!'+q('#chat-result-jump')+'.hidden && '+q('#chat-result-jump')+'.dataset.target==="latest"','previous replies remain reachable from the card');
+    await input.click(q('#chat-result-jump'));
+    await wait(q('#chat-result-jump')+'.dataset.target==="result" && document.activeElement.matches(".chat-turn:last-child")','the current result is reachable from later replies');
     await input.click(q('#chat-result-jump'));
     assert.ok(await evaluate(q('.chat-scroll')+'.scrollTop===0 && document.activeElement.matches("#chat-result article")'));
     await input.click(q(sourceTurn+' .chat-source'));
@@ -82,6 +128,9 @@ export async function checkPaymentChat(ctx,id,live) {
     await wait(q('#chat-scope')+'?.textContent.includes("第 2 行") && !'+q('.chat-prompt')+'?.disabled','second row visible');
     assert.equal(await evaluate('!!'+q(sourceTurn)),false);
   }
+  await size(ctx,390);await input.click(q('#payment-chat-open'));
+  await input.click(q('#chat-result .chat-whole'));
+  await wait(q('#payment-chat-drawer')+'.open && '+q('#chat-scope')+'.textContent.startsWith("整笔付款") && '+q('#chat-result h3')+'.textContent==="付款审核结果"','switch from a row to the whole verdict inside chat');
   await call('Page.navigate',{url:root+'/app#contracts'});await wait('!'+q('#contracts')+'.hidden','manual contracts open');
   assert.ok(await evaluate(q('#payment-chat')+'.hidden && !'+q('#payment-chat-drawer')+'.open'));
   console.log('PASS · 右侧 AI 对话、审核卡片筛选、整笔与本行隔离、手机抽屉和六种宽度'+(live?'、真实问答与原件回查':''));

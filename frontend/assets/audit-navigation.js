@@ -1,4 +1,4 @@
-// The palette enumerates the current user's visible navigation and the selected workpaper only.
+// The palette uses the current workspace's navigation and the selected workpaper.
 (() => {
   const dialog = $('#quick-dialog'), input = $('#quick-query'), results = $('#quick-results');
   const trigger = $('#quick-open');
@@ -78,17 +78,21 @@
         }
       }
     }
-    if (visible($('#new-case'))) add('工作区','新建付款申请','plus-lg',()=>$('#new-case').click(), '', '上传 PDF Word 图片 发票 合同');
-    if (visible($('#desk'))) {
+    const inDesk=visible($('#desk'));
+    if (inDesk) {
       for (const [filter,label,icon,words] of [['processing','查看处理中任务','clock-history','进度 中断'],['pending_review','查看待复核任务','clipboard-check','人工 问题 风险 缺件'],['returned','查看已驳回任务','exclamation-diamond','退回 补件'],['approved','查看已通过任务','shield-check','通过']]) {
         const button=document.querySelector('[data-metric="'+filter+'"]');
         if (visible(button)) add('工作区',label,icon,()=>{button.click();button.focus();},button.querySelector('strong').textContent+' 项',words);
       }
     }
     if (visible($('#contract-new'))) add('工作区','登记合同','plus-lg',()=>ContractReviews.openIntake());
-    for (const [key,icon] of [['desk','card-checklist'],['contracts','journal-text'],['library','search'],['rules','journal-text'],['team','clipboard-check'],['account','shield-check']]) {
+    for (const [key,icon] of [['desk','card-checklist'],['apply','plus-lg'],['contracts','journal-text'],['library','search'],['rules','journal-text'],['team','clipboard-check'],['account','shield-check']]) {
       const anchor=$('#nav-'+key);
-      if (visible(anchor)) add('导航',anchor.textContent.trim(),icon,()=>{anchor.focus();anchor.click();});
+      const deskTool=inDesk && !anchor.hidden && anchor.closest('#payment-subnav');
+      if (visible(anchor) || deskTool) add('导航',anchor.textContent.trim(),icon,()=>{
+        if (visible(anchor)) anchor.focus();
+        anchor.click();
+      });
     }
     return all;
   }

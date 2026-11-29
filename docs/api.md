@@ -336,6 +336,8 @@ H05 还列有对应的成功回单、款项用途、交易状态及日期字段�
 
 本机服务的 `GET /api/walkthrough` 返回 `{"notes":[...]}`，按保存时间倒序排列。每条含 `id`、UTC 时间 `created`、意见 `text` 和页面定位 `context`。工作台可带 `queue=processing/pending_review/returned/approved`。资料处理面板使用 `dialog=checkpoint-dialog` 和所选控件的 `anchor`。在同一台机器上工作的 Codex 可直接读取这一清单。[本机走查清单](http://127.0.0.1:8000/api/walkthrough)
 
+业务人员在独立提单页记录意见时，`context.screen` 为 `apply`，`intake` 记录所选付款核对范围。回访链接恢复该企业、范围及所选控件。
+
 向同一地址 POST JSON 可保存意见。`id` 为前端生成的 32 位小写十六进制编号，`text` 为 1 至 2000 字。定位字段按页面校验，底稿记录关联案件、版次、原页等编号。首次写入返回 201，重试相同内容返回已有记录及 200，同一编号提交不同内容返回 409。走查记录与审计签收、原件和底稿版本分别存储。
 
 原图意见的 `context` 指定 `screen=case`、`case_id`、`rev`、`dialog=page-dialog`、`doc`、`page` 和 `page_point`。`page_point` 含 `x`、`y` 两个 0 至 10000 的整数，以及 64 位小写十六进制的 `page_sha256`。坐标从归档页图左上角起算，右下角为 (10000, 10000)，与显示缩放和旋转无关。服务器按版次比对图谱页面节点和页图登记的摘要。位置格式有误或同时指定控件、原行、业务定位参数时返回 400，找不到该版页时返回 404，摘要不符返回 409。

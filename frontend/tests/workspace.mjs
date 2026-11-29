@@ -1,4 +1,5 @@
 // Exercise the real registration, invitation and workspace navigation in an isolated browser and database.
+import {openDebugIntake} from './review-screen.mjs';
 import assert from 'node:assert/strict';
 import {spawn, execFileSync} from 'node:child_process';
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
@@ -295,6 +296,10 @@ try {
     await checkPaymentDesk({root,call,evaluate,wait},walkthroughCase || pointWorkspace.case,pointWorkspace?.workspace,true);
     if (manyRows) await checkManyRowTabs({root,call,evaluate,wait},manyRows);
     await checkContractModules({root,call,evaluate,wait},pointWorkspace?.workspace);
+    if (walkthroughLocal && process.argv.includes('--live')) {
+      const {checkPaymentChatProgress}=await import('./payment-chat.mjs');
+      await checkPaymentChatProgress({root,call,evaluate,wait});
+    }
   } else if (pointCase) {
     await checkPagePoints({root,call,evaluate,wait},pointCase);
   } else if (isolatedEntry) {
@@ -537,11 +542,9 @@ try {
       assert.ok(Math.abs(phases.reduce((sum,f)=>sum+Number(f.stage.share),0)-100)<1e-8);
     }
     if (!phases.length) assert.ok(phaseChecks.length && phaseChecks.every(f=>f.status==='missing'));
-    await wait('typeof Team!=="undefined" && Team.session && document.querySelector("#intake-scopes input") && document.querySelector("#new-case")?.getClientRects().length','new audit');
-    await evaluate('document.querySelector("#new-case").click()');
-    await wait('document.querySelector("#upload-dialog")?.open','audit scope picker');
+    await openDebugIntake({call,evaluate,wait});
     await evaluate('document.querySelector(\'#intake-scopes input[value="cn-contract-performance/v1"]\').click()');
-    assert.ok(await evaluate('document.querySelector("#profile-note").textContent.includes("质保期满确认单")'));
+    assert.ok(await evaluate('document.querySelector("#profile-note").textContent.includes("分批交付")'));
     await call('Page.navigate',{url:root+'/workpaper/'+performanceCase+'?rev='+task.rev});
     await wait('!!document.querySelector(".performance-panel .performance-overview")','contract performance report');
     const summary='document.querySelector(".performance-overview")';
@@ -2330,16 +2333,16 @@ try {
     console.log('PASS · Six viewports, inbox search, finding-to-account provenance and permanent revision/source links');
   } else {
     await call('Page.navigate',{url:root+'/?scene=inspection#workflow'});
-    await wait('!!document.querySelector(\'#workflow a[href="/app?new=contract"]\')','product intake');
-    await evaluate('document.querySelector(\'#workflow a[href="/app?new=contract"]\').click()');
+    await wait('!!document.querySelector(\'#workflow a[href="/app#apply?scope=contract"]\')','product intake');
+    await evaluate('document.querySelector(\'#workflow a[href="/app#apply?scope=contract"]\').click()');
     await wait('document.querySelector("#account input[name=password]") !== null', 'login');
-    assert.ok(await evaluate('!document.querySelector("#upload-dialog").open && new URL(location.href).searchParams.get("new")==="contract"'));
+    assert.ok(await evaluate('!document.querySelector("#upload-dialog").open && location.hash==="#apply?scope=contract"'));
     await click('创建企业账号');
     const password = 'synthetic-ui-only-123';
     await entry({workspace:'合成演练 · 青岚商贸', name:'林审计', login:'ui.owner',password});
-    await wait('document.querySelector("#upload-dialog")?.open && !location.search','contract intake after joining workspace');
+    await wait('document.querySelector("#apply #upload-form") && !location.search','contract intake after joining workspace');
     assert.equal(await evaluate('document.querySelector("#intake-scopes input:checked").value'),'cn-contract-performance/v1');
-    await evaluate('document.querySelector("#upload-dialog [data-close]").click()');
+    await evaluate('document.querySelector("#apply .back").click()');
     await wait('!!document.querySelector("#nav-team")?.getClientRects().length && location.hash.endsWith("/desk")','admin workspace');
     const first = await evaluate('location.hash');
     await click('企业成员');
@@ -2352,6 +2355,14 @@ try {
     await wait('location.hash.endsWith("/desk") && location.hash!=='+JSON.stringify(first),'second enterprise');
     await evaluate('document.querySelector("#nav-account").click()');
     await wait('document.querySelectorAll("#account-panel .line a").length===2','two companies');
+    await call('Page.navigate',{url:root+'/app#apply?scope=travel'});
+    const firstIntake=first.replace('/desk','/apply?scope=travel');
+    const choose='document.querySelector('+JSON.stringify('#account-panel a[href="'+firstIntake+'"]')+')';
+    await wait(choose+' && '+choose+'.textContent==="在此新建"','select a company for this application');
+    await evaluate(choose+'.click()');
+    await wait('document.querySelector("#apply #upload-profile")?.value==="cn-travel-reimbursement/v1" && location.hash==='+JSON.stringify(firstIntake),'scope survives multi-company selection');
+    await evaluate('document.querySelector("#nav-account").click()');
+    await wait('document.querySelectorAll("#account-panel .line a").length===2','account after selecting the business form');
     await click('退出登录');
     await wait('!!document.querySelector("#account-panel input[name=password]")','logout');
     await call('Page.navigate',{url:invite});
@@ -2360,8 +2371,11 @@ try {
     await entry({name:'余经办',login:'ui.employee',password});
     await wait('location.hash==='+JSON.stringify(first)+' && !document.querySelector("#desk").hidden && document.querySelector("#nav-team").hidden','employee workspace');
     await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
-    await evaluate('document.querySelector("#new-case").click()');
-    await wait('document.querySelector("#upload-dialog").open && document.querySelector("#upload-files").multiple','mobile intake');
+    assert.ok(await evaluate('document.querySelector("#desk-debug").hidden && document.querySelector("#payment-subnav").hidden && !document.querySelector("#nav-apply").hidden'));
+    await evaluate('document.querySelector("#quick-open").click();const query=document.querySelector("#quick-query");query.value="证据检索";query.dispatchEvent(new Event("input"))');
+    assert.equal(await evaluate('document.querySelectorAll("#quick-results .quick-option").length'),0);
+    await evaluate('document.querySelector("#quick-close").click();document.querySelector("#nav-apply").click()');
+    await wait('document.querySelector("#apply #upload-files")?.multiple && document.querySelector("#desk").hidden','mobile business intake');
     assert.ok(await evaluate('document.documentElement.scrollWidth<=window.innerWidth+1'), 'mobile overflow');
     console.log('PASS · Admin registration, enterprise switching, one-use invitation, employee login and mobile intake');
     if (process.argv.includes('--live')) {

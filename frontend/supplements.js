@@ -17,12 +17,12 @@ function resetIntake() {
   profileChanged();
 }
 
-function openIntake(parent=null) {
+function prepareIntake(parent=null) {
   if ((state.intakeParent?.id || null) !== (parent?.id || null)) {
     resetIntake();
     if (parent) {
       const decision = parent.decisions.find(d=>d.rev===parent.rev && d.decision==='return');
-      if (!decision) return;
+      if (!decision) return false;
       state.intakeParent = {id:parent.id,rev:decision.rev};
       $('#upload-heading').textContent = '提交补件';
       $('#upload-title').value = parent.title.slice(0,94)+' · 补件';
@@ -48,7 +48,11 @@ function openIntake(parent=null) {
   if (Team.current) $('#upload-submitter').value=Team.session.user.name;
   const payment=!$('#payment-entry').disabled;
   $('#upload-submitter').required=payment;$('#upload-department').required=payment;
-  $('#upload-dialog').showModal();
+  return true;
+}
+
+function openIntake(parent=null) {
+  if (prepareIntake(parent)) $('#upload-dialog').showModal();
 }
 
 function renderSupplementFamily(detail, revision) {

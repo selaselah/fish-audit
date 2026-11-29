@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {browserInput,inspect,size} from './review-screen.mjs';
+import {browserInput,inspect,openDeskTool,size} from './review-screen.mjs';
 
 export async function checkWalkthrough(ctx,caseId,scratch) {
   const {root,call,evaluate,wait}=ctx;
@@ -157,13 +157,13 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     await mouse('#walk-select');await mouse('#walk-copy');
     assert.ok((await evaluate('window.walkTestCopy')).includes(entries[1].text),'leave selection to export the complete list');
     await press(historyLink);await wait(q('#upload-dialog')+'?.open && '+q('#upload-profile')+'.value==="cn-bank-contract-payment/v1"','return to the chosen intake');
-    await mouse('#upload-dialog [data-close]');await wait('!'+q('#upload-dialog')+'.open && '+q('body > #walk-launch'),'back at the workbench');
+    await mouse('#upload-dialog [data-close]');await wait('!'+q('#upload-dialog')+'.open && '+q('#desk-feedback > #walk-launch'),'back at the workbench');
     await size(ctx,1440);await open();await dock();
     await type('请在台账里显示原件数量。');
     await evaluate(q('#walk-text')+'.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",isComposing:true,bubbles:true,cancelable:true}));true');
     assert.ok(await evaluate(q('#walk-rail')+'.matches(":popover-open")'),'dismissing a Chinese input candidate leaves the side panel open');
     const position=await evaluate(q('#walk-location')+'.textContent');
-    await mouse('#nav-rules');await wait('!'+q('#rules')+'.hidden','navigate the site beside the recorder');
+    await openDeskTool(ctx,'规则依据');await wait('!'+q('#rules')+'.hidden','navigate the site beside the recorder');
     assert.equal(await evaluate(q('#walk-text')+'.value'),'请在台账里显示原件数量。');
     assert.equal(await evaluate(q('#walk-location')+'.textContent'),position);
     await mouse('#walk-save');await wait(q('#walk-status')+'.textContent.includes("已保存")','stay open after saving');
@@ -181,15 +181,15 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     await wait('!document.body.classList.contains("walk-docked")','Escape closes the focused recorder');
     await open();assert.equal(await evaluate(q('#walk-text')+'.value'),'规则目录草稿');
     await dock();await mouse('#nav-desk');await wait('!'+q('#desk')+'.hidden','change the intended location');
-    await mouse('#walk-pick');await mouse('#new-case');
-    assert.ok(!(await evaluate(q('#upload-dialog')+'.open')),'picking an intake button only records its location');
+    await mouse('#walk-pick');await mouse('#queue-all');
+    assert.ok(await evaluate(q('#walk-text')+'.value==="规则目录草稿"'),'picking a queue keeps the draft');
     await mouse('#walk-close');await open();
     assert.equal(await evaluate(q('#walk-text')+'.value'),'规则目录草稿');
-    assert.match(await evaluate(q('#walk-location')+'.textContent'),/审核工作台.*新建付款申请/);
-    await press('#walk-close');await mouse('#nav-rules');await wait('!'+q('#rules')+'.hidden','return to rules');await open();
+    assert.match(await evaluate(q('#walk-location')+'.textContent'),/审核工作台.*全部审核任务/);
+    await press('#walk-close');await openDeskTool(ctx,'规则依据');await wait('!'+q('#rules')+'.hidden','return to rules');await open();
     assert.equal(await evaluate(q('#walk-text')+'.value'),'','repinned draft follows the intended desk control');
     await type('规则依据还有一条意见');await dock();await mouse('#nav-desk');
-    await wait('!'+q('#desk')+'.hidden','desk has its own unsaved draft');await mouse('#walk-pick');await mouse('#new-case');
+    await wait('!'+q('#desk')+'.hidden','desk has its own unsaved draft');await mouse('#walk-pick');await mouse('#queue-all');
     await mouse('#walk-save');await wait(q('#walk-status')+'.textContent.includes("已保存")','save the repinned note');
     assert.equal(await evaluate(q('#walk-text')+'.value'),'规则目录草稿','destination draft survives the other note');
     await press('#walk-close');

@@ -12,6 +12,7 @@ let owner;
 const openModals = [];
 const narrow = matchMedia('(max-width:650px)');
 const comparison = document.getElementById('revision-comparison');
+const deskBanner=document.getElementById('desk-banner');
 const timingTools=document.createElement('div');
 timingTools.className='signer-mobile-tools'; timingTools.hidden=true;
 const openTiming=document.createElement('button'); openTiming.type='button';
@@ -51,7 +52,8 @@ function placeLauncher() {
   } else timingAction=null;
   const chat=document.querySelector('#case:not([hidden]) #payment-review-desk.combined') && !document.getElementById('payment-chat')?.hidden;
   const chatSlot=chat && document.getElementById(matchMedia('(max-width:1000px)').matches?'payment-mobile-feedback':'chat-feedback');
-  const host = top || bar || tools || (inTiming?timingTools:chatSlot || defaultHost);
+  const deskSlot=deskBanner && !deskBanner.hidden && document.getElementById('desk-feedback');
+  const host = top || bar || tools || (inTiming?timingTools:chatSlot || deskSlot || defaultHost);
   if (top === owner && launcher.isConnected && (top ? top.contains(launcher) : launcher.parentElement === host)) return;
   owner = top;
   if (!top) host.append(launcher);
@@ -76,11 +78,12 @@ addEventListener('payment-chat-visibility',placeLauncher);
 placeLauncher();
 // Navigation can remove an open workpaper dialog without dispatching its close or toggle event.
 const placement = new MutationObserver(records => {
-  if (!launcher.isConnected || owner && !owner.isConnected ||
+  if (!launcher.isConnected || owner && !owner.isConnected || records.some(r=>r.target===deskBanner) ||
       narrow.matches && (document.getElementById('payment-proof') || document.getElementById('signer-timing') ||
         records.some(r=>r.target===comparison || r.type==='attributes'))) placeLauncher();
 });
 placement.observe(document.body,{childList:true,subtree:true});
+if (deskBanner) placement.observe(deskBanner,{attributes:true,attributeFilter:['hidden']});
 if (comparison) {
   placement.observe(comparison.closest('#case'),{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','data-out-of-stage']});
   narrow.addEventListener('change',placeLauncher);
@@ -108,6 +111,11 @@ function returnToControl() {
   if (!anchor || !/^[a-zA-Z][a-zA-Z0-9_-]{0,95}$/.test(anchor)) return;
   jumpRoute=route;
   const [path,query]=url.hash.split('?'), params=new URLSearchParams(query);
+  let targetId=anchor==='case'?'case-title':anchor;
+  if (path==='#desk' || path.endsWith('/desk')) {
+    if (['payment-subnav','payment-ledger-link'].includes(anchor)) targetId='queue-all';
+    if (['nav-library','nav-rules'].includes(anchor)) targetId='quick-open';
+  }
   const comparison=anchor.startsWith('revision-') && params.get('view')==='revision-comparison'
     ? document.getElementById('revision-comparison') : null;
   const board=params.get('view')==='board-decision' && anchor.startsWith('board-');
@@ -140,7 +148,14 @@ function returnToControl() {
     if (comparison && (url.hash!==location.hash || comparison.dataset.caseId!==path.split('/').at(-1) ||
         comparison.dataset.rev!==params.get('rev') || comparison.dataset.prior!==params.get('prior') ||
         (params.has('entry') && comparison.dataset.entry!==params.get('entry')))) return false;
-    const el = document.getElementById(anchor==='case'?'case-title':anchor);
+    let el = document.getElementById(targetId);
+    if (anchor==='new-case' && (path==='#desk' || path.endsWith('/desk')) && !document.getElementById('desk').hidden) {
+      const debug=document.getElementById('desk-debug');
+      if (debug.hidden) {
+        const business=document.getElementById('nav-apply');
+        el=business.hidden?document.getElementById('queue-all'):business;
+      } else if (!debug.open) debug.open=true;
+    }
     if (anchor==='payment-row-proof') {
       const sheet=document.getElementById('payment-sheet');
       if (!params.get('payrow') || url.hash!==location.hash || sheet?.dataset.caseId!==path.split('/').at(-1) ||

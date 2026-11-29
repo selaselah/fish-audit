@@ -330,7 +330,7 @@ export async function checkPaymentQuality(ctx,cid) {
     }
     assert.equal((await json('/api/walkthrough')).notes.length,2);
     await go(root+'/app#desk');
-    await wait(visible('#desk')+' && '+visible('body > #walk-launch'),'desk recorder after removing the open workpaper dialog');
+    await wait(visible('#desk')+' && '+visible('#desk-feedback > #walk-launch'),'desk recorder after removing the open workpaper dialog');
     await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','notebook');
     await click('#walk-saved');await wait(visible('#walk-history li a'),'saved version and original');
     await evaluate('Object.defineProperty(navigator.clipboard,"writeText",{configurable:true,value:async text=>{window.qualityHandoff=text}});true');

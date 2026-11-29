@@ -1,3 +1,4 @@
+import {openDebugIntake} from './review-screen.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {writeFile} from 'node:fs/promises';
@@ -102,9 +103,9 @@ export async function checkTrialLog({root,call,wait,evaluate},cid,revision) {
 
 export async function checkIntakeScopes({root,call,wait,evaluate}) {
   await call('Page.navigate',{url:root+'/#workflow'});
-  await wait(q('#workflow a[href="/app?new=contract"]')+'?.offsetWidth>0','contract intake on product home');
-  await evaluate(q('#workflow a[href="/app?new=contract"]')+'.click()');
-  await wait(q('#upload-dialog')+'?.open && '+q('#intake-scopes input')+'?.offsetWidth>0','native scope group');
+  await wait(q('#workflow a[href="/app#apply?scope=contract"]')+'?.offsetWidth>0','contract intake on product home');
+  await evaluate(q('#workflow a[href="/app#apply?scope=contract"]')+'.click()');
+  await wait(q('#apply #intake-scopes input')+'?.offsetWidth>0','native scope group on the business page');
   assert.equal(await evaluate(q('#intake-scopes input:checked')+'.value'),'cn-contract-performance/v1');
   assert.ok(await evaluate('!location.search && !document.querySelector("#upload-files").files.length'));
   for (const width of widths) {
@@ -115,23 +116,24 @@ export async function checkIntakeScopes({root,call,wait,evaluate}) {
     for (let i=0;i<4;i++) {
       assert.equal(await evaluate(q('#upload-profile')+'.value'),radios[i]);
       assert.equal(await evaluate(q('#intake-scopes input:checked')+'.value'),radios[i]);
-      if (i===1) {
+      if (radios[i]==='cn-contract-performance/v1') {
         await screenshot(call,'intake-scope',width);
         await evaluate(q('.intake-requirements > summary')+'.click()');
-        assert.ok(await evaluate(q('#profile-note')+'.offsetWidth>0 && '+q('#profile-note')+'.textContent.includes("质保期满确认单")'));
+        assert.ok(await evaluate(q('#profile-note')+'.offsetWidth>0 && '+q('#profile-note')+'.textContent.includes("分批交付")'));
         await evaluate(q('.intake-requirements > summary')+'.click()');
         await evaluate(q('#intake-scopes input:checked')+'.focus()');
       }
       for (const type of ['keyDown','keyUp']) await call('Input.dispatchKeyEvent',{type,key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
     }
     assert.equal(await evaluate(q('#upload-profile')+'.value'),radios[0]);
-    assert.ok(await evaluate('[...document.querySelectorAll(".intake-scope")].every(n=>n.offsetWidth>=44&&n.offsetHeight>=44) && document.querySelector("#upload-dialog").scrollWidth<=document.querySelector("#upload-dialog").clientWidth'));
+    assert.ok(await evaluate('[...document.querySelectorAll(".intake-scope")].every(n=>n.offsetWidth>=44&&n.offsetHeight>=44) && document.querySelector("#apply").scrollWidth<=document.querySelector("#apply").clientWidth'));
   }
-  await evaluate(q('#upload-dialog [data-close]')+'.click()');
+  await evaluate(q('#apply .back')+'.click()');
+  await wait('!'+q('#desk-banner')+'.hidden','leave the business page');
   await call('Page.reload',{ignoreCache:true});
-  await wait(q('#new-case')+'?.offsetWidth>0','normal desk entry');
+  await wait(q('#desk-banner')+'?.hidden===false','normal desk entry');
   assert.ok(await evaluate('!document.querySelector("#upload-dialog").open'));
-  await evaluate(q('#new-case')+'.click()');
+  await openDebugIntake({call,evaluate,wait});
   assert.equal(await evaluate(q('#intake-scopes input:checked')+'.value'),'cn-procurement-full-settlement/v1');
   console.log('PASS · 首页预选履约审计，普通新建、四类范围、键盘与触控');
 }

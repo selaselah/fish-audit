@@ -69,7 +69,7 @@ export async function checkInstallmentCount(ctx,cid) {
     assert.deepEqual([field.anchor,field.params,field.rev],[selector.slice(1),{view:'payment-checks',stage:plan.id},rev]);
     assert.deepEqual([page.doc,page.page,page.line,page.raw_ref,page.rev],[r.doc,1,r.line,ref,rev]);
     async function notebook() {
-      await go(root+'/app#desk');await wait(visible('#desk')+' && '+visible('body > #walk-launch'),'workbench');
+      await go(root+'/app#desk');await wait(visible('#desk')+' && '+visible('#desk-feedback > #walk-launch'),'workbench');
       await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','notebook');
       await click('#walk-saved');await wait(visible('#walk-history a'),'notes list');
     }

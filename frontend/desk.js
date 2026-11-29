@@ -81,7 +81,7 @@ function contractPreview(report, task) {
 
 const Desk = {
   page: 1, libraryPage: 1, search: '', status: 'verified', fingerprint: '', debounce: 0,
-  previewRequest: null, previewSequence:[], view:'board', verdict:'', lane:'', queryKey:'',
+  previewRequest: null, previewSequence:[], view:'list', verdict:'', lane:'', queryKey:'',
   laneLabels:{reject:'建议不通过',review:'需要人工校验',pass:'建议通过',pending:'尚无建议'},
   tenantPath(resource) { return (Team.current ? '/api/w/'+Team.current.id : '/api')+'/'+resource; },
   reset() {
@@ -116,7 +116,7 @@ const Desk = {
     const params=Team.route().params;
     if (status==='all') params.delete('queue'); else params.set('queue',status);
     history.replaceState(history.state,'',Team.hash('desk'+(params.size?'?'+params:'')));
-    state.filter=status; this.page=1; this.fingerprint=''; refresh();
+    state.filter=status; this.verdict=''; this.page=1; this.fingerprint=''; refresh();
   },
   setView(view, verdict='') {
     this.view=view; this.verdict=verdict; this.page=1;
@@ -127,7 +127,7 @@ const Desk = {
     const list=$('#case-list');
     if (!data.total) {
       list.replaceChildren(el('p',state.filter==='all' && !$('#case-search').value && !$('#desk-profile').value ?
-        '还没有任务，选择「新建付款申请」上传资料。' : '当前筛选条件下没有任务。','empty'));
+        '尚未收到付款审核任务。' : '当前筛选条件下没有任务。','empty'));
       return;
     }
     const lanes=Object.keys(this.laneLabels).filter(id=>id!=='pending' || data.lanes[id].total)
@@ -172,7 +172,7 @@ const Desk = {
       }
       if (!lane.cases.length) col.append(el('p','暂无任务','lane-empty'));
       if (lane.total>lane.cases.length) {
-        const more=action('查看全部 '+count+' 项',()=>{ this.setView('list',id); $('#desk-views [data-desk-view=list]').focus(); },'lane-more');
+        const more=action('查看全部 '+count+' 项',()=>{ this.setView('list',id); $('#case-search').focus(); },'lane-more');
         more.setAttribute('aria-label',more.textContent+'，'+label); more.dataset.moreLane=id; col.append(more);
       }
       board.append(col);
@@ -345,7 +345,7 @@ const Desk = {
     const chip=$('#verdict-filter');
     chip.hidden=!this.verdict; chip.replaceChildren();
     if (this.verdict) {
-      const clear=action(this.laneLabels[this.verdict],()=>{ this.setView('list'); $('#desk-views [data-desk-view=list]').focus(); },'verdict-chip');
+      const clear=action(this.laneLabels[this.verdict],()=>{ this.setView('list'); $('#case-search').focus(); },'verdict-chip');
       clear.setAttribute('aria-label','移除建议筛选：'+this.laneLabels[this.verdict]); clear.append(glyph('x-lg')); chip.append(clear);
     }
     const focus=document.activeElement;
@@ -381,7 +381,7 @@ const Desk = {
     this.pager('library-pager',data,page=>{this.libraryPage=page; refresh();},'条引文');
   },
   bind() {
-    try { if (localStorage.getItem('fish-audit-desk-view')==='list') this.view='list'; } catch {}
+    try { if (localStorage.getItem('fish-audit-desk-view')==='board') this.view='board'; } catch {}
     const density=$('#desk-density'), list=$('#case-list');
     try { density.checked=localStorage.getItem('fish-audit-card-details')==='expanded'; } catch {}
     const showDetails=()=>list.dataset.density=density.checked?'expanded':'compact';
@@ -395,6 +395,9 @@ const Desk = {
       returned:'exclamation-diamond',approved:'shield-check'};
     for (const button of document.querySelectorAll('[data-metric]')) button.querySelector('span').prepend(glyph(icons[button.dataset.metric]));
     const options=$('#desk-filters');
+    const debug=$('#desk-debug');
+    document.addEventListener('pointerdown',event=>{if (debug.open && !debug.contains(event.target)) debug.open=false;});
+    debug.addEventListener('keydown',event=>{if (event.key==='Escape') {debug.open=false;debug.querySelector('summary').focus();}});
     const update=()=>{this.page=1; this.updateFilterBadge(); refresh();};
     const changeObject=()=>{
       const params=Team.route().params;

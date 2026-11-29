@@ -79,7 +79,7 @@ export async function checkPartyReadings(ctx,cid) {
       body:JSON.stringify({id:'3'.repeat(32),text,context:{...c,...changes}})});assert.equal(res.status,status);
   }
   async function returnToPin() {
-    await go(root+'/app#desk');await wait(visible('body > #walk-launch')+' && '+visible('#desk'),'desk');
+    await go(root+'/app#desk');await wait(visible('#desk-feedback > #walk-launch')+' && '+visible('#desk'),'desk');
     await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','saved walkthrough');
     await click('#walk-saved');const link='#walk-history a[href*="walkat='+card.slice(1)+'"]';
     await wait(visible(link),'link to source at saved revision');

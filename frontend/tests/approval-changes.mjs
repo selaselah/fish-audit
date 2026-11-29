@@ -86,7 +86,7 @@ export async function checkApprovalChange(ctx,task,report,rev,item) {
     assert.equal(field.anchor,button(changed).slice(1));assert.deepEqual(field.params,{view:'payment-checks',stage:id});
     assert.deepEqual([page.raw_ref,page.line,page.doc,page.rev],[last,row(last).line,row(last).doc,rev]);
     async function book() {
-      await go(root+'/app#desk');await wait(visible('body > #walk-launch')+' && '+visible('#desk'),'workbench');await click('#walk-launch');
+      await go(root+'/app#desk');await wait(visible('#desk-feedback > #walk-launch')+' && '+visible('#desk'),'workbench');await click('#walk-launch');
       await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','notes');await click('#walk-saved');await wait(visible('#walk-history li a'),'history');
     }
     await book();await evaluate('Object.defineProperty(navigator.clipboard,"writeText",{configurable:true,value:async t=>{window.copied=t}});true');

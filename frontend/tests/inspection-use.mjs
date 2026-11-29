@@ -148,7 +148,7 @@ export async function checkInspectionUse(ctx,cid) {
       await click('#walk-save');await wait('!'+q('#walk-dialog')+'.open','persist feedback');
     }
     const notebook=async()=>{
-      await go(root+'/app#desk');await wait(visible('#desk')+' && '+visible('body > #walk-launch'),'workbench');
+      await go(root+'/app#desk');await wait(visible('#desk')+' && '+visible('#desk-feedback > #walk-launch'),'workbench');
       await click('#walk-launch');await wait(q('#walk-dialog')+'?.open && !'+q('#walk-saved')+'.disabled','notebook');
       await click('#walk-saved');await wait(visible('#walk-history li a'),'saved links');
     };
