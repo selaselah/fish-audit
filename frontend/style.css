@@ -1562,8 +1562,8 @@ button.mandate-day.signing-day[aria-pressed=true] { box-shadow:inset 0 0 0 1px c
 .payment-total strong { font:600 clamp(1.28rem,2vw,1.85rem)/1.3 var(--font-number); }
 #payment-sheet h3 { padding:14px 0 6px; color:var(--muted); font-size:.88rem; }
 .payment-payees { margin:0; padding:0; list-style:none; }
-.payment-payees > li { padding:10px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
-.payee-amount { text-align:end; font-variant-numeric:tabular-nums; }
+.payment-payees > li { padding:10px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; flex-wrap:wrap; align-items:flex-start; }
+.payee-amount { flex:0 0 auto; max-width:100%; text-align:end; font-variant-numeric:tabular-nums; }
 .payee-amount a { display:block; }
 .payee-name summary { padding:4px 0; font-size:.85rem; }
 .request-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 12px; }
@@ -1583,4 +1583,25 @@ button.mandate-day.signing-day[aria-pressed=true] { box-shadow:inset 0 0 0 1px c
   .payment-sheet-head { flex-wrap:wrap; }
   .payment-total { text-align:start; }
   .recipient-entry .recipient-remove { min-height:44px; inset:-40px 0 auto auto; }
+}
+
+.payment-row-controls { display:grid; grid-template-columns:max-content minmax(0,26rem) 44px 44px; justify-content:start; align-items:center; gap:6px; padding:12px 0; }
+.payment-row-controls label { margin:0 4px 0 0; color:var(--secondary); font-size:.86rem; font-weight:600; }
+.payment-row-controls select { min-width:0; width:100%; min-height:44px; text-overflow:ellipsis; }
+.row-step { display:grid; place-items:center; padding:0; width:44px; height:44px; }
+#payment-row-previous .ui-glyph { transform:rotate(90deg); }
+#payment-row-next .ui-glyph { transform:rotate(-90deg); }
+.payment-row-message { margin:0 0 8px; }
+.payment-payees .row-name-button { border:0; padding:3px 0; background:transparent; color:var(--accent); min-height:32px; font-weight:600; text-align:start; overflow-wrap:anywhere; }
+.row-source-links { display:flex; flex-wrap:wrap; gap:4px 14px; padding-top:4px; font-size:.86rem; }
+.payee-name { flex:1 1 8rem; min-width:0; }
+.payee-name > strong { display:block; }
+.payee-amount small { display:block; color:var(--muted); }
+.payment-payees.long-row-list { max-height:22rem; overflow:auto; overscroll-behavior:contain; }
+.payment-ledger-title { display:flex; align-items:center; flex-wrap:wrap; gap:0 12px; }
+.payment-ledger-title button { font-size:.83rem; }
+@media (max-width:650px) {
+  .payment-row-controls { grid-template-columns:minmax(0,1fr) 44px 44px; justify-content:stretch; }
+  .payment-row-controls label { grid-column:1/-1; }
+  .payment-payees .row-name-button,.row-source-links a { min-height:44px; display:inline-flex; align-items:center; }
 }

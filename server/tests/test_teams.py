@@ -73,6 +73,21 @@ class EnterpriseFlow(unittest.TestCase):
         self.assertNotIn("000100",owner.get("/api/w/"+wid+"/inbox?object=payment").get_data(as_text=True))
         self.assertIn(outsider.post(endpoint,headers=external,data=form()).status_code,(403,404))
         self.assertEqual(outsider.get("/api/w/"+other+"/cases/"+cid).status_code,404)
+        self.worker.run(self.store.claim())
+        endpoint=f"/api/w/{wid}/walkthrough"
+        note={"id":"b"*32,"text":"请核对第二付款行。","context":{"screen":"case","case_id":cid,"rev":1,"tab":"report","payrow":"2","anchor":"file-progress"}}
+        first_check=owner.get(f"/api/w/{wid}/cases/{cid}/reports/1").json["payment_rows"][0]["checks"][0]
+        for bad,status in [({"payrow":"3"},404),({"payrow":"d01"},404),({"payrow":"101"},400),({"rev":9},404),
+                           ({"params":{"finding":first_check}},409),({"doc":"d01","page":1},409)]:
+            self.assertEqual(owner.post(endpoint,headers=headers,json={**note,"context":{**note["context"],**bad}}).status_code,status)
+        self.assertEqual(owner.post(endpoint,headers=headers,json=note).status_code,201)
+        self.assertEqual(owner.get(endpoint).json["notes"][0]["context"],note["context"])
+        self.assertEqual(outsider.get("/api/w/"+other+"/walkthrough").json["notes"],[])
+        paper=f"/w/{wid}/workpaper/{cid}"
+        self.assertEqual(owner.get(paper+"?payrow=2").status_code,400)
+        self.assertEqual(owner.get(paper+"?rev=1&payrow=1&payrow=2").status_code,400)
+        self.assertEqual(owner.get(paper+"?rev=1&rev=2&payrow=2").status_code,400)
+        self.assertIn("payrow=2",owner.get(paper+"?rev=1&payrow=2").headers["Location"])
 
     def checked_invoice(self,client,wid,headers,key):
         cid = self.submit(client,wid,headers,key)

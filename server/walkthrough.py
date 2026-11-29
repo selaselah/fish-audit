@@ -5,6 +5,7 @@ import re
 
 import payment_amendments
 import payment_execution
+import payment_rows
 import signature_purposes
 import signer_clock
 import signer_timing
@@ -52,7 +53,7 @@ def check_context(value):
         patterns["intake"] = r"contract|purchase|travel|payment"
         patterns["queue"] = r"processing|pending_review|returned|approved"
     if screen == "case":
-        patterns.update(case_id=r"[a-f0-9]{32}", tab=r"report|evidence|graph|activity", doc=r"d[0-9]{2,8}",
+        patterns.update(case_id=r"[a-f0-9]{32}", tab=r"report|evidence|graph|activity", doc=r"d[0-9]{2,8}", payrow=payment_rows.ROW_KEY,
                         raw_ref=r"(?:inspection-use|payment-approval|payment-clock|contract-approver|approval-change|installment-count|measurement-note|contract-signing-form|measurement-number|inspection-line|inspection-report-line|execution|signer-date|joint-clock)/d[0-9]{2,8}/p[1-9][0-9]{0,7}/l[1-9][0-9]{0,7}")
         if "case_id" not in value:
             raise CaseError("走查底稿编号缺失。", 400)
@@ -82,6 +83,8 @@ def check_context(value):
     if ("doc" in result) != ("page" in result) or ("line" in result and "page" not in result):
         raise CaseError("走查原页位置不完整。", 400)
     params = result.get("params", {})
+    if "payrow" in result and not result.get("rev"):
+        raise CaseError("请选择付款行所在的底稿版本。",400)
     anchor = result.get("anchor", "")
     if anchor.startswith("amendment-seal-"):
         pin=AMENDMENT_SEAL_PIN.fullmatch(anchor)
@@ -404,6 +407,18 @@ def save_note(store, workspace, author, role, data):
             if not page[0] == page[1] == point["page_sha256"]:
                 raise CaseError("原图标记与这版底稿的页图摘要不符。", 409)
         position = context.get("params",{})
+        if row_key:=context.get("payrow"):
+            paper=store.report(context["case_id"],context["rev"])["report"]
+            row=next((row for row in payment_rows.locations(paper) if row["key"]==row_key),None)
+            if not row:
+                raise CaseError("该版底稿没有所选的付款行。",404)
+            if (position.get("fact") and position["fact"] not in row["facts"] or
+                    position.get("finding") and position["finding"] not in row["checks"]+row.get("terms",[])):
+                raise CaseError("这条引文或检查未归属所选付款行。",409)
+            if context.get("doc"):
+                refs=set(row["facts"])
+                if not any(f["id"] in refs and f["doc"]==context["doc"] and f["page"]==context["page"] for f in paper["graph"]["facts"]):
+                    raise CaseError("该原件页未归属所选付款行。",409)
         anchor = context.get("anchor","")
         if fact_ref:=position.get("fact"):
             if "rev" not in context:

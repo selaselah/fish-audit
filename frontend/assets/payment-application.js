@@ -73,32 +73,5 @@ const PaymentApplication = {
   },
   difference(request) {
     return this.cents(request.total)-request.recipients.reduce((sum,row)=>sum+this.cents(row.amount),0n);
-  },
-  render(detail,bundle) {
-    const panel=$('#payment-sheet'), request=bundle?.report.graph.payment_request || detail.payment_request;
-    if (!request) {panel.hidden=true;panel.replaceChildren();delete panel.dataset.sheet;return;}
-    const key=JSON.stringify([detail.id,request,bundle?.rev]);
-    if (panel.dataset.sheet===key) return;
-    panel.dataset.sheet=key; panel.hidden=false;
-    const heading=box('payment-sheet-head',box('',el('small','付款主体'),el('h2',request.payer)),
-      box('payment-total',el('small','本次申请 · 人民币'),el('strong','¥'+this.display(this.cents(request.total)))));
-    const list=el('ol','','payment-payees');
-    for (const [i,row] of request.recipients.entries()) {
-      const item=el('li');
-      item.id='payment-recipient-'+(i+1); item.tabIndex=-1; item.dataset.caseField='收款人 '+(i+1)+' · '+row.name;
-      const text=box('payee-name',el('strong',row.name));
-      if (row.reference) text.append(el('small','合同 '+row.reference));
-      if (row.account) text.append(fold('收款账号 · 尾号 '+row.account.slice(-4),el('span',row.account,'mono')));
-      else text.append(el('small','收款账号未填报'));
-      const side=box('payee-amount',el('strong','¥'+this.display(this.cents(row.amount))));
-      for (const finding of bundle?.report.findings.filter(f=>['F02','F03'].includes(f.rule) && f.evidence.includes('payment/recipient/'+(i+1))) || []) {
-        const kind=finding.rule==='F02'?'收款依据':'本期应付';
-        const stateLabel={ok:'相符',missing:'待补证',issue:'有问题',risk:'有风险'}[finding.status] || statusName(finding.status);
-        const jump=Team.paperLink(kind+' · '+stateLabel,detail.id,'source-jump',new URLSearchParams({rev:String(bundle.rev),finding:finding.id}));
-        jump.setAttribute('aria-label',row.name+'，'+jump.textContent);side.append(jump);
-      }
-      item.append(text,side);list.append(item);
-    }
-    panel.replaceChildren(heading,el('h3','收款明细 · '+request.recipients.length+' 行'),list);
   }
 };

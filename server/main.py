@@ -32,6 +32,7 @@ from documents import digest
 from evidence import export_bundle
 from graph import compact
 import payment_request
+import payment_rows
 from jobs import Worker
 from invoice_history import InvoiceHistoryChanged, LegacyMaskedInvoice
 from field_sources import PaymentSourceError
@@ -319,6 +320,11 @@ def create_app(store, worker):
             if not re.fullmatch(r"[1-9][0-9]{0,8}",version):
                 raise CaseError("底稿版本无效。",400)
             args["rev"] = version
+        if "payrow" in request.args:
+            row = request.args["payrow"]
+            if len(request.args.getlist("rev"))!=1 or len(request.args.getlist("payrow"))!=1 or not re.fullmatch(payment_rows.ROW_KEY,row):
+                raise CaseError("请选择有效的底稿版次和付款行。",400)
+            args["payrow"] = row
         if "fact" in request.args:
             ref = request.args["fact"]
             if not re.fullmatch(r"d[0-9]{2}/p[1-9][0-9]*/(?:[ft][1-9][0-9]*|h[a-f0-9]{12})",ref) or "rev" not in args:
@@ -522,7 +528,8 @@ def create_app(store, worker):
 
     @business.get("/cases/<case_id>/reports/<int:rev>")
     def report(case_id, rev):
-        return jsonify(store.report(case_id, rev))
+        bundle = store.report(case_id, rev)
+        return jsonify(**bundle,payment_rows=payment_rows.locations(bundle["report"]))
 
     @business.get("/cases/<case_id>/reports/<int:rev>/comparison/<int:prior>")
     def compare_revisions(case_id, rev, prior):

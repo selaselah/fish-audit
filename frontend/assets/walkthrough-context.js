@@ -49,6 +49,18 @@ function knownParams(search, keys) {
   return out;
 }
 export function captureContext(owner, element, pagePoint) {
+  const context=capturePosition(owner,element,pagePoint);
+  const sheet=document.getElementById('payment-sheet')?.dataset;
+  if (context.screen==='case' && context.rev && sheet?.caseId===context.case_id &&
+      sheet.revision===String(context.rev) && sheet.payrow && Team.route().params.get('payrow')===sheet.payrow) {
+    const scope=PaymentRows.scope(), params=context.params;
+    if (scope && (!context.doc || scope.pages.get(context.doc)?.has(context.page)) &&
+        (!params?.fact || scope.refs.has(params.fact)) && (!params?.finding || scope.checks.has(params.finding)))
+      context.payrow=sheet.payrow;
+  }
+  return context;
+}
+function capturePosition(owner, element, pagePoint) {
   let context;
   if (location.pathname === '/') {
     const near = element || document.elementFromPoint(Math.floor(innerWidth / 2), Math.floor(innerHeight * .4));
@@ -337,7 +349,8 @@ export function describeContext(c) {
     c.anchor?.startsWith('retest-')?'复验回单核对 '+c.params.stage:
     c.anchor?.startsWith('quality-') && '验收款核对 '+c.params.stage);
   const limits=c.params?.view==='acceptance-limits' && '验收限值对照';
-  return [screen, deskQueues[c.queue], c.example || sections[c.section], edition, caseTabs[c.tab], board, receipt, signing, limits, dialogs[c.dialog],
+  const paymentRow=c.payrow && (/^[0-9]+$/.test(c.payrow)?'付款行 '+c.payrow:'付款凭证 '+c.payrow);
+  return [screen, deskQueues[c.queue], c.example || sections[c.section], edition, paymentRow, caseTabs[c.tab], board, receipt, signing, limits, dialogs[c.dialog],
     c.doc && (c.doc+' · 第 '+c.page+' 页'), c.line && '第 '+c.line+' 行', c.target, c.page_point && pointLabel(c.page_point)].filter(Boolean).join(' › ');
 }
 export function returnUrl(c, workspace) {
@@ -358,6 +371,7 @@ export function returnUrl(c, workspace) {
   }
   const query = new URLSearchParams(knownParams(new URLSearchParams(c.params), caseKeys));
   if (c.rev) query.set('rev', c.rev);
+  if (c.rev && c.payrow) query.set('payrow',c.payrow);
   if (c.tab) query.set('walktab', c.tab);
   if (c.doc && !query.has('fact')) {
     query.set('walkdoc', c.doc); query.set('walkpage', c.page);

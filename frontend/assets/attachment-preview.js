@@ -1,12 +1,12 @@
 const AttachmentPreview = (() => {
   const choices=new WeakMap();
-  function create(nav,graph,docs) {
+  function create(nav,graph,docs,scope) {
     const root=el('section','','attachment-workspace');
     root.setAttribute('aria-label','附件与原页预览');
     const right=el('section','','attachment-preview'), title=el('h3');
     right.setAttribute('aria-label','原页预览');
     const docById=new Map(docs.map(d=>[d.id,d]));
-    const numbers=new Map(docs.map(d=>[d.id,OriginalReader.pageNumbers(d,graph)]));
+    const numbers=new Map(docs.map(d=>[d.id,OriginalReader.pageNumbers(d,graph).filter(n=>!scope || scope.pages.get(d.id)?.has(n))]));
     const factById=new Map(graph.facts.map(f=>[f.id,f]));
     const invoices=new Set(graph.documents_by_kind.invoice || []);
     const select=el('select');select.setAttribute('aria-label','预览页码');select.id='attachment-page';
@@ -26,6 +26,7 @@ const AttachmentPreview = (() => {
     const choicesByDoc=new Map();
     for (const f of graph.facts) {
       if (!docById.has(f.doc) || !numbers.get(f.doc).includes(f.page)) continue;
+      if (scope && !scope.refs.has(f.id)) continue;
       if (!choicesByDoc.has(f.doc)) choicesByDoc.set(f.doc,[]);
       choicesByDoc.get(f.doc).push(f);
     }
@@ -49,7 +50,7 @@ const AttachmentPreview = (() => {
     select.addEventListener('change',()=>show(current,Number(select.value)));
     function show(doc,n,f) {
       current=doc;page=n;fact=f;
-      choices.set(graph,{id:doc.id,page:n,fact:f?.id});
+      savedViews.set(viewKey,{id:doc.id,page:n,fact:f?.id});
       for(const b of nav.querySelectorAll('[data-attachment]')) b.setAttribute('aria-pressed',String(b.dataset.attachment===doc.id));
       title.textContent=doc.name;select.replaceChildren(...numbers.get(doc.id).map(p=>new Option('第 '+p+' 页',String(p))));
       select.value=String(n);select.disabled=numbers.get(doc.id).length<2;full.disabled=!n;
@@ -71,8 +72,17 @@ const AttachmentPreview = (() => {
         caption.textContent=f?label(f)+' · '+f.value+' · '+statusName(f.status)+(line?.number?' · 原文第 '+line.number+' 行':' · 第 '+n+' 页'):doc.name+' · 第 '+n+' 页';
       }).catch(error=>{if (!controller.signal.aborted) caption.textContent=error.message;});
     }
-    const saved=choices.get(graph),doc=docById.get(saved?.id) || docs.find(d=>numbers.get(d.id).length) || docs[0];
-    if(doc) show(doc,saved?.page || numbers.get(doc.id)[0],factById.get(saved?.fact));
+    if (!choices.has(graph)) choices.set(graph,new Map());
+    const savedViews=choices.get(graph), viewKey=scope?.key || '';
+    const saved=savedViews.get(viewKey), preferred=factById.get(scope?.preferred);
+    if (saved && numbers.get(saved.id)?.includes(saved.page)) {
+      show(docById.get(saved.id),saved.page,factById.get(saved.fact));
+    } else if (preferred && numbers.get(preferred.doc)?.includes(preferred.page)) {
+      show(docById.get(preferred.doc),preferred.page,preferred);
+    } else {
+      const doc=docs.find(d=>numbers.get(d.id).length) || docs[0];
+      if (doc) show(doc,numbers.get(doc.id)[0]);
+    }
     return {root,show};
   }
   return {create};
