@@ -72,6 +72,9 @@ button.chat-more,#chat-older { min-height:34px; padding:3px 1px; font-size:.8rem
 .chat-proof-state { display:inline-block; margin-left:7px; color:var(--muted); }
 .chat-answer blockquote { margin:6px 0 2px; padding:5px 9px; border-left:2px solid var(--accent-line); background:var(--soft); }
 .chat-source { display:inline-flex; align-items:center; gap:4px; min-height:29px; font-size:.77rem; margin:4px 8px 0 0; color:var(--accent); }
+.chat-submitted-source { display:block; width:fit-content; max-width:100%; margin:2px 0 0; padding:0;
+  color:var(--accent); border:0; background:transparent; text-align:start; text-decoration:underline; overflow-wrap:anywhere; }
+.chat-extra-sources summary { width:fit-content; min-height:28px; font-size:.77rem; color:var(--secondary); cursor:pointer; }
 .chat-pending,.chat-error { font-size:.84rem; padding:8px; color:var(--secondary); }
 .chat-error { color:var(--issue); }
 .chat-bottom { flex:none; padding:10px 12px 12px; border-top:1px solid var(--line); background:var(--surface); }
@@ -100,6 +103,12 @@ body:has(#case:not([hidden]) #payment-chat:not([hidden])) > #walk-launch { left:
 #payment-outcome .payment-signature { flex:1; min-width:min(100%,12rem); }
 .combined .payment-original-frame { min-height:9rem; }
 .review-pane-heading h2 label { display:inline; margin:0; font:inherit; color:inherit; }
+@media (min-width:1001px) {
+  #payment-review-desk.combined { grid-template-areas:"recipients original" "decision original"; grid-template-rows:auto 1fr; }
+  .combined #payment-sheet { grid-area:recipients; align-self:start; }
+  .combined #payment-original { grid-area:original; }
+  .combined #payment-outcome { grid-area:decision; align-self:start; }
+}
 @media (max-width:1000px) {
   #case:has(#payment-chat:not([hidden])) { display:block; }
   #payment-chat { display:none; }

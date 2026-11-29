@@ -56,6 +56,16 @@ export async function checkPaymentChat(ctx,id,live) {
     assert.ok(await evaluate(q(sourceTurn)+'.textContent.includes('+JSON.stringify(fact.source_line.text)+')'));
     const follow=await ask('那这个合同号差异，对本行的收款依据检查有什么影响？','findings');
     assert.ok(follow.answer.findings.every(k=>bundle.payment_rows[0].checks.includes(k)));
+    for (const id of follow.answer.findings) {
+      const f=bundle.report.findings.find(f=>f.id===id), source='#chat-turns .chat-turn[data-key="'+follow.key+'"] [data-chat-finding="'+id+'"]';
+      const refs=f.evidence.filter(ref=>bundle.report.graph.nodes.some(n=>n.id===ref && (n.type==='payment_request' || n.type==='payment_recipient' && n.line===1)));
+      assert.deepEqual(await evaluate('[...document.querySelectorAll('+JSON.stringify(source+' [data-payment-source]')+')].map(b=>b.dataset.paymentSource)'),[...new Set(refs)]);
+      const payer=bundle.report.graph.nodes.find(n=>n.type==='payment_request' && refs.includes(n.id));
+      if (payer) {
+        await input.click(q(source+' [data-payment-source="'+payer.id+'"]'));
+        assert.ok(await evaluate('document.activeElement.id==="payment-request-summary" && '+q('#payment-sheet')+'.dataset.payrow==="1"'));
+      }
+    }
     await inspect(ctx,1440,'#payment-chat','payment-chat-answer');
     await call('Page.reload',{ignoreCache:true});
     await wait(q(sourceTurn)+' && '+q('.chat-turn[data-key="'+follow.key+'"]'),'server-backed conversation survives refresh');

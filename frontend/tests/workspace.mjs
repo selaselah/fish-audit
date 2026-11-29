@@ -291,7 +291,7 @@ try {
       await checkPagePoints({root,call,evaluate,wait},pointWorkspace.case,pointWorkspace.workspace);
     }
     await checkRowFeedback({root,call,evaluate,wait},walkthroughCase || pointWorkspace.case,pointWorkspace?.workspace);
-    await checkSharedAccounts({root,call,evaluate,wait},walkthroughCase || pointWorkspace.case,pointWorkspace?.workspace);
+    await checkSharedAccounts({root,call,evaluate,wait},walkthroughCase || pointWorkspace.case,pointWorkspace?.workspace,process.argv.includes('--live'));
     await checkPaymentDesk({root,call,evaluate,wait},walkthroughCase || pointWorkspace.case,pointWorkspace?.workspace,true);
     if (manyRows) await checkManyRowTabs({root,call,evaluate,wait},manyRows);
     await checkContractModules({root,call,evaluate,wait},pointWorkspace?.workspace);

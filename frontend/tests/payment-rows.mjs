@@ -28,6 +28,15 @@ export async function checkRowSwitch(ctx,cid,revision) {
     await wait(activeTab+'?.dataset.rowKey==='+JSON.stringify(key)+' && '+q('#payment-sheet')+'.dataset.revision==="'+rev+'"','selected payment row '+key);
     assert.ok(await evaluate(activeTab+'.tabIndex===0 && '+q('#payment-review-desk')+'.getAttribute("aria-labelledby")==='+activeTab+'.id'));
     assert.equal(await evaluate(`document.querySelectorAll('#payment-row-nav [role=tab][tabindex="0"]').length`),1);
+    assert.equal(await evaluate(q('#payment-request-summary')+'.hidden'),!request);
+    if (request) {
+      assert.equal(await evaluate(q('#payment-request-payer')+'.textContent'),request.payer);
+      assert.equal(await evaluate(q('#payment-request-currency')+'.textContent'),request.currency);
+      const total=await evaluate(q('#payment-request-total')+'.textContent');
+      assert.equal(total.replaceAll(',',''),'¥'+request.total);
+      assert.ok(await evaluate(q('#payment-request-summary')+'.getBoundingClientRect().bottom<='+q('#payment-row-nav')+'.getBoundingClientRect().top+1'));
+      assert.equal(await evaluate('!!'+q('#payment-sheet .payment-sheet-head')),false);
+    }
   }
   async function checkLedger(row) {
     const ids=await evaluate('[...document.querySelectorAll("#case-panel .findings-ledger [data-finding]")].map(el=>el.dataset.finding)');
@@ -181,6 +190,8 @@ export async function checkRowSwitch(ctx,cid,revision) {
   await nav(request?'d99':'99');
   await selected('');
   await wait(q('.payment-row-message')+'.getClientRects().length && '+q('.payment-row-message')+'.textContent.includes("没有所选付款行")','unknown location is explicit');
+  const shared=bundle.report.findings.find(f=>f.rule==='F05');
+  if (shared) await checkChatAccountSources(ctx,turn,shared,1440);
   console.log('PASS · '+(request?'付款申请':'历史凭证')+' R'+rev+' · '+rows.length+' 行、整笔决定、逐行检查与原页/字段隔离、刷新恢复、键盘及六种屏宽');
 }
 
@@ -270,7 +281,43 @@ export async function checkRowFeedback(ctx,cid,wid) {
   console.log('PASS · '+(wid?'企业':'本机')+'走查记录可返回原来的内嵌附件、页码和识别字段');
 }
 
-export async function checkSharedAccounts(ctx,cid,wid) {
+async function checkChatAccountSources(ctx,url,finding,width,live=false) {
+  const {call,evaluate,wait}=ctx, input=browserInput(ctx);
+  const selector='[data-chat-finding="'+finding.id+'"]', card='#chat-result '+selector;
+  const ids=container=>evaluate('[...document.querySelectorAll('+JSON.stringify(container+' [data-payment-source]')+')].map(b=>b.dataset.paymentSource)');
+  async function openRisk() {
+    if (width<=1000) await input.click(q('#payment-chat-open'));
+    await input.click(q('.chat-metric[data-status=risk]'));
+    if (!await evaluate('!!'+q(card))) await input.click(q('#chat-result .chat-more'));
+    await input.click(q(card+' summary'));
+    await wait(q(card+' [data-payment-source]')+'?.getClientRects().length','submitted rows in the shared-account card');
+  }
+  await size(ctx,width);await call('Page.navigate',{url});
+  await wait(q('#chat-result .chat-metric')+' && !'+q('.chat-prompt')+'?.disabled','issued payment result and conversation ready');
+  await openRisk();
+  assert.deepEqual(await ids(card),finding.evidence);
+  let target=card;
+  if (live) {
+    assert.ok(!['8000','8010'].includes(new URL(url).port),'live question only in the isolated workpaper');
+    await evaluate(q('#chat-question')+'.value="哪项风险检查提示多个收款人填报同一账号？请引用这项检查。";'+q('#chat-question')+'.dispatchEvent(new Event("input"))');
+    await input.click(q('#chat-send'));
+    target='#chat-turns .chat-turn:last-child '+selector;
+    const turn='#chat-turns .chat-turn:last-child';
+    await wait(q(turn+' .chat-answer')+' || '+q(turn+' .chat-error'),'model reply or recorded error',120000);
+    assert.equal(await evaluate(q(turn+' .chat-error p')+'?.textContent || ""'),'','live source lookup');
+    assert.deepEqual(await ids(target),finding.evidence);
+  }
+  const ref=finding.evidence[1], line=ref.split('/').at(-1), account=q('#payment-recipient-'+line+' .payment-row-account');
+  await input.click(q(target+' [data-payment-source="'+ref+'"]'));
+  await wait(activeTab+'?.dataset.rowKey==='+JSON.stringify(line)+' && '+account+'?.ariaPressed==="true" && document.activeElement==='+account,'focus the cited account on the original row');
+  assert.equal(await evaluate(q('#payment-chat-drawer')+'.open'),false);
+  assert.equal(await evaluate(account+'.textContent'),await evaluate('state.bundle.report.graph.payment_request.recipients['+(Number(line)-1)+'].account'));
+  await openRisk();
+  assert.deepEqual(await ids(card),[ref]);
+  if (width<=1000) await input.key('Escape');
+}
+
+export async function checkSharedAccounts(ctx,cid,wid,live=false) {
   const {root,call,evaluate,wait}=ctx, input=browserInput(ctx);
   const prefix=wid?'/w/'+wid:'', base='/api'+prefix+'/cases/'+cid;
   const bundle=await evaluate('fetch('+JSON.stringify(base+'/reports/1')+').then(r=>r.json())');
@@ -299,7 +346,8 @@ export async function checkSharedAccounts(ctx,cid,wid) {
     await wait(activeTab+'?.dataset.rowKey==="3"','unrelated payee selected');
     assert.equal(await evaluate(q(card)),null);
   }
-  console.log('PASS · 共用账号核对、保留填报格式、原始提单行定位和六种屏宽');
+  await checkChatAccountSources(ctx,link,finding,390,live);
+  console.log('PASS · 共用账号核对、原始提单行定位、六种屏宽及审核卡所引账号'+(live?'，已验证真实追问':''));
 }
 
 export async function checkContractAccountRows(ctx,cid) {

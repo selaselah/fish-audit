@@ -17,16 +17,41 @@ const PaymentChat = (() => {
     a.append(el('span',labels[f.status],'chat-severity '+f.status),el('span',f.title),el('span','›','chat-chevron'));
     return a;
   }
+  function submittedSources(ctx,f) {
+    const sources=[];
+    for (const ref of new Set(f.evidence)) {
+      const node=ctx.index.nodes.get(ref);
+      if (node?.type!=='payment_request' && node?.type!=='payment_recipient') continue;
+      const line=node.type==='payment_recipient'?node.line:null;
+      if (line && ctx.row && ctx.row.key!==String(line)) continue;
+      const account=!!line && f.rule==='F05';
+      const label=line?'提单第 '+line+' 行 · '+node.label:'提单 · 付款主体与总额';
+      const b=action(label,()=>{
+        if (current!==ctx) return;
+        if ($('#payment-chat-drawer').open) closeDrawer();
+        PaymentRows.openSource(line,account);
+      },'chat-source chat-submitted-source');
+      b.dataset.paymentSource=ref;
+      if (account) b.setAttribute('aria-label',label+'，查看填报账号');
+      sources.push(b);
+    }
+    if (sources.length<=2) return sources;
+    const more=el('details','','chat-extra-sources');
+    more.append(el('summary','其余 '+(sources.length-2)+' 条提单来源'),...sources.slice(2));
+    return [...sources.slice(0,2),more];
+  }
   function citations(ctx,f) {
     const allowed=ctx.row && new Set(ctx.row.facts);
-    return f.evidence.filter(ref=>!allowed || allowed.has(ref)).map(ref=>ctx.index.facts.get(ref)).filter(Boolean).slice(0,2).map(fact=>{
+    const originals=f.evidence.filter(ref=>!allowed || allowed.has(ref)).map(ref=>ctx.index.facts.get(ref)).filter(Boolean).slice(0,2).map(fact=>{
       const a=paperLink(ctx,(fact.label || fact.field)+' · 第 '+fact.page+' 页',{fact:fact.id},'chat-source');
       a.prepend(glyph('file-earmark-text'));a.title=(fact.name || '')+' · '+(fact.source_line?.text || fact.quote);
       return a;
     });
+    return [...submittedSources(ctx,f),...originals];
   }
   function checkDisclosure(ctx,f) {
     const fold=el('details','','chat-disclosure'), header=el('summary','','chat-check');
+    fold.dataset.chatFinding=f.id;
     header.append(el('span',labels[f.status],'chat-severity '+f.status),el('span',f.title),el('span','›','chat-chevron'));
     fold.append(header);
     fold.addEventListener('toggle',()=>{
@@ -83,7 +108,8 @@ const PaymentChat = (() => {
     } else if (answer.kind==='findings') {
       for (const id of answer.findings) {
         const f=ctx.findings.get(id);if (!f) continue;
-        card.append(box('chat-answer-check',findingLink(ctx,f),el('p',f.detail),...citations(ctx,f)));
+        const check=box('chat-answer-check',findingLink(ctx,f),el('p',f.detail),...citations(ctx,f));
+        check.dataset.chatFinding=f.id;card.append(check);
       }
     } else if (answer.kind==='evidence') {
       for (const ref of answer.facts) {

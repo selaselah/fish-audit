@@ -180,6 +180,9 @@ def structured(model, instruction, content, schema, name):
                 code = json.load(error).get("error", {}).get("code", "")
             except (ValueError, AttributeError):
                 code = ""
+            if status == 401:
+                reason = {"expired_secret_key":"模型服务密钥已过期","token_invalidated":"模型服务凭据已失效"}.get(str(code),"模型服务凭据验证失败")
+                raise CaseError(reason + "，请部署管理员检查密钥配置，更新并重启服务后重试。", 503) from error
             if code == "insufficient_quota":
                 raise CaseError("OpenAI 项目额度不足，补充额度后可从断点重试。") from error
             if attempt == 2 or status not in (408, 429, 500, 502, 503, 504):

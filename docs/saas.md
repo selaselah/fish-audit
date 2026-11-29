@@ -23,6 +23,8 @@ AUDIT_ACCESS_MODE=saas AUDIT_DATA_DIR="$PWD/server/data-enterprise" \
 
 对公网部署时，使用独立资料目录，设置 `AUDIT_ACCESS_MODE=saas` 及 `AUDIT_PUBLIC_ORIGIN=https://实际域名`。在前置反向代理终止 TLS、保留 Host，并将流量转发到回环地址。该模式关闭本机匿名台账，HTTPS 来源使用 Secure 会话 cookie。原件进入模型服务的处理路径见[使用说明](README.md)。
 
+部署进程启动时读取 `server/.env` 的 `OPENAI_API_KEY`。模型服务提示密钥过期或凭据失效时，部署管理员更新该文件并重启使用它的实例。macOS 上分别使用 `server/.venv/bin/python server/service.py restart` 和 `server/.venv/bin/python server/service.py restart --enterprise`。审核人可在原任务或失败的追问处点「重试」。已出具的底稿、签收和原件保留各自的版本。
+
 ## 验收
 
 ```sh

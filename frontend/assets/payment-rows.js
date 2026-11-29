@@ -15,8 +15,8 @@ const PaymentRows = (() => {
   const accountSuffix=value=>accountDigits(value).slice(-4);
 
   function openSource(line,account=false) {
-    reveal(line?String(line):'');
-    const source=document.getElementById(line?'payment-recipient-'+line:'payment-sheet');
+    if (line) reveal(String(line));
+    const source=document.getElementById(line?'payment-recipient-'+line:'payment-request-summary');
     if (!source || source.hidden) return;
     const field=account && source.querySelector('.payment-row-account');
     if (field && field.getAttribute('aria-pressed')!=='true') field.click();
@@ -136,9 +136,17 @@ const PaymentRows = (() => {
     $('#payment-row-proof').replaceChildren();
     const nav=$('#payment-row-nav'), desk=$('#payment-review-desk');
     nav.hidden=true;nav.replaceChildren();
+    requestSummary(null);
     desk.removeAttribute('role');desk.removeAttribute('aria-labelledby');
     const panel=$('#payment-sheet');
     panel.hidden=true;panel.replaceChildren();delete panel.dataset.payrow;delete panel.dataset.revision;delete panel.dataset.caseId;
+  }
+
+  function requestSummary(request) {
+    $('#payment-request-summary').hidden=!request;
+    $('#payment-request-payer').textContent=request?.payer || '';
+    $('#payment-request-total').textContent=request?amount(request.total):'';
+    $('#payment-request-currency').textContent=request?.currency || '';
   }
 
   function rowTabs(rows,overview,change) {
@@ -227,10 +235,8 @@ const PaymentRows = (() => {
     });
     if (!rows.length && !requested) {clear();return;}
     panel.hidden=false;panel.dataset.caseId=detail.id;panel.dataset.revision=String(bundle?.rev || '');
-    panel.setAttribute('aria-label',request?'本次付款':'历史付款凭证');
-    const heading=request
-      ?box('payment-sheet-head',box('',el('small','付款主体'),el('h2',request.payer)),box('payment-total',el('small','申请总额 · 人民币 '+request.currency),el('strong',amount(request.total))))
-      :box('payment-sheet-head',el('h2','付款凭证'),el('small','R'+bundle.rev+' · 回单原文'));
+    panel.setAttribute('aria-label',request?'收款明细':'历史付款凭证');
+    requestSummary(request);
     current?.tabs.disconnect();
     const message=el('p','','small payment-row-message');message.setAttribute('role','status');
     const tabs=rowTabs(rows,request?'整笔付款':'全部凭证',key=>{
@@ -239,7 +245,8 @@ const PaymentRows = (() => {
     const columns=request?['收款人','本行金额','收款账号','合同编号','明细']:['收款人','回单金额','币种','付款人','付款日期','款项用途','原页','明细'];
     const {frame,body}=PaymentApplication.table(request?'收款明细':'凭证中的付款行',columns);
     frame.classList.add('payment-payees');body.id='payment-row-content';
-    panel.replaceChildren(heading,message,frame);
+    panel.replaceChildren(message,frame);
+    if (!request) panel.prepend(box('payment-sheet-head',el('h2','付款凭证'),el('small','R'+bundle.rev+' · 回单原文')));
 
     function linkTo(label,row,params) {
       const query=new URLSearchParams({rev:String(bundle.rev),payrow:row.key,...params});

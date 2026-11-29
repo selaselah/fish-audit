@@ -4,7 +4,9 @@ import os
 import tempfile
 import threading
 import unittest
+from io import BytesIO
 from pathlib import Path
+from urllib.error import HTTPError
 from unittest.mock import Mock, patch
 
 from main import create_app
@@ -93,6 +95,25 @@ class PaymentChatTests(unittest.TestCase):
             self.assertEqual(request_model.call_count,1)
         turns=self.client.get(url).json["turns"]
         self.assertEqual([(t["status"],t["answer"]["facts"]) for t in turns],[("done",["d01/p1/f1"])])
+
+    def test_expired_service_key_keeps_the_question_and_issued_workpaper(self):
+        url=self.base+"?payrow=1"
+        before=self.client.get(url).json["sha256"]
+        for code,reason in (("expired_secret_key","密钥已过期"),("token_invalidated","凭据已失效"),("invalid_api_key","凭据验证失败")):
+            with self.subTest(code=code):
+                body=BytesIO(json.dumps({"error":{"code":code,"message":"private-provider-detail"}}).encode())
+                failure=HTTPError("https://api.openai.com/v1/responses",401,"Unauthorized",{},body)
+                with patch.dict(os.environ,{"OPENAI_API_KEY":"synthetic-test"}), patch("model.urlopen",side_effect=failure) as upstream:
+                    response=self.client.post(url,json=self.ask)
+                self.assertEqual(response.status_code,503)
+                self.assertIn(reason,response.json["error"])
+                self.assertNotIn("private-provider-detail",response.json["error"])
+                upstream.assert_called_once()
+        saved=self.client.get(url).json["turns"][0]
+        self.assertEqual((saved["status"],saved["answer"],saved["error"]),("failed",None,response.json["error"]))
+        with patch("payment_chat.structured",return_value=(self.selected,self.trace)):
+            success=self.client.post(url,json=self.ask).json
+        self.assertEqual((success["turn"]["seq"],success["turn"]["status"],success["sha256"]),(saved["seq"],"done",before))
 
     def test_private_workspace_history_and_employee_permissions(self):
         def register(login,token=None):

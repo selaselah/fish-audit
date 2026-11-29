@@ -73,7 +73,7 @@ export async function checkPaymentRequest(ctx,id) {
   assert.equal(await evaluate(q('#case-submitter')+'.textContent'),task.submitter_name);
   assert.equal(await evaluate(q('#case-department')+'.textContent'),task.submitter_department);
   assert.equal(await evaluate(q('#case-arrival')+'.dateTime'),task.created);
-  assert.match(await evaluate(q('#payment-sheet')+'.textContent'),new RegExp(request.payer));
+  assert.equal(await evaluate(q('#payment-request-payer')+'.textContent'),request.payer);
   assert.deepEqual(await evaluate('[...document.querySelectorAll(".payee-name > strong")].map(e=>e.textContent)'),request.recipients.map(r=>r.name));
   assert.deepEqual(await evaluate('[...document.querySelectorAll(".payee-amount > strong")].map(e=>e.textContent)'),request.recipients.map(r=>label(r.amount)));
   if (paper.graph.payment_contract_scope) {

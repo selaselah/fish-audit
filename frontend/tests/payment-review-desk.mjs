@@ -12,7 +12,7 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
     await size(ctx,width);
     if (height) await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<600});
     await evaluate('scrollTo({top:0,behavior:"instant"})');
-    const inView=await evaluate('["#payment-sheet .payment-sheet-head","#payment-original .payment-original-frame","#payment-outcome .primary"].every(s=>{const r=document.querySelector(s).getBoundingClientRect();return r.top>=0 && r.height>0 && r.bottom<=innerHeight})');
+    const inView=await evaluate('["#payment-request-summary","#payment-row-content tr","#payment-original .payment-original-frame","#payment-outcome .primary"].every(s=>{const r=document.querySelector(s).getBoundingClientRect();return r.top>=0 && r.height>0 && r.bottom<=innerHeight})');
     assert.ok(inView,'payer, original and decision are in the first viewport at '+width);
     const clickable=await evaluate('["#payment-original .original-zoom-label","#payment-outcome .primary"].every(s=>{const b=document.querySelector(s),r=b.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("button")===b})');
     assert.ok(clickable,'reviewer can read and sign without overlays covering the controls at '+width);
