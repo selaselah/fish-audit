@@ -22,6 +22,17 @@ class PaymentRowLocations(unittest.TestCase):
                 self.graph["edges"].append({"from":unit,"type":field,"evidence":[ref]})
             self.paper["findings"].append({"id":f"H05-{page}","rule":"H05","scope":[unit],"evidence":[f"d01/p{page}/f1"]})
 
+    def test_unextracted_page_on_acceptance_sheet_is_limited_to_the_recipient_that_cites_it(self):
+        self.graph.update(payment_request={"recipients":[{},{}]},acceptance_reservation_sources={"pages":[
+            {"doc":"d03","page":2,"unit":"d03"},{"doc":"d04","page":2,"unit":"unit/d04/p2"}]})
+        self.graph["documents_by_kind"]["acceptance"]=["d03","unit/d04/p2"]
+        self.paper["findings"]=[
+            {"id":"F03-1","rule":"F03","scope":["d03"],"evidence":["payment/recipient/1","d03/p2","d04/p2"]},
+            {"id":"F03-2","rule":"F03","scope":["unit/d04/p2"],"evidence":["payment/recipient/2","d04/p2"]}]
+        a,b=locations(self.paper)
+        self.assertEqual((a["cited_pages"], b["cited_pages"]),(["d03/p2"],["d04/p2"]))
+        self.assertEqual((a["facts"],b["facts"]),([],[]))
+
     def test_two_receipts_with_the_same_payee_and_amount_stay_separate(self):
         self.paper["findings"][0]["evidence"].append("d01/p2/f2")
         self.paper["findings"].append({"id":"H05-3","rule":"H05","scope":self.graph["documents_by_kind"]["bank_receipt"],

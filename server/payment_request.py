@@ -17,6 +17,7 @@ ACCOUNT_FORMAT = "payment-declared-accounts/1"
 ACCOUNT_SINCE = "2026.11.29.17"
 LITERAL_ACCOUNT_SINCE = "2026.11.29.18"
 SETTLEMENT_OPINIONS_SINCE = "2026.11.29.20"
+SETTLEMENT_RESERVATIONS_SINCE = "2026.11.29.21"
 RULES = {
     "F01": ("付款申请分款合计", "一笔申请使用一个付款主体和币种，各收款行金额按分加总后与独立填写的申请总额核对。"),
     "F02": ("收款对象与账户依据", "逐行比对已核原件中的付款主体、收款主体与约定账户。第三方代收需核对其授权依据。"),
@@ -356,13 +357,16 @@ def verify_row_basis(graph, findings, read_text, identities, version, *, legacy,
     def collect(rule, status, detail, evidence, scope=()):
         if rule in ("F02","F03"):
             expected.append((rule, status, detail, list(dict.fromkeys(evidence)), list(scope)))
-    current_opinions = not version or version >= SETTLEMENT_OPINIONS_SINCE
-    check(graph, linked, collect, FULL_TERMS, FULL_ACCEPTANCE, identities=identities,include_opinions=current_opinions)
+    check(graph, linked, collect, FULL_TERMS, FULL_ACCEPTANCE, identities=identities,version=version)
     actual = [(f["rule"], f["status"], f["detail"], f["evidence"], f["scope"]) for f in issued]
-    if signing and not current_opinions:
+    if signing and version and version < SETTLEMENT_RESERVATIONS_SINCE:
         for rule,status,_,_,scope in actual:
-            if rule=="F03" and status=="ok" and settlement_opinion(graph,scope):
+            if rule!="F03" or status!="ok":
+                continue
+            if version < SETTLEMENT_OPINIONS_SINCE and settlement_opinion(graph,scope):
                 raise ValueError("该行所据验收单另有付款意见，请重新执行付款审核后签收。")
+            if settlement_reservation(graph,scope):
+                raise ValueError("该行所据验收原页有保留意见或影像待核，请重新执行付款审核后签收。")
     if not legacy:
         if actual != expected:
             raise ValueError("收款行的账号比对结果、结算依据或原件引文与该行不一致。")
@@ -414,7 +418,21 @@ def settlement_opinion(graph, scope):
     return "missing", "验收单另有付款意见，需核对原页、所指期款及后续放行凭据。", refs
 
 
-def check(graph, linked, record, full_terms, accepted, *, identities=None, include_opinions=True):
+def settlement_reservation(graph, scope):
+    acceptance = set(scope).intersection(graph["documents_by_kind"].get("acceptance", ()))
+    ledger = graph.get("acceptance_reservation_sources", {})
+    lines = [r for r in ledger.get("lines", ()) if r["unit"] in acceptance]
+    mixed = [p for p in ledger.get("pages", ()) if p["unit"] in acceptance and not (p["native"] and p["text_only"])]
+    if not lines and not mixed:
+        return None
+    refs = [f"{p['doc']}/p{p['page']}" for p in (*lines, *mixed)]
+    refs.extend(ref for line in lines for ref in line["facts"])
+    if len(acceptance)==1 and any(r["kind"]=="limited" and r["line"] for r in lines):
+        return "risk", "验收原页载明检查范围或终验限制。请核实本期要求的项目及后续正式验收记录。", refs
+    return "missing", "需核对本行验收原页上的保留意见或影像，确认完整验收范围。", refs
+
+
+def check(graph, linked, record, full_terms, accepted, *, identities=None, version=""):
     from calculations import in_yuan, money
 
     request=graph["payment_request"]
@@ -471,11 +489,19 @@ def check(graph, linked, record, full_terms, accepted, *, identities=None, inclu
                      "请逐字核对所引原件的主体与合同号；发票或验收单尚未唯一归属此行。" if review else
                      "全额结算对应关系尚未成立。请逐笔核实分期、部分付款、共同分摊或尚待满足的验收条件。")
         status="ok" if comparable else "missing"
-        opinion=settlement_opinion(graph,units) if include_opinions else None
-        if opinion:
-            status,detail,refs=opinion
-            explanation=detail+" "+explanation
-            basis=list(dict.fromkeys([*basis,*refs]))
+        conditions = []
+        if not version or version >= SETTLEMENT_OPINIONS_SINCE:
+            conditions.append(settlement_opinion(graph, units))
+        if not version or version >= SETTLEMENT_RESERVATIONS_SINCE:
+            conditions.append(settlement_reservation(graph, units))
+        for condition in conditions:
+            if condition:
+                assessment,detail,refs=condition
+                if status!="risk":
+                    status=assessment
+                explanation=detail+" "+explanation
+                basis.extend(refs)
+        basis=list(dict.fromkeys(basis))
         record("F03",status,prefix+explanation,basis,units)
     for suffix, indexes in shared_accounts(request):
         record("F05", *shared_account_finding(suffix, indexes))

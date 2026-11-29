@@ -494,7 +494,8 @@ def save_note(store, workspace, author, role, data):
                 raise CaseError("这条引文或检查未归属所选付款行。",409)
             if context.get("doc"):
                 refs=set(row["facts"])
-                if not any(f["id"] in refs and f["doc"]==context["doc"] and f["page"]==context["page"] for f in paper["graph"]["facts"]):
+                page_ref=f"{context['doc']}/p{context['page']}"
+                if page_ref not in row.get("cited_pages", ()) and not any(f["id"] in refs and f["doc"]==context["doc"] and f["page"]==context["page"] for f in paper["graph"]["facts"]):
                     raise CaseError("该原件页未归属所选付款行。",409)
         anchor = context.get("anchor","")
         if fact_ref:

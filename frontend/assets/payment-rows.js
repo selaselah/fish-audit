@@ -364,11 +364,18 @@ const PaymentRows = (() => {
       current.scope=null;
       if (selected?.location) {
         const location=selected.location, refs=new Set(location.facts), pages=new Map();
+        function addPage(doc,number) {
+          if (!pages.has(doc)) pages.set(doc,new Set());
+          pages.get(doc).add(number);
+        }
         for (const id of refs) {
           const fact=index.facts.get(id);
-          if (!fact) continue;
-          if (!pages.has(fact.doc)) pages.set(fact.doc,new Set());
-          pages.get(fact.doc).add(fact.page);
+          if (fact) addPage(fact.doc,fact.page);
+        }
+        for (const page of location.cited_pages || []) {
+          if (index.nodes.get(page)?.type!=='page') continue;
+          const [doc,number]=page.split('/p');
+          addPage(doc,Number(number));
         }
         current.scope={key,refs,pages,terms:new Set(location.terms),checks:new Set([...location.checks,...(location.terms || [])]),
           preferred:location.title || location.sources?.[0] || location.facts[0],whole:request?'整笔付款':'整版底稿'};

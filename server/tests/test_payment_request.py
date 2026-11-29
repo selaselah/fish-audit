@@ -5,7 +5,7 @@ import unittest
 from controls import FULL_ACCEPTANCE, FULL_TERMS
 from acceptance_payments import classify
 import payment_identity
-from payment_request import ACCOUNT_SINCE, LITERAL_ACCOUNT_SINCE, PROFILE, SCOPE_FORMAT, SCOPE_SINCE, SETTLEMENT_OPINIONS_SINCE, attach, check, normalize, shared_accounts, verify
+from payment_request import ACCOUNT_SINCE, LITERAL_ACCOUNT_SINCE, PROFILE, SCOPE_FORMAT, SCOPE_SINCE, SETTLEMENT_OPINIONS_SINCE, SETTLEMENT_RESERVATIONS_SINCE, attach, check, normalize, shared_accounts, verify
 from payment_rows import locations
 from performance import Material, applicable
 
@@ -275,25 +275,69 @@ class RecipientEvidenceTests(unittest.TestCase):
               "quote":"付款意见：全部款项暂缓支付","stance":"hold","target":"all","kind":None,"index":None}
         graph=self.graph(acceptance_reservation_sources={"payment_opinions":[note]})
         attach(graph,request)
-        def results(include_opinions):
+        def results(version):
             findings=[]
             def record(rule,status,detail,evidence,scope=()):
                 findings.append(dict(rule=rule,status=status,detail=detail,evidence=evidence,scope=list(scope)))
-            check(graph,self.linked,record,FULL_TERMS,FULL_ACCEPTANCE,include_opinions=include_opinions)
+            check(graph,self.linked,record,FULL_TERMS,FULL_ACCEPTANCE,version=version)
             return findings
-        current=results(True)
+        current=results(SETTLEMENT_OPINIONS_SINCE)
         verify(graph,request,SETTLEMENT_OPINIONS_SINCE,signing=True,findings=current)
         row=next(f for f in current if f["rule"]=="F03" and "payment/recipient/2" in f["evidence"])
         self.assertIn("暂缓全部款项",row["detail"])
         row["evidence"].remove("d02/p3")
         with self.assertRaisesRegex(ValueError,"结算依据"):
             verify(graph,request,SETTLEMENT_OPINIONS_SINCE,findings=current)
-        old=results(False)
+        old=results(payment_identity.SINCE)
         verify(graph,request,payment_identity.SINCE,findings=old)
         with self.assertRaisesRegex(ValueError,"验收单另有付款意见"):
             verify(graph,request,payment_identity.SINCE,signing=True,findings=old)
         graph["acceptance_reservation_sources"]["payment_opinions"]=[]
         verify(graph,request,payment_identity.SINCE,signing=True,findings=old)
+
+    def test_recipient_qualification_uses_its_own_page_and_retains_a_separate_payment_hold(self):
+        page={"unit":"acceptance/2","doc":"d02","page":3,"native":True,"text_only":True}
+        note={**page,"line":12,"kind":"limited","quote":"验收备注：仅作到货签收","facts":[]}
+        ledger={"pages":[page],"lines":[note]}
+        def states():
+            result=self.findings(self.rows,acceptance_reservation_sources=ledger)["F03"]
+            self.assertEqual(result[1][0],"ok")
+            self.assertNotIn("d02/p3",result[1][1])
+            self.assertIn("d02/p3",result[2][1])
+            return result[2][0]
+        self.assertEqual(states(),"risk")
+        note.update(line=None)
+        self.assertEqual(states(),"missing")
+        note.update(line=12,kind="unclear")
+        self.assertEqual(states(),"missing")
+        ledger["lines"]=[]
+        page["text_only"]=False
+        self.assertEqual(states(),"missing")
+        ledger["payment_opinions"]=[{**note,"target":"all","stance":"hold"}]
+        self.assertEqual(states(),"risk")
+
+    def test_signing_rechecks_older_full_settlement_while_replay_preserves_the_issued_version(self):
+        request=normalize({"payer":"演练付款主体","currency":"CNY","total":"100","recipients":self.rows})
+        note={"unit":"acceptance/2","doc":"d02","page":3,"line":12,"kind":"limited","quote":"验收备注：仅作到货签收","facts":[]}
+        graph=self.graph(acceptance_reservation_sources={"lines":[note]})
+        attach(graph,request)
+        def issue(version):
+            findings=[]
+            def record(rule,status,detail,evidence,scope=()):
+                findings.append(dict(rule=rule,status=status,detail=detail,evidence=evidence,scope=list(scope)))
+            check(graph,self.linked,record,FULL_TERMS,FULL_ACCEPTANCE,version=version)
+            return findings
+        old=issue(SETTLEMENT_OPINIONS_SINCE)
+        verify(graph,request,SETTLEMENT_OPINIONS_SINCE,findings=old)
+        with self.assertRaisesRegex(ValueError,"验收原页有保留意见"):
+            verify(graph,request,SETTLEMENT_OPINIONS_SINCE,signing=True,findings=old)
+        current=issue(SETTLEMENT_RESERVATIONS_SINCE)
+        verify(graph,request,SETTLEMENT_RESERVATIONS_SINCE,signing=True,findings=current)
+        limited=next(f for f in current if f["rule"]=="F03" and f["status"]=="risk")
+        for edit in ({"status":"ok"},{"evidence":[*limited["evidence"][:-1],"d01/p3"]}):
+            changed=[{**f,**edit} if f is limited else f for f in current]
+            with self.assertRaisesRegex(ValueError,"结算依据"):
+                verify(graph,request,SETTLEMENT_RESERVATIONS_SINCE,findings=changed)
 
     def test_settlement_findings_replay_their_own_originals_and_stale_positive_cannot_be_signed(self):
         request=normalize({"payer":"演练付款主体","currency":"CNY","total":"100","recipients":self.rows})

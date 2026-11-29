@@ -114,8 +114,9 @@ const chatCase = caseArgument('--payment-chat');
 const chatOriginals = caseArgument('--payment-chat-originals');
 const chatBasis = caseArgument('--payment-chat-basis');
 const chatOpinion = caseArgument('--payment-chat-opinion');
+const chatReservation = caseArgument('--payment-chat-reservation');
 const contractAccounts = caseArgument('--payment-contract-accounts');
-const receiptRows = chatCase || chatOriginals || chatBasis || chatOpinion || caseArgument('--payment-rows') || caseArgument('--payment-receipt-rows');
+const receiptRows = chatCase || chatOriginals || chatBasis || chatOpinion || chatReservation || caseArgument('--payment-rows') || caseArgument('--payment-receipt-rows');
 const supplementCase = caseArgument('--supplement-case');
 const peerCase = caseArgument('--peer-case');
 const fieldCase = caseArgument('--field-case');
@@ -393,9 +394,9 @@ try {
     await checkNavigation({root,call,evaluate,wait},navCase);
   } else if (contractAccounts) {
     await checkContractAccountRows({root,call,evaluate,wait},contractAccounts);
-  } else if (chatOpinion) {
+  } else if (chatOpinion || chatReservation) {
     const {checkChatOpinion}=await import('./payment-chat.mjs');
-    await checkChatOpinion({root,call,evaluate,wait},chatOpinion);
+    await checkChatOpinion({root,call,evaluate,wait},chatOpinion || chatReservation,Boolean(chatReservation));
   } else if (chatOriginals) {
     const {checkChatOriginals}=await import('./payment-chat.mjs');
     await checkChatOriginals({root,call,evaluate,wait},chatOriginals);

@@ -2,30 +2,50 @@
 const AcceptanceOpinion = (() => {
   const stanceName={hold:'暂缓',assent:'同意',unclear:'待核',qualification:'附注'};
 
-  function rows(graph,finding) {
-    const stored=graph.acceptance_reservation_sources?.payment_opinions;
+  function archivedLines(graph,key,relation) {
+    const stored=graph.acceptance_reservation_sources?.[key];
     if (!stored?.length) return [];
     const index=graphIndex(graph);
-    if (!index.opinionSources) {
-      const edges=graph.edges.filter(e=>e.type==='acceptance_payment_opinion');
-      index.opinionSources=stored.flatMap(row=>{
+    index.acceptanceLines ||= new Map();
+    if (!index.acceptanceLines.has(key)) {
+      const edges=graph.edges.filter(e=>e.type===relation);
+      const lines=stored.flatMap(row=>{
         const page=row.doc+'/p'+row.page;
         const edge=edges.find(e=>e.from===row.unit && e.to===page && e.line===row.line && e.evidence.includes(page) &&
           (row.line || row.facts.some(ref=>e.evidence.includes(ref))));
         return edge?[{...row,facts:row.facts.filter(ref=>edge.evidence.includes(ref))}]:[];
       });
+      index.acceptanceLines.set(key,lines);
     }
-    const ledger=index.opinionSources;
+    return index.acceptanceLines.get(key);
+  }
+
+  function citedSettlementLines(graph,finding,ledger) {
+    const units=new Set(finding.scope), cited=new Set(finding.evidence);
+    const supported=graphIndex(graph).supports.get('finding/'+finding.id);
+    return ledger.filter(row=>units.has(row.unit) && cited.has(row.doc+'/p'+row.page) && supported?.has(row.doc+'/p'+row.page))
+      .map(row=>({...row,facts:row.facts.filter(id=>cited.has(id) && supported.has(id))}));
+  }
+
+  function reservations(graph,finding) {
+    if (finding.rule!=='F03' || !finding.version || finding.version<'2026.11.29.21') return [];
+    const lines=archivedLines(graph,'lines','acceptance_reservation');
+    const mixed=(graph.acceptance_reservation_sources?.pages || []).filter(p=>!p.native || !p.text_only)
+      .map(p=>({...p,line:null,facts:[]}));
+    return citedSettlementLines(graph,finding,[...lines,...mixed]);
+  }
+
+  function rows(graph,finding) {
+    const ledger=archivedLines(graph,'payment_opinions','acceptance_payment_opinion');
     if (!finding) return ledger;
-    const supported=index.supports.get('finding/'+finding.id);
     if (finding.rule==='F03' && finding.version>='2026.11.29.20') {
-      const units=new Set(finding.scope), cited=new Set(finding.evidence);
-      const rows=ledger.filter(row=>units.has(row.unit) && cited.has(row.doc+'/p'+row.page) && supported?.has(row.doc+'/p'+row.page));
+      const rows=citedSettlementLines(graph,finding,ledger);
       if (!rows.some(row=>row.stance!=='assent')) return [];
-      return rows.map(row=>({...row,facts:row.facts.filter(id=>cited.has(id) && supported.has(id))}));
+      return rows;
     }
     const opinion=finding.payment_opinion;
     if (!opinion) return [];
+    const supported=graphIndex(graph).supports.get('finding/'+finding.id);
     const cited=ref=>supported?.has(ref) && opinion.evidence.includes(ref) && finding.evidence.includes(ref);
     const matches=opinion.notes.flatMap(note=>{
       if (!cited(note.doc+'/p'+note.page)) return [];
@@ -159,5 +179,5 @@ const AcceptanceOpinion = (() => {
     select(stops.length?stops.length-1:0); card.append(excerpt); root.append(card);
     return root;
   }
-  return {rows,observation,source,caption,panel};
+  return {rows,reservations,observation,source,caption,panel};
 })();

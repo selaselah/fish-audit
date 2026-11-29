@@ -45,6 +45,10 @@ def declared_rows(graph, findings, facts, request):
             uses[edge["to"]] += 1
 
     contracts = graph["documents_by_kind"].get("contract", [])
+    acceptance = set(graph["documents_by_kind"].get("acceptance", ()))
+    acceptance_pages = {f"{p['doc']}/p{p['page']}":p["unit"]
+                        for p in graph.get("acceptance_reservation_sources", {}).get("pages", ())
+                        if p["unit"] in acceptance and p["unit"] in (p["doc"], f"unit/{p['doc']}/p{p['page']}")}
     rows = []
     for i, recipient in enumerate(recipients, 1):
         terms, sources = [], []
@@ -57,13 +61,18 @@ def declared_rows(graph, findings, facts, request):
                 terms = [f for f in findings if f["rule"] in ("H01", "H02", "H03", "H04") and contract in f.get("scope", ())]
         direct_refs = cited_facts(direct, facts, sources)
         units = {facts[ref].get("unit") or facts[ref]["doc"] for ref in direct_refs}
-        rows.append({
+        row = {
             "key": str(i),
             "checks": [f["id"] for f in direct],
             "terms": [f["id"] for f in terms],
             "sources": sources,
             "facts": cited_facts(terms, facts, direct_refs, included=units),
-        })
+        }
+        pages = dict.fromkeys(ref for finding in direct if finding["rule"]=="F03"
+                              for ref in finding["evidence"] if ref in acceptance_pages and acceptance_pages[ref] in finding.get("scope", ()))
+        if pages:
+            row["cited_pages"] = list(pages)
+        rows.append(row)
     return rows
 
 
