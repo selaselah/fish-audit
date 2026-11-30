@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {browserInput,inspect,openFeedback,size} from './review-screen.mjs';
+import {selectPaperView,requestTestSummary,browserInput,inspect,openFeedback,size} from './review-screen.mjs';
 
 const q=s=>'document.querySelector('+JSON.stringify(s)+')';
 const tab=key=>q('#payment-row-nav [role=tab][data-row-key='+JSON.stringify(key)+']');
@@ -111,7 +111,7 @@ export async function checkRowSwitch(ctx,cid,revision) {
     }
   }
   await size(ctx,1440);
-  await input.click(q('#tabs [data-tab=evidence]'));await checkEvidence(last);
+  await selectPaperView(ctx,'evidence');await checkEvidence(last);
   const paperLocation=await evaluate('location.hash');
   await input.click(tab(last.key));
   assert.equal(await evaluate('location.hash'),paperLocation);
@@ -127,7 +127,7 @@ export async function checkRowSwitch(ctx,cid,revision) {
   }
   await input.click(q('.source-library .text-button'));await selected('');
   assert.equal(await evaluate('document.querySelectorAll("#case-panel [data-attachment]").length'),graph.documents.length);
-  await input.click(q('#tabs [data-tab=report]'));
+  await selectPaperView(ctx,'report');
   assert.equal(await evaluate('document.querySelectorAll("#case-panel .findings-ledger [data-finding]").length'),bundle.report.findings.length);
   await nav(last.key);await selected(last.key);
   await evaluate(activeTab+'.focus()');
@@ -267,7 +267,7 @@ export async function checkRowFeedback(ctx,cid,wid) {
   await wait(q('#walk-dialog')+'.open && !'+q('#walk-save')+'.disabled','record the selected inline field');
   await evaluate(q('#walk-text')+'.value="合成走查 · 保留当前附件字段";'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
   await click(q('#walk-save'));await wait('!'+q('#walk-dialog')+'.open','inline feedback saved');
-  await click(q('#tabs [data-tab=report]'));await openFeedback(ctx);
+  await selectPaperView(ctx,'report');await openFeedback(ctx);
   await wait(q('#walk-dialog')+'.open && !'+q('#walk-saved')+'.disabled','reopen the recorder');
   await click(q('#walk-saved'));
   const preview=q('#walk-history a[href*="preview="]');
@@ -283,17 +283,18 @@ export async function checkRowFeedback(ctx,cid,wid) {
 
 async function checkChatAccountSources(ctx,url,finding,width,live=false) {
   const {call,evaluate,wait}=ctx, input=browserInput(ctx);
-  const selector='[data-chat-finding="'+finding.id+'"]', card='#chat-result '+selector;
+  const selector='[data-chat-finding="'+finding.id+'"]', card='.chat-turn:last-child .chat-result-card '+selector;
   const ids=container=>evaluate('[...document.querySelectorAll('+JSON.stringify(container+' [data-payment-source]')+')].map(b=>b.dataset.paymentSource)');
   async function openRisk() {
     if (width<=1000) await input.click(q('#payment-chat-open'));
-    await input.click(q('.chat-metric[data-status=risk]'));
-    if (!await evaluate('!!'+q(card))) await input.click(q('#chat-result .chat-more'));
+    await requestTestSummary(ctx);
+    await input.click(q('.chat-turn:last-child .chat-metric[data-status=risk]'));
+    if (!await evaluate('!!'+q(card))) await input.click(q('.chat-turn:last-child .chat-more'));
     await input.click(q(card+' summary'));
     await wait(q(card+' [data-payment-source]')+'?.getClientRects().length','submitted rows in the shared-account card');
   }
   await size(ctx,width);await call('Page.navigate',{url});
-  await wait(q('#chat-result .chat-metric')+' && !'+q('.chat-prompt')+'?.disabled','issued payment result and conversation ready');
+  await wait(q('#chat-scope')+'?.textContent.endsWith("R"+state.bundle?.rev)','issued payment result and conversation ready');
   await openRisk();
   assert.deepEqual(await ids(card),finding.evidence);
   let target=card;
@@ -313,7 +314,7 @@ async function checkChatAccountSources(ctx,url,finding,width,live=false) {
   assert.equal(await evaluate(q('#payment-chat-drawer')+'.open'),false);
   assert.equal(await evaluate(account+'.textContent'),await evaluate('state.bundle.report.graph.payment_request.recipients['+(Number(line)-1)+'].account'));
   await openRisk();
-  assert.deepEqual(await ids(card),[ref]);
+  assert.deepEqual(await ids(card),finding.evidence);
   if (width<=1000) await input.key('Escape');
 }
 

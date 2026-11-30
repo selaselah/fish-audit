@@ -46,6 +46,7 @@ const Team = {
     $('#nav-apply').href = this.hash('apply');
     $('#payment-subnav').hidden = !paymentView || !['library','rules'].includes(view);
     $('#desk-banner').hidden = view!=='desk';
+    $('#case-actions').hidden = view!=='case';
     $('#desk-debug').hidden = this.session.mode!=='local' || !!this.current;
     $('#payment-ledger-link').hidden = guest;
     $('#payment-ledger-link').href = this.hash('desk');

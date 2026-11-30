@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {size,inspect} from './review-screen.mjs';
+import {selectPaperView,size,inspect} from './review-screen.mjs';
 
 const q = s=>'document.querySelector('+JSON.stringify(s)+')';
 const all = s=>'[...document.querySelectorAll('+JSON.stringify(s)+')]';
@@ -203,7 +203,7 @@ export async function checkOriginalReader(ctx,id,revision) {
     assert.equal(await evaluate('document.querySelectorAll(".source-plane rect").length'),anchor.source_line.rects.length);
     assert.equal(await evaluate(firstFact+'.querySelector("input")?.checked===true'),checklist);
     await press('#page-dialog [data-close]');
-    await press('#tabs [data-tab="evidence"]');
+    await selectPaperView(ctx,'evidence');
     const tile=all('.archive-file')+'.find(n=>n.querySelector(".archive-name strong").textContent==='+JSON.stringify(doc.name)+')';
     await evaluate(tile+'.querySelector(".archive-open").click()');
     assert.equal(await evaluate(all('.archive-file')+'.length'),report.graph.documents.length);

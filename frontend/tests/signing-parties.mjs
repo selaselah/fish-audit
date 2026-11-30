@@ -120,7 +120,7 @@ export async function checkSigningParties({root,call,evaluate,wait}, cid, fixed)
       assert.deepEqual(result,['pending','missing'],mutation);
     }
   }
-  await evaluate(q('#tabs [data-tab=graph]')+'.click()');
+  await evaluate('document.querySelector("#case-panel").replaceChildren(graphRelations(state.bundle.report))');
   const paired=entries.filter(r=>r.comparison.length);
   if (paired.length) {
     const group=q('.signing-relations');

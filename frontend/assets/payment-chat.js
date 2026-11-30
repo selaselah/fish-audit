@@ -4,12 +4,22 @@ const PaymentChat = (() => {
   const labels={issue:'问题',risk:'风险',missing:'待补证',ok:'相符'};
   let current, initialized=false;
 
+  function sourceRow(ctx,params) {
+    if (params.payrow || ctx.row) return params.payrow || ctx.row.key;
+    const page=params.preview || (params.walkdoc && params.walkdoc+'/p'+params.walkpage);
+    const matches=ctx.bundle.payment_rows.filter(row=>
+      params.finding && (row.checks.includes(params.finding) || row.terms?.includes(params.finding)) ||
+      params.fact && row.facts.includes(params.fact) ||
+      page && (row.cited_pages?.includes(page) || row.facts.some(ref=>ref.startsWith(page+'/'))));
+    return matches.length===1?matches[0].key:'';
+  }
   function paperLink(ctx,text,params,cls='chat-link') {
-    const query=new URLSearchParams({rev:String(ctx.rev),...(ctx.row?{payrow:ctx.row.key}:{}),...params});
+    const payrow=sourceRow(ctx,params);
+    const query=new URLSearchParams({rev:String(ctx.rev),...(payrow?{payrow}:{}),...params});
     const a=Team.paperLink(text,ctx.id,cls,query,params.fact?target=>{
       const route=Team.route(), fact=ctx.index.facts.get(params.fact);
-      if (!fact || current!==ctx || route.id!==(Team.current?.id || null) || route.page!=='case/'+ctx.id ||
-          state.bundle?.sha256!==ctx.bundle.sha256 || (PaymentRows.scope()?.key || '')!==(ctx.row?.key || '')) return false;
+      if (!fact || current?.key!==ctx.key || route.id!==(Team.current?.id || null) || route.page!=='case/'+ctx.id ||
+          state.bundle?.sha256!==ctx.bundle.sha256 || (PaymentRows.scope()?.key || '')!==payrow) return false;
       if ($('#payment-chat-drawer').open) closeDrawer();
       if (location.hash!==target) history.pushState(history.state,'',target);
       state.openedCitation=target;
@@ -36,7 +46,7 @@ const PaymentChat = (() => {
       const account=!!line && f.rule==='F05';
       const label=line?'提单第 '+line+' 行 · '+node.label:'提单 · 付款主体与总额';
       const b=action(label,()=>{
-        if (current!==ctx) return;
+        if (current?.key!==ctx.key) return;
         if ($('#payment-chat-drawer').open) closeDrawer();
         PaymentRows.openSource(line,account);
       },'chat-source chat-submitted-source');
@@ -185,15 +195,6 @@ const PaymentChat = (() => {
       glyph(result.verdict==='pass'?'shield-check':'clipboard-check');
     const verdict=box('payment-ai-result',mark,tag(result.verdict));
     appendHumanReview(verdict,result,'small');
-    if (ctx.row) {
-      const whole=action('查看'+scopeName,()=>{
-        if (ctx!==current) return;
-        PaymentRows.reveal('');
-        const next=$('#chat-result article');
-        if (next) {next.tabIndex=-1;next.focus({preventScroll:true});}
-      },'text-button chat-whole');
-      verdict.append(whole);
-    }
     card.append(verdict);
     const metrics=box('chat-metrics'), list=box('chat-checks');
     let filter='', expanded=false;
@@ -218,22 +219,6 @@ const PaymentChat = (() => {
     }
     card.append(metrics,list);fill();
     return card;
-  }
-  function showProgress(detail) {
-    const host=$('#chat-result');
-    let card=host.querySelector('.chat-progress');
-    if (!card) {
-      card=el('article','','chat-result-card chat-progress');
-      const meter=el('progress');meter.max=100;meter.setAttribute('aria-label','付款审核完成进度');
-      card.append(box('chat-card-heading',el('h3'),el('span')),meter,el('p'));
-      host.replaceChildren(el('small','审核助手','chat-byline'),card);
-    }
-    const working=detail.status==='queued' || detail.status==='running';
-    card.querySelector('h3').textContent=working?'付款审核进度':statusName(detail.status);
-    const value=detail.progress, known=working && Number.isFinite(value) && value>=0 && value<=100;
-    card.querySelector('.chat-card-heading span').textContent=known?value+'%':'';
-    const meter=card.querySelector('progress');meter.hidden=!known;if (known) meter.value=value;
-    card.querySelector('p').textContent=detail.message || (working?statusName(detail.stage):'等待出具审核结果。');
   }
   function answerCard(ctx,answer) {
     if (answer.kind==='summary') return resultCard(ctx);
@@ -274,40 +259,42 @@ const PaymentChat = (() => {
     const enabled=ready(ctx);
     $('#chat-question').disabled=!ctx.bundle;
     $('#chat-send').disabled=!enabled || !$('#chat-question').value.trim();
-    for (const b of $('#chat-prompts').children) b.disabled=!enabled;
   }
-  function showJump() {
-    const jump=$('#chat-result-jump'), log=$('.chat-scroll');
-    const overflow=log.scrollHeight-log.clientHeight;
-    const atReplies=log.scrollTop>0 && log.scrollTop>=Math.min($('#chat-result').offsetHeight,log.clientHeight/2,overflow-1);
-    jump.hidden=!current?.bundle || !current.turns.size || overflow<=0;
-    jump.textContent=atReplies?'查看审核卡':'最近问答';
-    jump.dataset.target=atReplies?'result':'latest';
+  function turnKey(key,payrow='') {return payrow+'/'+key;}
+  function answerContext(ctx,payrow) {
+    if (!payrow) return ctx;
+    const row=ctx.bundle.payment_rows.find(r=>r.key===payrow);
+    if (!row) return null;
+    const checks=new Set([...row.checks,...row.terms || []]);
+    return {...ctx,row,rowFacts:new Set(row.facts),
+      rowPages:new Set([...(row.cited_pages || []),...row.facts.map(ref=>ref.split('/').slice(0,2).join('/'))]),
+      findings:new Map([...ctx.findings].filter(([id])=>checks.has(id)))};
   }
-  function scrollEnd() {const log=$('.chat-scroll');log.scrollTop=log.scrollHeight;showJump();}
   function paint(ctx,scroll=false) {
     const log=$('#chat-turns');log.replaceChildren();
     for (const t of [...ctx.turns.values()].sort((a,b)=>(a.seq ?? Infinity)-(b.seq ?? Infinity))) {
       const group=box('chat-turn',el('p',t.question,'chat-user'));
       group.dataset.key=t.key;
       if (t.status==='done') {
-        const card=answerCard(ctx,t.answer);
+        const source=answerContext(ctx,t.payrow);
+        const card=source?answerCard(source,t.answer):el('p','此版无法定位原问答所据的付款行。');
         const receipt=el('details','','chat-receipt');
         receipt.append(el('summary','问答回执'),el('small',t.answer.model),el('code',t.answer.response_id));
-        group.append(el('small','审核助手 · R'+ctx.rev,'chat-byline'),card,receipt);
+        const rowNumber=t.payrow && ctx.bundle.payment_rows.findIndex(r=>r.key===t.payrow)+1;
+        group.append(el('small','审核助手 · R'+ctx.rev+(rowNumber?' · 第 '+rowNumber+' 行':''),'chat-byline'),card,receipt);
       } else if (t.status==='pending') group.append(el('p','正在查阅底稿…','chat-pending'));
       else {
-        const retry=action('重试',()=>send(ctx,t.question,t.key),'text-button');
+        const retry=action('重试',()=>send(ctx,t.question,t.key,t.payrow),'text-button');
         retry.disabled=!ready(ctx);group.append(box('chat-error',el('p',t.error),retry));
       }
       log.append(group);
     }
     $('#chat-older').hidden=!ctx.older;
-    controls(ctx);if (scroll) scrollEnd();else showJump();
+    controls(ctx);
+    if (scroll) {const pane=$('.chat-scroll');pane.scrollTop=pane.scrollHeight;}
   }
-  function listUrl(ctx,before) {
-    const query=new URLSearchParams();
-    if (ctx.row) query.set('payrow',ctx.row.key);
+  function listUrl(ctx,before,payrow='') {
+    const query=new URLSearchParams(payrow?{payrow}:{thread:'payment'});
     if (before) query.set('before',String(before));
     return ctx.url+(query.size?'?'+query:'');
   }
@@ -327,30 +314,31 @@ const PaymentChat = (() => {
       const data=await api(listUrl(ctx,before),{signal:ctx.controller.signal});
       if (current!==ctx) return;
       if (data.sha256!==ctx.bundle.sha256) throw Error('对话所据的底稿版本已变化。');
-      for (const t of data.turns) ctx.turns.set(t.key,t);
+      for (const t of data.turns) ctx.turns.set(turnKey(t.key,t.payrow),t);
       if (!ctx.loaded || before) ctx.older=data.older;
-      const initial=!ctx.loaded;ctx.loaded=true;paint(ctx,!initial && bottom && !before && ctx.turns.size>0);
+      ctx.loaded=true;paint(ctx,bottom && !before && ctx.turns.size>0);
       if (before) log.scrollTop+=log.scrollHeight-prior;
       notice('');poll(ctx);
     } catch (e) {
       if (current===ctx) notice(e.message,()=>historyPage(ctx,before));
     }
   }
-  async function send(ctx,text,key=crypto.randomUUID()) {
+  async function send(ctx,text,key=crypto.randomUUID(),payrow='') {
     if (current!==ctx || !ready(ctx) || !text.trim()) return;
-    const question=text.trim(), existing=ctx.turns.get(key);
-    ctx.sending=true;ctx.turns.set(key,{...existing,key,question,status:'pending'});
-    $('#chat-question').value='';notice('');paint(ctx,true);
+    const question=text.trim(), id=turnKey(key,payrow), existing=ctx.turns.get(id);
+    ctx.sending=true;ctx.turns.set(id,{...existing,key,payrow,question,status:'pending'});
+    if (!existing) $('#chat-question').value='';
+    notice('');paint(ctx,true);
     try {
-      const data=await api(listUrl(ctx),{method:'POST',headers:{'Content-Type':'application/json'},signal:ctx.controller.signal,
+      const data=await api(listUrl(ctx,null,payrow),{method:'POST',headers:{'Content-Type':'application/json'},signal:ctx.controller.signal,
         body:JSON.stringify({key,question})});
       if (ctx!==current) return;
       if (data.sha256!==ctx.bundle.sha256 || data.turn.key!==key) throw Error('回答与当前底稿不一致。');
-      ctx.turns.set(key,data.turn);
+      ctx.turns.set(id,data.turn);
       if (data.turn.status==='done') notice('已回答');
     } catch (e) {
       if (ctx!==current) return;
-      ctx.turns.set(key,{...existing,key,question,status:'failed',error:e.message});
+      ctx.turns.set(id,{...existing,key,payrow,question,status:'failed',error:e.message});
     } finally {
       if (ctx===current) {ctx.sending=false;paint(ctx,true);poll(ctx);}
     }
@@ -365,20 +353,9 @@ const PaymentChat = (() => {
     if (initialized) return;
     initialized=true;
     addEventListener('audit-account-change',clear);
-    $('.chat-scroll').addEventListener('scroll',showJump,{passive:true});
-    new ResizeObserver(showJump).observe($('.chat-scroll'));
-    $('#chat-result-jump').onclick=()=>{
-      const latest=$('#chat-result-jump').dataset.target==='latest';
-      const target=latest?$('#chat-turns .chat-turn:last-child'):$('#chat-result article');
-      const log=$('.chat-scroll');
-      if (latest && target) log.scrollTop+=target.getBoundingClientRect().top-log.getBoundingClientRect().top-8;
-      else log.scrollTop=0;
-      if (target) {target.tabIndex=-1;target.focus({preventScroll:true});}
-      showJump();
-    };
     $('#payment-chat-open').onclick=()=>{
       const d=$('#payment-chat-drawer');
-      d.append($('#payment-chat-content'));d.showModal();showJump();
+      d.append($('#payment-chat-content'));d.showModal();
       $('#payment-chat-open').setAttribute('aria-expanded','true');$('#chat-dismiss').focus();
     };
     $('#chat-dismiss').onclick=closeDrawer;
@@ -396,42 +373,30 @@ const PaymentChat = (() => {
     current.controller.abort();clearTimeout(current.timer);current=null;closeDrawer();
     $('#payment-chat').hidden=true;$('#payment-chat-open').hidden=true;
     dispatchEvent(new Event('payment-chat-visibility'));
-    for (const id of ['chat-result','chat-turns','chat-prompts','chat-scope','chat-status']) $('#'+id).replaceChildren();
+    for (const id of ['chat-turns','chat-scope','chat-status']) $('#'+id).replaceChildren();
     $('#chat-question').value='';
   }
   function render(detail,bundle) {
     if (detail.can_review===false || !(detail.payment_request || bundle?.payment_rows?.length)) {clear();return;}
     initialize();
-    const rowKey=PaymentRows.scope()?.key || '', rev=bundle?.rev || 0;
-    const key=[Team.current?.id,Team.session?.user?.id,detail.id,rev,bundle?.sha256,rowKey].join('/');
-    if (current?.key===key) {
-      if (!bundle) showProgress(detail);
-      return;
-    }
+    const rev=bundle?.rev || 0;
+    const key=[Team.current?.id,Team.session?.user?.id,detail.id,rev,bundle?.sha256].join('/');
+    if (current?.key===key) return;
     current?.controller.abort();clearTimeout(current?.timer);
-    const row=bundle?.payment_rows?.find(r=>r.key===rowKey);
-    const rowNumber=row && bundle.payment_rows.indexOf(row)+1;
     const wholeLabel=(bundle?bundle.report.graph.payment_request:detail.payment_request)?'整笔付款':'全部凭证';
-    const ctx={id:detail.id,key,rev,row,bundle,rowLabel:row?'第 '+rowNumber+' 行':wholeLabel,controller:new AbortController(),
+    const ctx={id:detail.id,key,rev,bundle,controller:new AbortController(),
       url:Team.cases()+'/'+detail.id+'/reports/'+rev+'/chat',turns:new Map(),older:false,loaded:false,sending:false};
     current=ctx;$('#payment-chat').hidden=false;$('#payment-chat-open').hidden=false;
     dispatchEvent(new Event('payment-chat-visibility'));
-    const recipient=row && bundle.report.graph.payment_request?.recipients[rowNumber-1];
-    $('#chat-scope').textContent=[ctx.rowLabel,recipient?.name,rev?'R'+rev:''].filter(Boolean).join(' · ');
-    $('#chat-question').value='';$('#chat-question').placeholder=row?'询问这行付款…':wholeLabel==='整笔付款'?'询问这笔付款…':'询问这版凭证…';
-    $('#chat-turns').replaceChildren();$('#chat-prompts').replaceChildren();$('#chat-older').hidden=true;notice('');
+    $('#chat-scope').textContent=rev?wholeLabel+' · R'+rev:wholeLabel;
+    $('#chat-question').value='';$('#chat-question').placeholder=bundle?'询问'+(wholeLabel==='整笔付款'?'这笔付款':'这版凭证')+'…':'底稿出具后可提问';
+    $('#chat-turns').replaceChildren();$('#chat-older').hidden=true;notice('');
     if (bundle) {
       ctx.index=graphIndex(bundle.report.graph);
-      ctx.rowFacts=row && new Set(row.facts);
-      ctx.rowPages=row && new Set([...(row.cited_pages || []),...row.facts.map(ref=>ref.split('/').slice(0,2).join('/'))]);
-      const allowed=row && new Set([...row.checks,...row.terms || []]);
-      ctx.findings=new Map(bundle.report.findings.filter(f=>!allowed || allowed.has(f.id)).map(f=>[f.id,f]));
-      $('#chat-result').replaceChildren(el('small','审核助手 · R'+rev,'chat-byline'),resultCard(ctx));
-      const prompts=row?['这行为什么要复核？','需要补哪些原件？']:['有哪些风险？','需要补哪些原件？'];
-      for (const prompt of prompts) $('#chat-prompts').append(action(prompt,()=>send(ctx,prompt),'chat-prompt'));
+      ctx.findings=new Map(bundle.report.findings.map(f=>[f.id,f]));
       historyPage(ctx);
-    } else showProgress(detail);
-    controls(ctx);$('.chat-scroll').scrollTop=0;showJump();
+    }
+    controls(ctx);$('.chat-scroll').scrollTop=0;
   }
   return {render,clear};
 })();

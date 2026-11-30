@@ -11,7 +11,10 @@ export async function checkEntityBrowser({root,call,evaluate,wait},cid) {
   const {report}=await (await fetch(api+'/reports/'+task.rev)).json(), g=report.graph;
   await call('Page.navigate',{url:root+'/workpaper/'+cid+'?rev='+task.rev+'&view=entities'});
   const panel=q('#case-entity-browser'), combo=q('#entity-object'), docs=q('#entity-document'), original=q('.entity-open');
-  await wait(panel+' && document.activeElement.id==="case-entity-browser"','entity view');
+  await wait('state.bundle && state.tab==="evidence"','old object link opens original documents');
+  assert.equal(await evaluate('!!document.querySelector("#case-entity-browser,#tabs [data-tab=graph]")'),false);
+  // Keep the internal graph projection covered without adding it to the auditor's navigation.
+  await evaluate('graphIndex(state.bundle.report.graph).graphBrowseMode="entities"; document.querySelector("#case-panel").replaceChildren(graphPanel())');
   if (await evaluate(panel+'.dataset.empty==="true"')) {
     assert.ok(g.number_masks?.facts?.length,'synthetic masked invoice case');
     assert.equal(await evaluate('EntityBrowser.items(state.bundle.report.graph).length'),0);
@@ -145,7 +148,6 @@ export async function checkEntityBrowser({root,call,evaluate,wait},cid) {
   }
   await evaluate(q('#tabs [data-tab=report]')+'.click();'+q('#quick-open')+'.click()');
   await evaluate(q('#quick-query')+'.value="按对象查原件";'+q('#quick-query')+'.dispatchEvent(new Event("input"))');
-  for (const type of ['keyDown','keyUp']) await call('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
-  await wait(panel+' && document.activeElement.id==="case-entity-browser"','command palette returns to linked objects');
+  assert.equal(await evaluate('!!document.querySelector("#quick-results [role=option]")'),false);
   console.log('PASS · '+task.title+' R'+task.rev+' · 6 widths, '+units.size+' document units, original bytes, keyboard and palette');
 }

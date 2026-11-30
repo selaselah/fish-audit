@@ -69,6 +69,24 @@ class PaymentChatTests(unittest.TestCase):
             self.assertEqual(self.client.get(other).json["turns"],[])
         self.assertEqual(self.client.get(self.base+"?payrow=99").status_code,404)
 
+    def test_payment_conversation_includes_older_row_questions_once_and_pins_its_revision(self):
+        url=self.base+"?thread=payment"
+        with patch("payment_chat.structured",return_value=({"answer":{"kind":"summary","refs":[]}},self.trace)) as model:
+            for key in ("1","2"):
+                self.assertEqual(self.client.post(self.base+"?payrow="+key,json=self.ask).status_code,200)
+            question={**self.ask,"question":"整笔付款的审核建议是什么？"}
+            saved=self.client.post(url,json=question)
+            self.assertEqual(saved.status_code,200)
+            history=json.loads(model.call_args.args[2][0]["text"])["history"]
+            self.assertEqual([p["payrow"] for p in history],["1","2"])
+            self.assertEqual(self.client.post(url,json=question).json,saved.json)
+            self.assertEqual(model.call_count,3)
+        turns=self.client.get(url).json["turns"]
+        self.assertEqual([t["payrow"] for t in turns],["1","2",""])
+        self.assertEqual(self.client.get(url+"&before="+str(turns[-1]["seq"])).json["turns"],turns[:2])
+        self.assertFalse(self.client.get(url.replace("/1/chat","/2/chat")).json["turns"])
+        self.assertEqual(self.client.get(url+"&payrow=1").status_code,400)
+
     def test_named_and_recent_sources_survive_large_candidate_windows(self):
         facts = [{"id":f"d01/p1/f{i}", "doc":"d01", "label":"验收结论", "field":"acceptance_result",
                   "quote":"相同的识别引文", "status":"anchored", "source_line":{"number":i, "text":"原行 "+str(i)}}
@@ -214,9 +232,11 @@ class PaymentChatTests(unittest.TestCase):
         with patch("payment_chat.structured",return_value=(self.selected,self.trace)):
             self.assertEqual(admin.post(base,json=self.ask,headers=csrf).status_code,200)
             self.assertEqual(auditor.get(base).json["turns"],[])
+            self.assertEqual(auditor.get(base+"?thread=payment").json["turns"],[])
             self.assertEqual(auditor.post(base,json=self.ask,headers=auditor_csrf).status_code,200)
         self.assertEqual(len(admin.get(base).json["turns"]),1)
         self.assertEqual(employee.get(base).status_code,403)
+        self.assertEqual(employee.get(base+"?thread=payment").status_code,403)
         self.assertEqual(self.client.get(base).status_code,401)
         foreign,_,_=register("chat-outsider")
         self.assertIn(foreign.get(base).status_code,(403,404))

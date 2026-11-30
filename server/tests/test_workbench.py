@@ -8,6 +8,19 @@ from workbench import inbox, project, search_evidence
 
 
 class SearchProjection(unittest.TestCase):
+    def test_archived_examples_remain_searchable_and_new_payments_remain_visible(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store=Store(Path(folder))
+            for cid in ("archived","visible","subsequent"):
+                store.create(cid,"合成演练 "+cid,[],cid,cid)
+            with store.connect(True) as db:
+                db.execute("INSERT INTO archived_demo_cases VALUES('archived')")
+            for view in ("list","board"):
+                self.assertEqual(inbox(store,"local",None,{"view":view})["counts"]["all"],2)
+            self.assertEqual([r["id"] for r in inbox(store,"local",None,{"q":"archived"})["cases"]],["archived"])
+            self.assertEqual(inbox(store,"unrelated",None,{"q":"archived"})["total"],0)
+            self.assertEqual(store.detail("archived")["title"],"合成演练 archived")
+
     def test_ledger_column_order_and_combined_filters(self):
         with tempfile.TemporaryDirectory() as folder:
             store = Store(Path(folder))

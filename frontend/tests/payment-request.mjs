@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {accessibility,browserInput,openDebugIntake,openPageTools,size} from './review-screen.mjs';
+import {selectPaperView,accessibility,browserInput,openDebugIntake,openPageTools,size} from './review-screen.mjs';
 import {checkFlatRows} from './payment-rows.mjs';
 
 const q=selector=>'document.querySelector('+JSON.stringify(selector)+')';
@@ -162,7 +162,7 @@ export async function checkPaymentRequest(ctx,id) {
       await click(q('#checkpoint-dialog [data-close]'));
     }
   }
-  await click(q('#tabs [data-tab=evidence]'));
+  await selectPaperView(ctx,'evidence');
   await wait(q('.attachment-plane img')+'?.naturalWidth>0','preview first page');
   for (const width of widths) {
     await size(ctx,width);

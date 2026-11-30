@@ -35,12 +35,41 @@ export async function openFeedback(ctx) {
   if (await ctx.evaluate(q('#page-tools')+'.contains('+q('#walk-launch')+')')) await openPageTools(ctx);
   await browserInput(ctx).click(q('#walk-launch'));
 }
+export async function selectPaperView(ctx,tab) {
+  const picker=q('#paper-view');
+  if (await ctx.evaluate(picker+'.getClientRects().length')) {
+    await ctx.evaluate(picker+'.value='+JSON.stringify(tab)+';'+picker+'.dispatchEvent(new Event("change"))');
+  } else {
+    await browserInput(ctx).click(q('#tabs [data-tab="'+tab+'"]'));
+  }
+  await ctx.wait('state.tab==='+JSON.stringify(tab),'selected workpaper view');
+}
 export async function openDebugIntake(ctx) {
   const input=browserInput(ctx);
   await openPageTools(ctx);
   await ctx.wait(q('#new-case')+'?.getClientRects().length','local debug action');
   await input.click(q('#new-case'));
   await ctx.wait(q('#apply #upload-form')+' && '+q('#desk')+'.hidden','standalone payment intake');
+}
+
+// Exercise an explicit summary request without issuing a model call or writing a question to the reviewer's history.
+export async function requestTestSummary(ctx,hold=false) {
+  const {evaluate,wait}=ctx;
+  await evaluate(`(() => {
+    const original=window.fetch;
+    window.fetch=async (url,options)=>{
+      if (options?.method!=='POST' || !String(url).includes('/chat?thread=payment')) return original(url,options);
+      window.fetch=original;
+      const {key,question}=JSON.parse(options.body);
+      if (${Boolean(hold)}) await new Promise(resolve=>{window.finishTestAnswer=resolve;});
+      const answer={kind:'summary',rows:[],findings:[],facts:[],model:'fixture',response_id:'browser-fixture'};
+      return Response.json({sha256:state.bundle.sha256,turn:{key,question,status:'done',seq:99999999,payrow:'',answer}});
+    };
+    const field=document.querySelector('#chat-question');field.value='这笔付款的审核结果是什么？';field.dispatchEvent(new Event('input'));
+  })()`);
+  await wait('!document.querySelector("#chat-send").disabled','chat history ready');
+  await browserInput(ctx).click(q('#chat-send'));
+  await wait(hold?'typeof window.finishTestAnswer==="function"':q('.chat-turn:last-child .chat-result-card'),'requested summary');
 }
 export async function openDeskTool(ctx,label) {
   const input=browserInput(ctx);

@@ -133,6 +133,15 @@
       <a class="skip" href="#content">跳到工作区</a>
       <a class="workspace-mark" id="workspace-home" href="/#workspaces" aria-label="返回 Fish Audit 首页，选择工作台" title="返回首页，选择工作台"><img src="/assets/fish-mark.png" width="36" height="36" alt=""></a>
       <div class="desk-banner" id="desk-banner" tabindex="-1" hidden><h1>付款审核工作台</h1><span id="workspace-name"></span></div>
+      <div class="paper-actions" id="case-actions" hidden>
+        <a class="back" id="case-back" href="#desk" aria-label="返回付款台账" title="返回付款台账"><i aria-hidden="true" class="ui-glyph ic-chevron-down"></i><span>返回</span></a>
+        <div id="report-tools" hidden>
+          <nav class="tabs" aria-label="底稿视图" id="tabs"></nav>
+          <select id="paper-view" aria-label="底稿视图"></select>
+          <div class="report-versions"><span id="revision-launch" hidden></span><label class="version"><span>底稿版本</span> <select id="version" aria-label="底稿版本"></select></label></div>
+        </div>
+        <button id="payment-chat-open" type="button" aria-label="打开付款审核助手" aria-haspopup="dialog" aria-controls="payment-chat-drawer" hidden>AI 助手</button>
+      </div>
       <nav class="primary-nav" id="workspace-nav" aria-label="工作区操作" hidden>
         <a href="#apply" id="nav-apply" hidden>业务提单</a>
         <a href="#team" id="nav-team" hidden>企业成员</a>
@@ -228,10 +237,6 @@
     <section id="rules" hidden><a class="back" href="#desk">返回工作台</a><div class="heading"><div><h1>规则依据</h1></div></div><div id="catalog"></div></section>
     <section id="case" hidden>
       <div id="case-paper">
-      <div class="paper-actions">
-        <a class="back" id="case-back" href="#desk" aria-label="返回付款台账"><i aria-hidden="true" class="ui-glyph ic-chevron-down"></i>返回</a>
-        <button id="payment-chat-open" type="button" aria-haspopup="dialog" aria-controls="payment-chat-drawer" hidden>AI 助手</button>
-      </div>
       <div class="heading"><h1 id="case-title" data-case-field="提单标题" tabindex="-1"></h1><span id="case-status"></span></div>
       <dl id="case-basics" aria-label="提单信息">
         <div id="case-submitter-field" data-case-field="提单人"><dt>提单人</dt><dd id="case-submitter"></dd></div>
@@ -254,8 +259,6 @@
         <span class="checkpoint-count"></span><i class="ui-glyph ic-layout-sidebar-inset-reverse" aria-hidden="true"></i>
       </button>
       <section id="supplement-family" class="panel" aria-label="补件往来" hidden></section>
-      <div id="report-tools" hidden><nav class="tabs" aria-label="底稿视图" id="tabs"></nav>
-        <div class="report-versions"><span id="revision-launch" hidden></span><label class="version"><span>底稿版本</span> <select id="version"></select></label></div></div>
       <section id="revision-comparison" class="panel" aria-label="履约版本对照" tabindex="-1" hidden></section>
       <div id="case-panel"></div>
       </div>
@@ -263,18 +266,16 @@
         <div id="payment-chat-content">
           <header class="chat-head">
             <span class="chat-mark" aria-hidden="true">AI</span>
-            <div><h2 id="payment-chat-title">付款审核助手</h2><div class="chat-context"><p id="chat-scope"></p><button id="chat-result-jump" class="text-button" type="button" hidden>查看审核卡</button></div></div>
+            <div><h2 id="payment-chat-title">付款审核助手</h2><p id="chat-scope"></p></div>
             <button type="button" id="chat-dismiss" class="icon-button" aria-label="关闭付款审核助手"><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button>
           </header>
           <div class="chat-scroll" role="region" aria-label="审核对话" tabindex="0">
-            <div id="chat-result"></div>
             <button id="chat-older" type="button" class="text-button" hidden>查看更早的对话</button>
             <div id="chat-turns"></div>
           </div>
           <div class="chat-bottom">
-            <div class="chat-tools"><label for="chat-question">追问</label><div id="chat-prompts" aria-label="快捷提问"></div></div>
             <form id="chat-compose">
-              <textarea id="chat-question" placeholder="询问这笔付款…" rows="1" maxlength="1000"></textarea>
+              <textarea id="chat-question" aria-label="询问付款审核助手" placeholder="询问这笔付款…" rows="1" maxlength="1000"></textarea>
               <button id="chat-send" type="submit" aria-label="发送问题" title="发送问题" disabled>↑</button>
             </form>
             <p id="chat-status" role="status"></p>

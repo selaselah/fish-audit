@@ -181,7 +181,7 @@ export async function checkEvidenceCompare({root,call,evaluate,wait},caseId,requ
       await evaluate(link+'.click()');
       assert.ok(eligible.includes(await evaluate('document.querySelector("[data-pair][aria-pressed=true]").dataset.pair')));
     }
-    await evaluate($('[data-tab="graph"]')+'.click()');
+    await evaluate('document.querySelector("#case-panel").replaceChildren(graphRelations(state.bundle.report))');
     for (const step of chain.steps.filter(s=>s.completion && s.completion.status!=='ok')) {
       const c=step.completion;
       for (const row of c.lines.filter(s=>['qualification','unreviewed'].includes(s.kind) || (!c.date && s.kind==='date'))) {

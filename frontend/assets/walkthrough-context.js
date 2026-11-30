@@ -127,7 +127,7 @@ function capturePosition(owner, element, pagePoint) {
       context.case_id = cid;
       if (state.bundle?.report.case_id === cid) {
         context.rev = state.bundle.rev;
-        context.tab = state.tab;
+        context.tab = state.tab==='trace'?'report':state.tab;
         const attachment = element?.closest('[data-attachment-fact]');
         if (attachment && state.tab==='evidence') {
           const graph=graphIndex(state.bundle.report.graph), fact=graph.facts.get(attachment.dataset.attachmentFact);

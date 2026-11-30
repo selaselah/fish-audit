@@ -12,7 +12,7 @@ const labels = {
   visual: '待核原图', confirmed: '人工已确认', disputed: '人工有异议', unsupported: '引用不支持取值',
   approve: '通过', return: '退回补件', escalate: '提交复核', top: '上部', middle: '中部', bottom: '下部',
 };
-const tabs = {report: '审核结论', evidence: '原件与引文', graph: '知识图谱', activity: '执行记录'};
+const tabs = {report: '审核结论', evidence: '原件与引文', activity: '执行记录'};
 const travelProfile = 'cn-travel-reimbursement/v1';
 const bankProfile = 'cn-bank-contract-payment/v1';
 const performanceProfile = 'cn-contract-performance/v1';
@@ -960,8 +960,7 @@ function evidenceJump(label, targetId) {
 
 function showFindingPath(item, compare = false, pair = null) {
   state.traceKey=state.detail.id+'@'+state.bundle.rev; state.traceId=item.id;
-  graphIndex(state.bundle.report.graph).graphBrowseMode='findings';
-  state.tab='graph'; renderCase(true);
+  state.tab='trace'; renderCase(true);
   if (compare) {
     const button=$('.trace-modes:not([hidden]) [data-mode="compare"]');
     if (button) {
@@ -1286,6 +1285,7 @@ function reportPanel() {
   review.append(archive);
   return review;
 }
+// Internal graph inspector. Auditor navigation opens original documents or an individual finding's evidence.
 function graphPanel() {
   return EntityBrowser.views(state.bundle.report, graphRelations);
 }
@@ -1606,22 +1606,29 @@ function renderCase(forcePanel = false) {
     displayedPaper = {bundle:null,source}; return;
   }
   if (!forcePanel && displayedPaper?.bundle === null && (logFocus || log?.querySelector('details[open]'))) state.tab = 'activity';
-  const nav = $('#tabs');
+  const nav = $('#tabs'), viewPicker = $('#paper-view');
   if (!nav.childElementCount) {
-    const icons = {report:'card-checklist', evidence:'file-earmark-text', graph:'diagram-3', activity:'clock-history'};
+    const icons = {report:'card-checklist', evidence:'file-earmark-text', activity:'clock-history'};
+    function selectView(id) {state.tab=id; PaymentRows.pinTab(id); renderCase();}
     for (const [id, label] of Object.entries(tabs)) {
-      const button = action('', () => { state.tab = id; PaymentRows.pinTab(id); renderCase(); });
+      const button = action('', () => selectView(id));
       button.append(glyph(icons[id]),el('span',label));
       button.dataset.tab = id; nav.append(button);
+      viewPicker.add(new Option(label,id));
     }
+    viewPicker.onchange=()=>selectView(viewPicker.value);
   }
-  const scopedTabs=PaymentRows.scope() && {evidence:'本行原件',graph:data.payment_request?'整笔图谱':'整版图谱',
+  const selectedTab=state.tab==='trace'?'report':state.tab;
+  const scopedTabs=PaymentRows.scope() && {evidence:'本行原件',
     activity:data.payment_request?'整笔记录':'整版记录'};
   for (const button of nav.children) {
     const id=button.dataset.tab, label=scopedTabs?.[id] || (id==='report' && bundle.report.graph.payment_request?'审核明细':tabs[id]);
     if (button.lastElementChild.textContent!==label) button.lastElementChild.textContent=label;
-    button.setAttribute('aria-pressed',String(state.tab===id));
+    const option=viewPicker.querySelector('option[value="'+id+'"]');
+    if (option.textContent!==label) option.textContent=label;
+    button.setAttribute('aria-pressed',String(selectedTab===id));
   }
+  viewPicker.value=selectedTab;
   const versions = $('#version');
   if (versions.length !== data.revisions.length || data.revisions.some((row, i) => versions.options[i].value !== String(row.rev))) {
     versions.replaceChildren(...data.revisions.map(row => new Option('R' + row.rev, row.rev)));
@@ -1634,19 +1641,19 @@ function renderCase(forcePanel = false) {
     }
     return;
   }
-  const panel = state.tab === 'activity' ? activityPanel(log) : {report: reportPanel, evidence: sourceList, graph: graphPanel}[state.tab]();
+  const panel = state.tab === 'activity' ? activityPanel(log) : state.tab==='trace' ? provenancePanel(bundle.report) : state.tab==='evidence' ? sourceList() : reportPanel();
   $('#case-panel').replaceChildren(panel);
   if (state.tab === 'activity') logFocus?.focus({preventScroll:true});
   displayedPaper = {bundle, tab: state.tab, context};
 }
-function clearCaseView() {
+function clearCaseView(keepChat=false) {
   RevisionComparison.clear();
   state.detail = null; state.bundle = null;
   OriginalReader.sync();
   displayedPaper = null;
   PageProgress.reset();
   PaymentReviewDesk.clear();
-  PaymentChat.clear();
+  if (!keepChat) PaymentChat.clear();
   PaymentRows.clear();
   for (const id of ['case-submitter','case-department','case-arrival']) $('#'+id).textContent='';
   $('#supplement-family').hidden = true; $('#supplement-family').replaceChildren();
@@ -1734,8 +1741,9 @@ async function refresh() {
       state.detail = data; state.bundle = rev ? bundle : null;
       const requestedFinding = route.params.get('finding');
       const requestedView=route.params.get('view');
+      const savedTab=route.params.get('walktab');
       const walkTab=route.params.has('preview') && !bundle?.report.graph.payment_request?'evidence':
-        route.params.get('walktab') || (route.params.has('preview')?'evidence':null);
+        (savedTab==='graph'?'report':savedTab) || (route.params.has('preview')?'evidence':null);
       if (state.bundle && Object.hasOwn(tabs,walkTab) && !requestedView && !requestedFinding && state.openedCitation!==location.hash) {
         state.tab=walkTab;
         if (!route.params.has('fact') && !route.params.has('walkdoc')) state.openedCitation=location.hash;
@@ -1746,8 +1754,7 @@ async function refresh() {
       if (requestedFinding && state.openedCitation!==location.hash && state.bundle?.report.findings.some(f=>f.id===requestedFinding)) {
         state.openedCitation=location.hash; state.traceKey=data.id+'@'+rev; state.traceId=requestedFinding;
         const traced = graphIndex(bundle.report.graph).nodes.has('finding/'+requestedFinding);
-        if (traced) graphIndex(bundle.report.graph).graphBrowseMode='findings';
-        state.tab=traced?'graph':'report'; focusFinding=traced?'#trace-select':'[data-finding="'+requestedFinding+'"]';
+        state.tab=traced?'trace':'report'; focusFinding=traced?'#trace-select':'[data-finding="'+requestedFinding+'"]';
       } else if (requestedScope && state.openedCitation!==location.hash) {
         state.openedCitation=location.hash; state.tab='report'; focusFinding='[data-audit-scope="'+requestedScope.id+'"]';
       } else if (requestedView==='contract-signing-form' && state.openedCitation!==location.hash && state.bundle) {
@@ -1802,8 +1809,7 @@ async function refresh() {
                  bundle?.report.findings.some(f=>f.rule==='H01' && f.effect_review?.calendar?.length)) {
         state.openedCitation=location.hash; state.tab='report'; focusFinding='#contract-calendar';
       } else if (route.params.get('view')==='entities' && state.openedCitation!==location.hash && state.bundle) {
-        state.openedCitation=location.hash; state.tab='graph';
-        graphIndex(bundle.report.graph).graphBrowseMode='entities'; focusFinding='#case-entity-browser';
+        state.openedCitation=location.hash; state.tab='evidence'; focusFinding='#case-panel';
       }
       renderCase(Boolean(focusFinding));
       if (focusFinding) {
@@ -2352,13 +2358,15 @@ window.addEventListener('storage', event => {
 $('#version').addEventListener('change', () => { chooseRevision(Number($('#version').value)); refresh(); });
 window.addEventListener('hashchange', () => {
   ContractReviews.clear();
+  const route=Team.route(), keepChat=state.detail && route.page==='case/'+state.detail.id &&
+    (Team.current?.id || null)===route.id && Number(route.params.get('rev') || state.detail.rev)===(state.bundle?.rev || 0);
   state.openedCitation=null; state.traceId=null; state.traceKey=null; state.bundle = null; state.detail = null; state.pinned = 0; state.tab = 'report';
   if ((Team.current?.id || null) !== Team.route().id) {
     Desk.reset(); state.key=null; state.cases=[]; $('#case-list').replaceChildren(); $('#team-panel').replaceChildren();
     resetIntake();
   }
-  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
-  clearCaseView();
+  for (const dialog of document.querySelectorAll('dialog[open]')) if (!keepChat || dialog.id!=='payment-chat-drawer') dialog.close();
+  clearCaseView(keepChat);
   refresh();
 });
 let checkingConnection = false;

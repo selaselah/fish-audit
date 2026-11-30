@@ -21,6 +21,7 @@ def searchable(value):
 
 
 def prepare_index(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS archived_demo_cases(case_id TEXT PRIMARY KEY REFERENCES cases(id))""")
     db.execute("""CREATE TABLE IF NOT EXISTS case_stats(case_id TEXT PRIMARY KEY REFERENCES cases(id),
                   verdict TEXT NOT NULL, issues INTEGER NOT NULL, risks INTEGER NOT NULL, missing INTEGER NOT NULL)""")
     db.execute("""CREATE TABLE IF NOT EXISTS evidence_index(
@@ -114,6 +115,8 @@ def inbox(store, workspace, owner, params):
     except ValueError:
         raise CaseError("请选择有效的起止日期。", 400)
     conditions, args = ["c.workspace=?"], [workspace]
+    if not query and not title and subject!="legacy":
+        conditions.append("NOT EXISTS (SELECT 1 FROM archived_demo_cases a WHERE a.case_id=c.id)")
     if subject!="all":
         conditions.append("c.payment_request IS NOT NULL" if subject=="payment" else "c.payment_request IS NULL")
     if owner:

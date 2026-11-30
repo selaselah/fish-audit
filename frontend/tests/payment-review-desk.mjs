@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {accessibility,browserInput,openFeedback,size} from './review-screen.mjs';
+import {selectPaperView,accessibility,browserInput,openFeedback,size} from './review-screen.mjs';
 
 const q=s=>'document.querySelector('+JSON.stringify(s)+')';
 export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
@@ -32,25 +32,25 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
   await evaluate(picker+'.selectedIndex='+picker+'.options.length-1;'+picker+'.dispatchEvent(new Event("change"))');
   const ref=await evaluate(picker+'.value');
   await call('Page.reload',{ignoreCache:true});
-  await wait(picker+'?.value==='+JSON.stringify(ref)+' && '+q('.payment-original-scroll img')+'?.naturalWidth>0 && '+q('#tabs [data-tab=graph]')+'?.ariaPressed==="true"','same original page and graph after refresh');
+  await wait(picker+'?.value==='+JSON.stringify(ref)+' && '+q('.payment-original-scroll img')+'?.naturalWidth>0 && '+q('#tabs [data-tab=report]')+'?.ariaPressed==="true"','same original page and report after refresh');
   if (disposable) {
     assert.ok(!['8000','8010'].includes(new URL(root).port),'save feedback only in isolated workspaces');
     await openFeedback(ctx);
-    await wait(q('#walk-dialog')+'.open && !'+q('#walk-save')+'.disabled','record the page beside the graph');
+    await wait(q('#walk-dialog')+'.open && !'+q('#walk-save')+'.disabled','record the page on the workpaper');
     await evaluate(q('#walk-text')+'.value="演练走查 · 同屏原页";'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
-    await input.click(q('#walk-save'));await wait('!'+q('#walk-dialog')+'.open','save a graph-tab original');
-    await input.click(q('#tabs [data-tab=report]'));await openFeedback(ctx);
+    await input.click(q('#walk-save'));await wait('!'+q('#walk-dialog')+'.open','save a workpaper original');
+    await selectPaperView(ctx,'report');await openFeedback(ctx);
     await wait(q('#walk-dialog')+'.open && !'+q('#walk-saved')+'.disabled','open saved notes');await input.click(q('#walk-saved'));
     const link=q('#walk-history a[href*="walkat=payment-original"]');
-    await wait(link+'?.getClientRects().length','graph-tab note in history');await input.click(link);
-    await wait(q('#payment-original')+'?.matches(".walk-mark") && '+picker+'?.value==='+JSON.stringify(ref)+' && '+q('#tabs [data-tab=graph]')+'?.ariaPressed==="true"','return to the same original alongside the graph');
+    await wait(link+'?.getClientRects().length','workpaper note in history');await input.click(link);
+    await wait(q('#payment-original')+'?.matches(".walk-mark") && '+picker+'?.value==='+JSON.stringify(ref)+' && '+q('#tabs [data-tab=report]')+'?.ariaPressed==="true"','return to the same original in the workpaper');
   }
   await input.click(q('#payment-original .original-zoom-label'));
   const [doc,page]=ref.split('/p');
   await wait(q('#page-dialog')+'.open && '+q('.page-view')+'?.dataset.doc==='+JSON.stringify(doc)+' && '+q('.page-view')+'.dataset.page==='+JSON.stringify(page),'enlarge the selected original');
   await input.key('Escape');
   await input.click(q('#payment-outcome .primary'));
-  await wait(q('#review-dialog')+'.open','human review opens directly on graph tab');
+  await wait(q('#review-dialog')+'.open','human review opens directly on the workpaper');
   assert.equal(await evaluate('document.querySelectorAll("#review-context .review-payees tbody tr").length'),recipients);
   if (!disposable) {
     await input.key('Escape');console.log('PASS · 付款申请、可读原页与人工结论八种视口同屏，跨页原件可刷新、放大并审核整笔付款');return;
@@ -70,6 +70,6 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
   await call('Page.reload',{ignoreCache:true});
   await wait(q('.payment-final-status')+'?.textContent==="已驳回" && '+q('.payment-signature')+'?.textContent.includes("依据")','posted result and reason survive reload');
   assert.equal(await evaluate('!!document.querySelector("#payment-outcome > .primary")'),false);
-  assert.equal(await evaluate(q('.payment-ai-result .tag')+'.textContent'),'需要人工校验');
+  assert.ok(!await evaluate(q('#chat-result')));
   console.log('PASS · '+(wid?'企业人工退回':'本机两人复核')+'从同屏审核提交后显示签收人、意见和版次');
 }
