@@ -66,7 +66,7 @@ def check_context(value):
         if "contract_id" not in value:
             raise CaseError("请选择走查所指的合同。",400)
     if screen == "case":
-        patterns.update(case_id=r"[a-f0-9]{32}", tab=r"report|evidence|graph|activity", doc=r"d[0-9]{2,8}", payrow=payment_rows.ROW_KEY,
+        patterns.update(case_id=r"[a-f0-9]{32}", tab=r"report|evidence|graph|activity|reviewlog", doc=r"d[0-9]{2,8}", payrow=payment_rows.ROW_KEY,
                         raw_ref=r"(?:inspection-use|payment-approval|payment-clock|contract-approver|approval-change|installment-count|measurement-note|contract-signing-form|measurement-number|inspection-line|inspection-report-line|execution|signer-date|joint-clock)/d[0-9]{2,8}/p[1-9][0-9]{0,7}/l[1-9][0-9]{0,7}")
         if "case_id" not in value:
             raise CaseError("走查底稿编号缺失。", 400)

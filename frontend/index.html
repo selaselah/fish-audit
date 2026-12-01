@@ -114,6 +114,8 @@
   <script src="/assets/attachment-preview.js" defer></script>
   <script src="/assets/payment-review-desk.js" defer></script>
   <link rel="stylesheet" href="/assets/payment-review-desk.css">
+  <script src="/assets/payment-review-log.js" defer></script>
+  <link rel="stylesheet" href="/assets/payment-review-log.css">
   <script src="/assets/payment-chat.js" defer></script>
   <link rel="stylesheet" href="/assets/payment-chat.css">
   <script src="/peer-review.js" defer></script>
@@ -385,6 +387,16 @@
       <button class="icon-button" type="button" aria-label="关闭原件" data-close><i class="ui-glyph ic-x-lg" aria-hidden="true"></i></button></div>
     <div id="reader-navigation" hidden></div>
     <div id="page-content"></div>
+  </dialog>
+  <dialog id="finding-review-dialog" aria-labelledby="finding-review-title">
+    <form id="finding-review-form">
+      <div class="dialog-head"><h2 id="finding-review-title"></h2><button type="button" data-close class="icon-button" aria-label="关闭"><i class="ui-glyph ic-x-lg" aria-hidden="true"></i></button></div>
+      <p id="finding-review-context" class="small"></p>
+      <label>审计人员<input id="finding-reviewer" required maxlength="50" autocomplete="name"></label>
+      <label><span id="finding-note-label">复核说明</span><textarea id="finding-note" required maxlength="2000" rows="3"></textarea></label>
+      <p id="finding-review-error" role="alert" class="note" hidden></p>
+      <div class="actions"><button class="primary" type="submit" id="finding-review-save">保存记录</button></div>
+    </form>
   </dialog>
   <dialog id="review-dialog" aria-labelledby="review-title">
     <form id="review-form">

@@ -388,7 +388,7 @@ const PaymentRows = (() => {
       frame.scrollTop=0;frame.scrollLeft=0;
     }
     function change(key) {
-      if (state.tab!=='evidence') state.tab='report';
+      if (!['evidence','reviewlog'].includes(state.tab)) state.tab='report';
       pin(detail.id,bundle?.rev,key,state.tab);
       if (!bundle) current.localKey=key;
       show(key);

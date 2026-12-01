@@ -146,7 +146,7 @@ button.chat-more,#chat-older { min-height:34px; padding:3px 1px; font-size:.8rem
   #case-actions #report-tools { gap:4px; }
   #paper-view { display:block; }
   #paper-view,#case-actions #version { min-height:44px; padding:4px; font-size:.83rem; }
-  html:has(#case:not([hidden])) { scroll-padding-top:48px; }
+  html:has(#case:not([hidden])) { scroll-padding-top:calc(var(--paper-header-height,48px) + 4px); }
   #case-back { min-height:44px; }
   #payment-chat-open:not([hidden]) { display:inline-flex; align-items:center; justify-content:center; flex:none; padding:5px 12px;
     min-height:44px; border-radius:7px; border:1px solid var(--accent-line); background:var(--accent-soft); color:var(--accent); }

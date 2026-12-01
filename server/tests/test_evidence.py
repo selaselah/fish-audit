@@ -260,6 +260,55 @@ class LocalFlowTests(unittest.TestCase):
         Image.new("RGB", (60,60), "white").save(sample, format="JPEG")
         self.photo = sample.getvalue()
 
+    def test_review_log_competing_dispositions_paging_and_revision_ownership(self):
+        import payment_review_log
+        instruction={"payer":"演练采购方","currency":"CNY","total":"2","recipients":[{"name":"运输方","amount":"2"}]}
+        sent=self.client.post("/api/payment-requests",headers={"Idempotency-Key":"review-ledger-case"},
+            data={"title":"测试付款","submitter_name":"测试提单人","submitter_department":"采购",
+                  "payment_request":json.dumps(instruction),"files":(io.BytesIO(self.photo),"演练.jpg")})
+        cid=sent.json["id"]
+        self.worker.run(self.store.claim())
+        base="/api/cases/"+cid
+        paper=self.client.get(base+"/reports/1").json
+        log=base+"/reports/1/review-log"
+        findings=paper["report"]["findings"]
+        finding=next(f["id"] for f in findings if f["status"]!="ok")
+        entry={"key":"ledger-entry-test-01","sha256":paper["sha256"],"reviewer":"演练审核人","note":"核对第 1 页收款依据",
+               "action":"review","expected":0,"finding":finding}
+        def submit(client,**change):
+            return client.post(log,json={**entry,**change})
+        for change,code in [({"finding":"foreign"},400),({"finding":""},400),({"note":"  "},400),
+                            ({"action":"reopen"},409),({"sha256":"a"*64},409),
+                            ({"finding":next(f["id"] for f in findings if f["status"]=="ok")},400)]:
+            self.assertEqual(submit(self.client,**change).status_code,code)
+        with ThreadPoolExecutor(max_workers=2) as threads:
+            responses=list(threads.map(lambda key:submit(self.app.test_client(),key=key),
+                                       ("ledger-concurrent-1","ledger-concurrent-2")))
+        self.assertEqual(sorted(r.status_code for r in responses),[201,409])
+        marked=self.client.get(log).json["states"][finding]
+        self.assertEqual(submit(self.client,key="ledger-reopen-001",action="reopen",expected=0).status_code,409)
+        reopened=submit(self.client,key="ledger-reopen-001",action="reopen",expected=marked["seq"])
+        self.assertEqual(reopened.json["states"][finding]["action"],"reopen")
+        self.assertEqual(submit(self.client,key="ledger-reopen-001",action="note").status_code,409)
+        for i in range(payment_review_log.PAGE_SIZE):
+            self.assertEqual(submit(self.client,key=f"payment-page-note-{i:03}",action="note",finding="").status_code,201)
+        last=self.client.get(log).json
+        self.assertTrue(last["older"])
+        previous=self.client.get(log+"?before="+str(last["entries"][-1]["seq"])).json
+        self.assertEqual([r["action"] for r in previous["entries"]],["reopen","review"])
+        self.assertFalse(previous["older"])
+        self.assertEqual(self.client.get(log+"?before=-1").status_code,400)
+        with self.store.connect() as db:
+            archive=payment_review_log.archive(db,cid,1,paper["sha256"])
+        with self.assertRaises(ValueError):
+            payment_review_log.verify_archive({**archive,"entries":archive["entries"][1:]},paper["report"],1,paper["sha256"])
+        self.assertEqual(self.client.post(base+"/rerun",json={"rev":1}).status_code,202)
+        self.worker.run(self.store.claim())
+        new=self.client.get(base+"/reports/2").json
+        self.assertFalse(new["review_log"]["entries"])
+        self.assertEqual(submit(self.client,action="note").status_code,409)
+        self.assertEqual(self.client.get(log).json,last)
+
     def test_one_payment_many_recipients_and_signoff_guards(self):
         request={"payer":"演练付款方","currency":"CNY","total":"100.00","recipients":[
             {"name":"演练供应商","amount":"75.00"},{"name":"演练承运商","amount":"25.00"}]}
@@ -289,6 +338,14 @@ class LocalFlowTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/inbox?object=payment").json["cases"][0]["recipient_count"],2)
         self.assertEqual(self.client.get("/api/inbox?object=legacy").json["total"],0)
         signed={"rev":1,"reviewer":"演练复核人","note":"根据留存原件进行合成演练。","decision":"approve"}
+        log=base+"/reports/1/review-log"
+        self.assertIn("待人工复核",self.client.post(base+"/signoff",json=signed).json["error"])
+        digest=self.client.get(log).json["sha256"]
+        for f in paper["findings"]:
+            if f["status"]!="ok":
+                entry={"key":"review-synthetic-"+f["id"],"action":"review","finding":f["id"],"expected":0,
+                       "sha256":digest,"reviewer":signed["reviewer"],"note":"已核对该项所列原件，记录测试结论。"}
+                self.assertEqual(self.client.post(log,json=entry).status_code,201)
         with self.store.connect(True) as db:
             db.execute("UPDATE cases SET payment_request=? WHERE id=?",(json.dumps({**instruction,"total":"80.00"}),cid))
         self.assertEqual(self.client.post(base+"/signoff",json=signed).status_code,409)
@@ -296,6 +353,15 @@ class LocalFlowTests(unittest.TestCase):
             db.execute("UPDATE cases SET payment_request=? WHERE id=?",(json.dumps(instruction),cid))
         approved=self.client.post(base+"/signoff",json=signed)
         self.assertEqual(approved.status_code,200,approved.json)
+        self.assertEqual(self.client.get(base+"/reports/1").json["report"],paper)
+        self.assertEqual(self.client.post(log,json=entry).status_code,200)
+        self.assertEqual(self.client.post(log,json={**entry,"key":"different-key-after-signoff"}).status_code,409)
+        package=self.client.get(base+"/reports/1/bundle")
+        self.addCleanup(package.close)
+        self.assertEqual(verify(io.BytesIO(package.data))[:2],(cid,1))
+        with zipfile.ZipFile(io.BytesIO(package.data)) as archive:
+            seal=self.client.get(base).json["decisions"][0]["review_log_hash"]
+            self.assertEqual(hashlib.sha256(archive.read("review/entries.json")).hexdigest(),seal)
         self.assertEqual(self.client.get("/api/inbox?object=payment&status=approved").json["total"],1)
         other=send({**request,"total":"90"},"synthetic-split-mismatch").json["id"]
         self.worker.run(self.store.claim())

@@ -1,4 +1,5 @@
 import json
+import payment_review_log
 import zipfile
 
 from config import CaseError
@@ -135,6 +136,12 @@ def export_bundle(store, case_id, revision, stream):
         write("report.json", raw_report, bundle["sha256"])
         history = journal(store,case_id)
         write("journal.json", encode(history).encode())
+        if report["graph"].get("payment_request"):
+            with store.connect() as db:
+                log=payment_review_log.archive(db,case_id,*payment_review_log.source(bundle))
+            seal=next((s.get("review_log_hash") for s in history["decisions"] if s["rev"]==revision),None)
+            if log["entries"] or seal:
+                write("review/entries.json",encode(log).encode(),seal)
         if any(d["rev"]==revision for d in history["decisions"]):
             write_invoice_approval(store,report,bundle["sha256"],journal_decision(history,revision),write)
         write_peer_source(store, report, revision, write)

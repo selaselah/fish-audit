@@ -29,6 +29,7 @@ from accounts_api import configure_access
 from controls import CATALOG, VERSION
 from contract_reviews import register_contract_reviews
 from payment_chat import register_payment_chat
+import payment_review_log
 from original_files import save_original, text_field, verified_download, verified_stream
 from documents import digest
 from evidence import export_bundle
@@ -286,7 +287,7 @@ def create_app(store, worker):
             ref=PREVIEW_REF.fullmatch(preview)
             tab=request.args.get("walktab","evidence")
             if ("rev" not in args or not ref or set(request.args)-{"rev","payrow","preview","walktab"}
-                    or tab not in {"report","evidence","graph","activity"} or ref[3] and tab!="evidence"
+                    or tab not in {"report","evidence","graph","activity","reviewlog"} or ref[3] and tab!="evidence"
                     or any(len(request.args.getlist(k))!=1 for k in request.args)):
                 raise CaseError("请选择底稿版本和附件预览位置。",400)
             args.update(walktab=tab,preview=preview)
@@ -494,7 +495,27 @@ def create_app(store, worker):
     @business.get("/cases/<case_id>/reports/<int:rev>")
     def report(case_id, rev):
         bundle = store.report(case_id, rev)
+        if bundle["report"]["graph"].get("payment_request"):
+            with store.connect() as db:
+                db.execute("BEGIN")
+                bundle["review_log"]=payment_review_log.snapshot(db,case_id,*payment_review_log.source(bundle))
         return jsonify(**bundle,payment_rows=payment_rows.locations(bundle["report"]))
+
+    @business.route("/cases/<case_id>/reports/<int:rev>/review-log", methods=["GET","POST"])
+    def payment_review_entries(case_id,rev):
+        if request.method=="POST":
+            data=json_body()
+            result,code=payment_review_log.save(store,case_id,rev,data,signer(data),g.actor and g.actor["id"])
+            return jsonify(result),code
+        bundle=store.report(case_id,rev)
+        if not bundle["report"]["graph"].get("payment_request"):
+            raise CaseError("这份底稿没有付款申请。",400)
+        before=request.args.get("before")
+        if before is not None and not re.fullmatch(r"[1-9][0-9]{0,17}",before):
+            raise CaseError("无效的记录位置。",400)
+        with store.connect() as db:
+            db.execute("BEGIN")
+            return jsonify(payment_review_log.snapshot(db,case_id,*payment_review_log.source(bundle),before=int(before) if before else None))
 
     @business.get("/cases/<case_id>/reports/<int:rev>/comparison/<int:prior>")
     def compare_revisions(case_id, rev, prior):

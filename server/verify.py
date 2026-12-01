@@ -2,6 +2,7 @@ import argparse
 import base64
 import hashlib
 import json
+import payment_review_log
 import tempfile
 import zipfile
 from datetime import datetime
@@ -619,6 +620,16 @@ def verify(source, strict_rules=False, *, rule_checker=None, render_addenda=Fals
         report = json.loads(bundle.read("report.json"))
         journal = json.loads(bundle.read("journal.json"))
         case_id, revision = manifest["case_id"], manifest["revision"]
+        decision=next((s for s in journal["decisions"] if s["rev"]==revision),{})
+        seal=decision.get("review_log_hash")
+        if seal:
+            require(hashes.get("review/entries.json")==seal,"逐项复核记录与签收时的摘要不符")
+        if "review/entries.json" in hashes:
+            peer=report.get("peer_review")
+            original=json.loads(bundle.read("review/source-report.json")) if peer else report
+            payment_review_log.verify_archive(json.loads(bundle.read("review/entries.json")),original,
+                                              peer["source_rev"] if peer else revision,peer["source_hash"] if peer else hashes["report.json"],
+                                              approved=bool(seal) and decision.get("decision")=="approve")
         require(case_id == report["case_id"] == journal["id"], "底稿归属不一致")
         if report["policy"]["profile"]==payment_request.PROFILE or "payment_request" in journal or "payment_request" in report["graph"]:
             require(isinstance(journal.get("payment_request"),dict),"付款提单记录缺失")

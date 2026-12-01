@@ -178,6 +178,9 @@ const PaymentChat = (() => {
       if (fold.open && !fold.querySelector('.chat-check-body')) {
         fold.append(box('chat-check-body',el('p',f.detail),...citations(ctx,f),...(f.basis?[ruleBasis(ctx,f)]:[]),
           paperLink(ctx,'查看检查 '+f.id,{finding:f.id},'chat-source')));
+        if (ctx.bundle.review_log && f.status!=='ok') fold.lastElementChild.append(action('查看人工复核',()=>{
+          if (state.bundle===ctx.bundle) PaymentReviewLog.goToFinding(f);
+        },'text-button'));
       }
     });
     return fold;

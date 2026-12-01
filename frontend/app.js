@@ -12,7 +12,7 @@ const labels = {
   visual: '待核原图', confirmed: '人工已确认', disputed: '人工有异议', unsupported: '引用不支持取值',
   approve: '通过', return: '退回补件', escalate: '提交复核', top: '上部', middle: '中部', bottom: '下部',
 };
-const tabs = {report: '审核结论', evidence: '原件与引文', activity: '执行记录'};
+const tabs = {report:'审核结论', evidence:'原件与引文', reviewlog:'处理记录', activity:'执行记录'};
 const travelProfile = 'cn-travel-reimbursement/v1';
 const bankProfile = 'cn-bank-contract-payment/v1';
 const performanceProfile = 'cn-contract-performance/v1';
@@ -1149,11 +1149,16 @@ function finishFinding(item,heading,node) {
   const row = box('finding');
   row.dataset.finding = item.id;
   row.dataset.findingStatus = item.status;
+  const log=state.bundle.review_log;
+  const reviewed=log?.states[item.id]?.action==='review';
+  row.dataset.reviewed=String(reviewed);
+  if (log) node.append(PaymentReviewLog.findingControls(item,state.bundle));
   row.tabIndex = -1;
   const foldout = el('details','','finding-disclosure');
   const summary = el('summary');
   const procedure=el('h3','','procedure-heading');
   procedure.append(el('span',item.rule,'mono procedure-code'), el('span',heading,'procedure-title'), tag(item.status), glyph('chevron-down'));
+  if (reviewed) procedure.querySelector('.procedure-title').append(el('small','已复核','reviewed-mark'));
   summary.append(procedure);
   foldout.append(summary,node);
   row.append(foldout);
@@ -1187,7 +1192,9 @@ function findingsLedger(report,items=report.findings,rowScope=null) {
   distribution.setAttribute('aria-hidden','true');
   const countFor=key=>key==='all' ? rows.length : rows.filter(row=>matches(row,key)).length;
   function matches(row,key) {
-    return key==='all' || (key==='pending' ? row.dataset.findingStatus!=='ok' : row.dataset.findingStatus===key);
+    if (key==='pending') return row.dataset.findingStatus!=='ok' && row.dataset.reviewed!=='true';
+    if (key==='reviewed') return row.dataset.reviewed==='true';
+    return key==='all' || row.dataset.findingStatus===key;
   }
   function select(key) {
     panel.querySelectorAll('[data-finding-filter]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.findingFilter===key)));
@@ -1198,15 +1205,16 @@ function findingsLedger(report,items=report.findings,rowScope=null) {
       groupCount.textContent=count+' 项';
     }
   }
-  for (const key of ['pending','all','issue','risk','missing','ok']) {
+  const reviewScopes=state.bundle.review_log?['pending','reviewed','all']:['pending','all'];
+  for (const key of [...reviewScopes,'issue','risk','missing','ok']) {
     const count = countFor(key);
-    const label = key==='all' ? '全部' : key==='pending' ? '待处理' : statusName(key);
+    const label = {all:'全部',pending:'待处理',reviewed:'已复核'}[key] || statusName(key);
     const button = action('',()=>select(key));
     button.dataset.findingFilter = key;
     button.append(el('span',label),el('strong',String(count)));
     button.setAttribute('aria-label',label+'，'+count+' 项检查');
     button.disabled = !count;
-    if (key==='all' || key==='pending') scopes.append(button);
+    if (reviewScopes.includes(key)) scopes.append(button);
     else {
       filters.append(button);
       if (count) {
@@ -1546,6 +1554,8 @@ function paperViewContext(data, rev) {
         data.referrals?.find(row => row.rev === rev), Team.current?.role, Team.session.user?.id]);
     case 'evidence':
       return JSON.stringify([PaymentRows.scope()?.key,data.documents]);
+    case 'reviewlog':
+      return JSON.stringify([data.rev,data.status,data.decisions]);
     default:
       return '';
   }
@@ -1608,7 +1618,7 @@ function renderCase(forcePanel = false) {
   if (!forcePanel && displayedPaper?.bundle === null && (logFocus || log?.querySelector('details[open]'))) state.tab = 'activity';
   const nav = $('#tabs'), viewPicker = $('#paper-view');
   if (!nav.childElementCount) {
-    const icons = {report:'card-checklist', evidence:'file-earmark-text', activity:'clock-history'};
+    const icons = {report:'card-checklist', evidence:'file-earmark-text', reviewlog:'journal-text', activity:'clock-history'};
     function selectView(id) {state.tab=id; PaymentRows.pinTab(id); renderCase();}
     for (const [id, label] of Object.entries(tabs)) {
       const button = action('', () => selectView(id));
@@ -1618,6 +1628,7 @@ function renderCase(forcePanel = false) {
     }
     viewPicker.onchange=()=>selectView(viewPicker.value);
   }
+  if (state.tab==='reviewlog' && !bundle.review_log) state.tab='report';
   const selectedTab=state.tab==='trace'?'report':state.tab;
   const scopedTabs=PaymentRows.scope() && {evidence:'本行原件',
     activity:data.payment_request?'整笔记录':'整版记录'};
@@ -1625,6 +1636,7 @@ function renderCase(forcePanel = false) {
     const id=button.dataset.tab, label=scopedTabs?.[id] || (id==='report' && bundle.report.graph.payment_request?'审核明细':tabs[id]);
     if (button.lastElementChild.textContent!==label) button.lastElementChild.textContent=label;
     const option=viewPicker.querySelector('option[value="'+id+'"]');
+    button.hidden=option.hidden=option.disabled=id==='reviewlog' && !bundle.review_log;
     if (option.textContent!==label) option.textContent=label;
     button.setAttribute('aria-pressed',String(selectedTab===id));
   }
@@ -1641,7 +1653,8 @@ function renderCase(forcePanel = false) {
     }
     return;
   }
-  const panel = state.tab === 'activity' ? activityPanel(log) : state.tab==='trace' ? provenancePanel(bundle.report) : state.tab==='evidence' ? sourceList() : reportPanel();
+  const panel = state.tab==='activity' ? activityPanel(log) : state.tab==='reviewlog' ? PaymentReviewLog.historyPanel(bundle,data) :
+    state.tab==='trace' ? provenancePanel(bundle.report) : state.tab==='evidence' ? sourceList() : reportPanel();
   $('#case-panel').replaceChildren(panel);
   if (state.tab === 'activity') logFocus?.focus({preventScroll:true});
   displayedPaper = {bundle, tab: state.tab, context};
@@ -2044,6 +2057,8 @@ function openReview(facts,reviewVisibility=false) {
   $('#review-error').textContent = '';
   $('#review-title').textContent = facts ? '记录原图核验' : state.bundle.report.graph.payment_request?'本笔付款审核':'人工验收';
   reviewContext(facts);
+  const pending=facts?[]:PaymentReviewLog.pending(state.bundle);
+  if (pending.length) $('#review-context').append(PaymentReviewLog.notice(pending,'review-dialog'));
   const decisions = $('#review-decision'); decisions.replaceChildren();
   decisions.closest('fieldset').disabled=false;
   const instruction=state.bundle.report.graph.payment_request;
@@ -2051,7 +2066,7 @@ function openReview(facts,reviewVisibility=false) {
   for (const value of facts ? ['confirm','dispute'] : ['approve','return','escalate']) {
     const {label,icon} = reviewDecisions[value];
     const radio = el('input'); radio.type='radio'; radio.name='decision'; radio.value=value; radio.required=true;
-    if (value==='approve' && instruction) radio.disabled=PaymentApplication.difference(instruction)!==0n;
+    if (value==='approve' && instruction) radio.disabled=PaymentApplication.difference(instruction)!==0n || pending.length>0;
     radio.checked=reviewVisibility && value==='confirm';
     const tile = el('label','','review-choice');
     tile.append(glyph(icon),radio,el('span',label)); decisions.append(tile);
@@ -2351,6 +2366,10 @@ for (const button of document.querySelectorAll('[data-close]')) button.addEventL
 Desk.bind();
 ContractReviews.bind();
 PaymentApplication.bind();
+PaymentReviewLog.bind();
+new ResizeObserver(([header])=>{
+  document.documentElement.style.setProperty('--paper-header-height',header.borderBoxSize[0].blockSize+'px');
+}).observe($('.bar'));
 PeerReview.bind();
 window.addEventListener('storage', event => {
   if (event.key==='fish-audit-account-change' && event.storageArea===localStorage && Team.route().id) location.reload();

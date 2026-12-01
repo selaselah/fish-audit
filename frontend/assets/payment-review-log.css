@@ -1,0 +1,11 @@
+.finding-review-actions,.history-tools,.review-entry-title { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; }
+.finding-review-actions:not(:empty) { margin-block-start:12px; }
+.reviewed-by { color:var(--accent); }
+.review-entries { list-style:none; margin:12px 0; padding:0; }
+.review-entries li { padding:12px 0; border-top:1px solid var(--line); }
+.review-entry-title { justify-content:space-between; }
+.review-entry-title time,.review-entries small { color:var(--muted); font-size:.82rem; }
+.review-entries p { margin:4px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+#finding-review-dialog { width:min(460px,94vw); }
+.reviewed-mark { display:inline-block; margin-inline-start:8px; color:var(--accent); font-weight:500; white-space:nowrap; }
+.review-gate { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; margin:8px 0; }

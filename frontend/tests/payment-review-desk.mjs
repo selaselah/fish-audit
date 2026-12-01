@@ -22,7 +22,8 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
     })()`);
     assert.deepEqual(layout,{stacked:true,chatColumn:width>1000,chatTrigger:width<=1000,back:true},'one workpaper column and a responsive assistant at '+width);
     const inView=await evaluate('["#payment-request-summary","#payment-row-content tr","#payment-original .payment-original-frame","#payment-outcome .primary"].every(s=>{const r=document.querySelector(s).getBoundingClientRect();return r.top>=0 && r.height>0 && r.bottom<=innerHeight})');
-    assert.ok(inView,'payer, original and decision are in the first viewport at '+width);
+    if (!inView) assert.fail('付款主体、附件或签收按钮离开首屏 '+width+' · '+await evaluate(
+      'JSON.stringify([".bar","#payment-request-summary","#payment-row-content tr","#payment-original .payment-original-frame","#payment-outcome .primary"].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [s,r.top,r.bottom]}))'));
     const clickable=await evaluate('["#payment-original .original-zoom-label","#payment-outcome .primary"].every(s=>{const b=document.querySelector(s),r=b.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("button")===b})');
     assert.ok(clickable,'reviewer can read and sign without overlays covering the controls at '+width);
     assert.ok(await evaluate('["#payment-original-page","#payment-original .original-zoom-label"].every(s=>document.querySelector(s).getBoundingClientRect().height>=44)'),'original page controls at '+width);
@@ -56,6 +57,7 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
     await input.key('Escape');console.log('PASS · 付款申请、可读原页与人工结论八种视口同屏，跨页原件可刷新、放大并审核整笔付款');return;
   }
   assert.ok(!['8000','8010'].includes(new URL(root).port),'sign only an isolated test payment');
+  await checkFindingReview(ctx,wid);
   if (!wid) await evaluate(q('#reviewer')+'.value="演练初核员"');
   const decision=wid?'return':'escalate';
   await evaluate(q('#review-decision input[value='+decision+']')+'.click();'+q('#review-note')+'.value="演练：请复核收款行的账号依据。";'+q('#review-form')+'.requestSubmit()');
@@ -72,4 +74,34 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
   assert.equal(await evaluate('!!document.querySelector("#payment-outcome > .primary")'),false);
   assert.ok(!await evaluate(q('#chat-result')));
   console.log('PASS · '+(wid?'企业人工退回':'本机两人复核')+'从同屏审核提交后显示签收人、意见和版次');
+}
+
+async function checkFindingReview(ctx,wid) {
+  const {call,evaluate,wait}=ctx,input=browserInput(ctx);
+  assert.ok(await evaluate(q('#review-decision input[value=approve]')+'.disabled'));
+  await input.click(q('#review-context .review-gate button'));
+  const selected=q('.finding .finding-disclosure[open] [data-review-finding]');
+  await wait(selected+'?.getClientRects().length','jump to an open finding');
+  const id=await evaluate(selected+'.dataset.reviewFinding');
+  const finding=q('[data-finding="'+id+'"]');
+  async function record(note) {
+    await wait(q('#finding-review-dialog')+'.open','human disposition dialog');
+    if (!wid) await evaluate(q('#finding-reviewer')+'.value="演练审计员"');
+    await evaluate(q('#finding-note')+'.value='+JSON.stringify(note));
+    await input.click(q('#finding-review-save'));
+    await wait('!'+q('#finding-review-dialog')+'.open','human disposition saved');
+  }
+  await input.click(selected);await record('查阅原页后完成此项复核。');
+  assert.equal(await evaluate(finding+'.dataset.reviewed'),'true');
+  await selectPaperView(ctx,'reviewlog');
+  await wait(q('.review-entries')+'?.textContent.includes("查阅原页后完成此项复核。")','finding note and author');
+  await input.click(q('.history-tools .outline'));await record('整笔付款需要核对补件。');
+  await call('Page.reload',{ignoreCache:true});
+  await wait(q('.review-entries')+'?.textContent.includes("整笔付款需要核对补件。")','case note after reload');
+  await selectPaperView(ctx,'report');
+  await evaluate(q('[data-finding-filter=reviewed]')+'.click();'+finding+'.querySelector("summary").click()');
+  await input.click(q('[data-review-finding="'+id+'"]'));await record('新资料待核，重新打开。');
+  assert.equal(await evaluate(finding+'.dataset.reviewed'),'false');
+  await input.click(q('#payment-outcome .primary'));
+  await wait(q('#review-dialog')+'.open && '+q('#review-decision input[value=approve]')+'.disabled','whole-payment approval still gated');
 }

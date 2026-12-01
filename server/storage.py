@@ -79,6 +79,7 @@ from supplements import compare_return
 from work_progress import checkpoints, install as install_progress, set_activity
 from workbench import prepare_index, project
 import payment_request as payment_instructions
+import payment_review_log
 
 
 BACKGROUND_WRITER = ContextVar("fish_audit_background_writer",default=None)
@@ -234,7 +235,7 @@ class Store:
                 if table != "signoffs" and "source_check" not in columns:
                     db.execute(f"ALTER TABLE {table} ADD COLUMN source_check TEXT")
                 if table == "signoffs":
-                    for field in ("invoice_check_hash","invoice_check"):
+                    for field in ("invoice_check_hash","invoice_check","review_log_hash"):
                         if field not in columns:
                             db.execute(f"ALTER TABLE signoffs ADD COLUMN {field} TEXT")
             db.execute("""CREATE INDEX IF NOT EXISTS checked_fact_versions ON attestations(case_id,fact,rev)
@@ -256,6 +257,7 @@ class Store:
                 db.execute("PRAGMA user_version=1")
             self.fts_enabled = prepare_index(db)
             install_progress(db)
+            payment_review_log.install(db)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(case_supplements)")}
             for name in ("parent_hash", "signoff_hash"):
                 if name not in columns:
@@ -682,7 +684,7 @@ class Store:
     @staticmethod
     def signed_version(db, case_id, revision):
         row = db.execute("""SELECT r.content,r.hash,c.workspace,c.title,s.case_id,s.rev,s.decision,s.reviewer,s.note,s.time,s.actor,
-                            s.invoice_check_hash,s.invoice_check
+                            s.invoice_check_hash,s.invoice_check,s.review_log_hash
                             FROM reports r JOIN cases c ON c.id=r.case_id
                             JOIN signoffs s ON s.case_id=r.case_id AND s.rev=r.rev
                             WHERE c.id=? AND r.rev=?""", (case_id, revision)).fetchone()
@@ -696,6 +698,13 @@ class Store:
         if signoff["invoice_check_hash"] is None:
             del signoff["invoice_check_hash"]
         report = json.loads(content)
+        review_hash=signoff.pop("review_log_hash")
+        if review_hash is not None:
+            version,fingerprint=payment_review_log.source({"report":report,"rev":revision,"sha256":checksum})
+            log=payment_review_log.archive(db,case_id,version,fingerprint)
+            if hashlib.sha256(encode(log).encode()).hexdigest()!=review_hash:
+                raise CaseError("逐项复核记录与签收时的摘要不符。",409)
+            signoff["review_log_hash"]=review_hash
         try:
             validate_invoice_approval(report,checksum,signoff,checked.encode() if checked is not None else None)
         except (KeyError,TypeError,ValueError) as exc:
@@ -1244,6 +1253,17 @@ class Store:
             raise CaseError("底稿生成后出现了新的已签收付款线索。请在执行记录中选择「保留此版并重新审计」，核对最新凭证后再通过。", 409)
 
     def prepare_signoff(self, db, signoff, source_rev, *, peer=False, payment_sources=None):
+        if signoff["decision"] in ("approve","return"):
+            case_id=signoff["case_id"]
+            row=db.execute("""SELECT r.content,r.hash FROM reports r JOIN cases c ON c.id=r.case_id
+                WHERE r.case_id=? AND r.rev=? AND c.payment_request IS NOT NULL""",(case_id,source_rev)).fetchone()
+            if row:
+                log=payment_review_log.archive(db,case_id,source_rev,row["hash"])
+                try:
+                    payment_review_log.verify_archive(log,json.loads(row["content"]),source_rev,row["hash"],approved=signoff["decision"]=="approve")
+                except (ValueError,KeyError,TypeError) as exc:
+                    raise CaseError(str(exc),409) from exc
+                signoff={**signoff,"review_log_hash":hashlib.sha256(encode(log).encode()).hexdigest()}
         if signoff["decision"]=="approve":
             receipt = self.recheck_approval(db,signoff["case_id"],source_rev,signoff,peer=peer,payment_sources=payment_sources)
             if receipt is not None:
@@ -1253,9 +1273,9 @@ class Store:
 
     @staticmethod
     def save_signoff(db, signoff, raw):
-        db.execute("""INSERT INTO signoffs(case_id,rev,decision,reviewer,note,time,actor,invoice_check_hash,invoice_check)
-                      VALUES(:case_id,:rev,:decision,:reviewer,:note,:time,:actor,:invoice_check_hash,:raw)""",
-                   {**signoff,"invoice_check_hash":signoff.get("invoice_check_hash"),"raw":raw})
+        db.execute("""INSERT INTO signoffs(case_id,rev,decision,reviewer,note,time,actor,invoice_check_hash,invoice_check,review_log_hash)
+                      VALUES(:case_id,:rev,:decision,:reviewer,:note,:time,:actor,:invoice_check_hash,:raw,:review_log_hash)""",
+                   {**signoff,"invoice_check_hash":signoff.get("invoice_check_hash"),"raw":raw,"review_log_hash":signoff.get("review_log_hash")})
 
     def rerun(self, case_id, revision, actor=None):
         with self.connect(True) as db:
@@ -1339,10 +1359,12 @@ class Store:
             detail["events"] = [dict(row) for row in db.execute("SELECT seq,time,stage,message FROM events WHERE case_id=? ORDER BY seq", (case_id,))]
             detail["revisions"] = [dict(row) for row in db.execute("SELECT rev,created,hash FROM reports WHERE case_id=? ORDER BY rev DESC", (case_id,))]
             detail["decisions"] = []
-            for row in db.execute("SELECT rev,decision,reviewer,actor,note,time,invoice_check_hash FROM signoffs WHERE case_id=? ORDER BY rev",(case_id,)):
+            for row in db.execute("SELECT rev,decision,reviewer,actor,note,time,invoice_check_hash,review_log_hash FROM signoffs WHERE case_id=? ORDER BY rev",(case_id,)):
                 decision = dict(row)
                 if not decision["invoice_check_hash"] or owner is not None:
                     del decision["invoice_check_hash"]
+                if not decision["review_log_hash"] or owner is not None:
+                    del decision["review_log_hash"]
                 detail["decisions"].append(decision)
             if with_actions:
                 detail["attestations"] = [source_row(row) for row in db.execute("""SELECT seq,rev,fact,decision,reviewer,actor,note,time,source_check
@@ -1519,7 +1541,7 @@ class Store:
                     verify_review(previous, source, first, actual)
                 except (ValueError, KeyError, TypeError) as exc:
                     raise CaseError("已签收的复核版与原底稿不一致。", 409) from exc
-                submitted = {k:v for k,v in actual.items() if k!="invoice_check_hash"}
+                submitted = {k:v for k,v in actual.items() if k not in ("invoice_check_hash","review_log_hash")}
                 if submitted == {**second, "time":actual["time"]} and previous["peer_review"]["findings"] == findings:
                     return next_rev
                 raise CaseError(f"复核已由 {actual['reviewer']} 完成，请查看 R{next_rev}。", 409)

@@ -78,6 +78,18 @@ class EnterpriseFlow(unittest.TestCase):
         endpoint=f"/api/w/{wid}/walkthrough"
         note={"id":"b"*32,"text":"请核对第二付款行。","context":{"screen":"case","case_id":cid,"rev":1,"tab":"report","payrow":"2","anchor":"file-progress"}}
         first_check=owner.get(f"/api/w/{wid}/cases/{cid}/reports/1").json["payment_rows"][0]["checks"][0]
+        ledger=f"/api/w/{wid}/cases/{cid}/reports/1/review-log"
+        mark={"key":"enterprise-review-note","action":"note","finding":first_check,"expected":0,
+              "sha256":owner.get(ledger).json["sha256"],"reviewer":"借用姓名","note":"测试核对原件"}
+        note_reply=owner.post(ledger,json=mark,headers=headers)
+        self.assertEqual(note_reply.status_code,201,note_reply.json)
+        saved=note_reply.json["entries"][0]
+        self.assertEqual((saved["reviewer"],saved["actor"]),("payment-owner",owner.get("/api/session").json["user"]["id"]))
+        self.assertEqual(outsider.get(ledger.replace(wid,other)).status_code,404)
+        invite=owner.post(f"/api/workspaces/{wid}/invites",headers=headers,json={"role":"employee"}).json
+        employee,_,eh=self.register("review-log-employee",invite=invite["token"])
+        self.assertIn(employee.post(ledger,json=mark,headers=eh).status_code,(403,404))
+        self.assertIn(employee.get(ledger).status_code,(403,404))
         for bad,status in [({"payrow":"3"},404),({"payrow":"d01"},404),({"payrow":"101"},400),({"rev":9},404),
                            ({"params":{"finding":first_check}},409),({"doc":"d01","page":1},409),
                            ({"tab":"evidence","doc":"d01","page":1,"params":{"preview":"d01/p1/f1"}},409)]:
