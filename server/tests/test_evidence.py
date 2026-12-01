@@ -311,7 +311,8 @@ class LocalFlowTests(unittest.TestCase):
 
     def test_one_payment_many_recipients_and_signoff_guards(self):
         request={"payer":"演练付款方","currency":"CNY","total":"100.00","recipients":[
-            {"name":"演练供应商","amount":"75.00"},{"name":"演练承运商","amount":"25.00"}]}
+            {"name":"演练供应商","amount":"75.00"},{"name":"演练承运商","amount":"25.00"}],
+            "application":{"cost_center":"演练采购","purpose":"演练验收尾款","planned_on":"2026-12-01"}}
         def send(body,key="synthetic-split-payment",**changes):
             return self.client.post("/api/payment-requests",headers={"Idempotency-Key":key},
                 data={"title":"合成付款","submitter_name":"演练王林","submitter_department":"采购部",
@@ -326,6 +327,7 @@ class LocalFlowTests(unittest.TestCase):
         self.assertEqual(send(request).json["id"],cid)
         self.assertEqual(send(request,submitter_department="另一部门").status_code,409)
         self.assertEqual(send({**request,"total":"90"}).status_code,409)
+        self.assertEqual(send({**request,"application":{"purpose":"修改后用途"}}).status_code,409)
         self.worker.run(self.store.claim())
         base="/api/cases/"+cid
         detail=self.client.get(base).json
@@ -333,6 +335,7 @@ class LocalFlowTests(unittest.TestCase):
         self.assertEqual((detail["submitter_name"],detail["submitter_department"],instruction["payer"]),("演练王林","采购部","演练付款方"))
         paper=self.client.get(base+"/reports/1").json["report"]
         self.assertEqual(paper["graph"]["payment_request"],instruction)
+        self.assertEqual(instruction["application"],request["application"])
         self.assertEqual([f["status"] for f in paper["findings"] if f["rule"]=="F01"],["ok"])
         self.assertEqual(len([f for f in paper["findings"] if f["rule"]=="F02"]),2)
         self.assertEqual(self.client.get("/api/inbox?object=payment").json["cases"][0]["recipient_count"],2)

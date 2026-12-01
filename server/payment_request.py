@@ -5,6 +5,7 @@ import json
 import re
 import unicodedata
 from collections import defaultdict
+from datetime import date
 from decimal import Decimal
 
 import payment_identity
@@ -47,8 +48,31 @@ def name(value, label, *, required=True):
     return cleaned
 
 
+def application_details(raw):
+    labels={"purpose":"付款事由","category":"费用类别","cost_center":"成本中心","method":"计划结算方式",
+            "accrual_ref":"关联预提单号","planned_on":"计划付款日","period_start":"费用期间起日","period_end":"费用期间止日"}
+    if not isinstance(raw,dict) or raw.keys()-labels.keys():
+        raise ValueError("申请信息含有未知字段或格式不符。")
+    details={}
+    for key,value in raw.items():
+        value=name(value,labels[key],required=False)
+        if not value:
+            continue
+        if key in ("planned_on","period_start","period_end"):
+            try:
+                if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}",value):
+                    raise ValueError
+                date.fromisoformat(value)
+            except ValueError:
+                raise ValueError(f"{labels[key]}须为有效的年月日。") from None
+        details[key]=value
+    if "period_start" in details and "period_end" in details and details["period_start"]>details["period_end"]:
+        raise ValueError("费用期间止日早于起日。")
+    return details
+
+
 def normalize(raw):
-    if not isinstance(raw,dict) or not {"payer","currency","total","recipients"}<=raw.keys() or raw.keys()-{"payer","currency","total","recipients","scope"}:
+    if not isinstance(raw,dict) or not {"payer","currency","total","recipients"}<=raw.keys() or raw.keys()-{"payer","currency","total","recipients","scope","application"}:
         raise ValueError("一笔付款申请须填写一个付款主体、币种、总额和收款明细。")
     if raw["currency"]!="CNY":
         raise ValueError("当前支持人民币付款申请。")
@@ -66,7 +90,11 @@ def normalize(raw):
     scope=raw.get("scope",PURCHASE)
     if not isinstance(scope,str) or scope==PROFILE or scope not in PROFILES:
         raise ValueError("请选择付款依据的核对范围。")
-    return {"payer":name(raw["payer"],"付款主体"),"currency":"CNY","total":amount(raw["total"]),"recipients":recipients,"scope":scope}
+    request={"payer":name(raw["payer"],"付款主体"),"currency":"CNY","total":amount(raw["total"]),"recipients":recipients,"scope":scope}
+    details=application_details(raw.get("application",{}))
+    if details:
+        request["application"]=details
+    return request
 
 
 def checksum(request):

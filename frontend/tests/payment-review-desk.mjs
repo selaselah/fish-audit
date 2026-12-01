@@ -57,6 +57,7 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
     await input.key('Escape');console.log('PASS · 付款申请、可读原页与人工结论八种视口同屏，跨页原件可刷新、放大并审核整笔付款');return;
   }
   assert.ok(!['8000','8010'].includes(new URL(root).port),'sign only an isolated test payment');
+  assert.ok(await evaluate(q('#review-context .application-facts')+'?.textContent.includes("演练设备尾款")'));
   await checkFindingReview(ctx,wid);
   if (!wid) await evaluate(q('#reviewer')+'.value="演练初核员"');
   const decision=wid?'return':'escalate';

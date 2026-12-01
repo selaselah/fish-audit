@@ -49,20 +49,41 @@ const PaymentApplication = {
   reset(request) {
     $('#payment-payer').value=request?.payer || '';
     $('#payment-total').value=request?.total || '';
+    $('#application-details').open=!!request?.application;
+    for (const input of $('#application-details').querySelectorAll('input')) input.value=request?.application?.[input.dataset.application] || '';
+    this.period();
     $('#payment-rows').replaceChildren();
     for (const row of request?.recipients || [{}]) this.row(row);
   },
   read() {
+    const details=Object.fromEntries([...$('#application-details').querySelectorAll('input')]
+      .map(input=>[input.dataset.application,input.value.trim()]).filter(([,value])=>value));
     return {payer:$('#payment-payer').value.trim(),total:$('#payment-total').value,currency:'CNY',scope:$('#upload-profile').value,
+      ...(Object.keys(details).length?{application:details}:{}),
       recipients:[...$('#payment-rows').children].map(row=>Object.fromEntries(
         [...row.querySelectorAll('input')].map(field=>[field.dataset.field,field.value.trim()])))};
   },
   bind() {
+    $('#application-details').addEventListener('input',()=>this.period());
     $('#payment-total').pattern=this.money.source;
     $('#add-payee').addEventListener('click',()=>{this.row().focus();state.key=null;});
     $('#payment-entry').addEventListener('input',()=>{this.balance();state.key=null;});
     for (const id of ['upload-submitter','upload-department']) $('#'+id).addEventListener('input',()=>{state.key=null;});
     this.reset();
+  },
+  period() {
+    const start=$('[data-application=period_start]'), end=$('[data-application=period_end]');
+    end.min=start.value;
+    end.setCustomValidity(start.value && end.value && end.value<start.value?'费用期间止日早于起日。':'');
+  },
+  details(data) {
+    const fields=el('dl','','application-facts');
+    const labels={purpose:'付款事由',category:'费用类别',cost_center:'成本中心',planned_on:'计划付款日',method:'计划结算方式',
+      period_start:'费用期间起日',period_end:'费用期间止日',accrual_ref:'关联预提单号'};
+    for (const [key,label] of Object.entries(labels)) {
+      if (data?.[key]) fields.append(box('',el('dt',label),el('dd',data[key])));
+    }
+    return fields;
   },
   table(label,headers) {
     const table=el('table','','payment-grid'), head=table.createTHead().insertRow();
@@ -82,6 +103,7 @@ const PaymentApplication = {
       }
     });
     const summary=box('review-payment-summary',el('p',request.payer+' · 本次付款 ¥'+this.display(this.cents(request.total)),'review-payment'),frame);
+    if (request.application) summary.append(fold('提单人填报的申请信息',this.details(request.application)));
     const difference=this.difference(request);
     if (difference!==0n) summary.append(el('p','分款差额 ¥'+this.display(difference)+'，须退回更正后才能通过。','note'));
     return summary;

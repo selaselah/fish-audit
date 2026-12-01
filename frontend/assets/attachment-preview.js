@@ -22,7 +22,7 @@ const AttachmentPreview = (() => {
     const options=box('attachment-options');
     keys.append(toggle,box('attachment-key-body',search,options));frame.append(scroller,keys);
     right.append(bar,frame,caption);root.append(nav,right);
-    let current,page,fact,loading;
+    let current,page,fact,loading,documents;
     const label=f=>invoices.has(f.unit || f.doc) && f.field==='buyer'?'发票抬头':f.label;
     const choicesByDoc=new Map();
     for (const f of graph.facts) {
@@ -51,6 +51,7 @@ const AttachmentPreview = (() => {
     select.addEventListener('change',()=>show(current,Number(select.value)));
     function show(doc,n,f,updateLink=true) {
       current=doc;page=n;fact=f;
+      documents?.follow(doc.id,n);
       if (n) {
         const ref=f?.id || doc.id+'/p'+n;
         right.dataset.preview=ref;
@@ -116,6 +117,11 @@ const AttachmentPreview = (() => {
       if (matchMedia('(max-width:680px)').matches && bar.getBoundingClientRect().bottom>innerHeight) {
         right.focus({preventScroll:true});right.scrollIntoView({block:'start'});
       }
+    }
+    if (graph.payment_request) {
+      documents=PaymentDocuments.panel(state.bundle,state.detail,scope,(id,n,f)=>show(docById.get(id),n,f));
+      if (current) documents.follow(current.id,page);
+      root.append(documents.root);
     }
     return {root,openDocument};
   }

@@ -40,6 +40,8 @@
 
 每组产生一项 `F05`，状态为 `risk`。`evidence` 按提单顺序列出组内所有 `payment/recipient/{n}`，`scope` 为空。所涉各行的 `payment_rows[].checks` 均含该发现编号，原始账号可在本版 `graph.payment_request.recipients` 中核对。离线验包及申请通过时从提单原记录复核关系、风险、所据行号和文字。旧版可用当时的规则复算。旧提单如有这类共用账号，申请通过前需重新执行审核。
 
+提单可增加 `payment_request.application`。支持 `purpose`（付款事由）、`category`、`cost_center`、`method`（计划结算方式）、`accrual_ref`、`planned_on`、`period_start` 和 `period_end`。日期使用有效的 `YYYY-MM-DD`，费用期间按含首尾日填写。选填字段为空时从原始申请的规范格式中省略。填写的内容随付款申请参与幂等校验、版本摘要、签收重核和证据包导出。
+
 ### 底稿中的付款行
 
 `GET /api/cases/{id}/reports/{rev}` 及其企业工作区接口在外层返回 `payment_rows`。服务端从已校验摘要的同一版 `report` 生成导航，归档与签收继续使用原报告摘要。固定链接 `/workpaper/{id}?rev=2&payrow=2` 可直接打开第二名收款人。企业使用 `/w/{wid}/workpaper/{id}`。

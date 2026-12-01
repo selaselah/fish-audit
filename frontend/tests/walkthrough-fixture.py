@@ -36,7 +36,7 @@ if team:
     headers["X-CSRF-Token"]=account.json["csrf"]
 filename = "合成　页.jpg" if team else "合成页.jpg"
 form={"title":"合成演练 · 走查","submitter_department":"演练财务部","files":(image,filename),"payment_request":json.dumps(
-    {"payer":"走查演练单位","total":"30.00","currency":"CNY","recipients":[
+    {"payer":"走查演练单位","total":"30.00","currency":"CNY","application":{"purpose":"演练设备尾款","planned_on":"2026-12-01"},"recipients":[
         {"name":"演练设备方","amount":"20.00","account":"0000 0000 0000 7314"},
         {"name":"演练运输方","amount":"10.00","account":"００００－００００－００００－７３１４"}]})}
 if not team:

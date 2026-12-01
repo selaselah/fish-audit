@@ -827,6 +827,7 @@ function sourceList() {
     heading.append(PaymentRows.wholeButton());
     if (!documents.length) {
       panel.append(el('p','本行尚无可定位的原件依据。','muted'));
+      if (graph?.payment_request) return box('',panel,PaymentDocuments.panel(state.bundle,state.detail,scope).root);
       return panel;
     }
   }
@@ -2105,6 +2106,7 @@ async function openAmend(doc, page, fact, printed) {
   try {
     const issued=state.bundle;
     state.fields ||= (await api('/api/controls')).fields;
+    if (state.bundle!==issued || !canReviewCurrentPaper()) return;
     const current = state.detail;
     let counterpart, bankProof;
     if (printed?.bankParty) {

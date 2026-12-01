@@ -11,6 +11,23 @@ from performance import Material, applicable
 
 
 class RecipientEvidenceTests(unittest.TestCase):
+    def test_application_dates_and_optional_fields_preserve_existing_request_hashes(self):
+        from payment_request import checksum
+        base={"payer":"采购方","currency":"CNY","total":"20","recipients":[{"name":"收款方","amount":"20"}]}
+        old=normalize(base)
+        for empty in ({},{"purpose":"  ","planned_on":""}):
+            self.assertEqual(checksum(normalize({**base,"application":empty})),checksum(old))
+        details={"purpose":" 本期验收款 ","period_start":"2024-02-29","period_end":"2024-03-01","planned_on":"2024-03-04"}
+        request=normalize({**base,"application":details})
+        self.assertEqual(request["application"]["purpose"],"本期验收款")
+        self.assertEqual(normalize(request),request)
+        self.assertNotEqual(checksum(request),checksum(old))
+        for invalid in ({"planned_on":"2026-02-29"},{"period_start":"20260201"},{"purpose":"行一\n行二"},
+                        {"method":7},{"category":"x"*121},{"accrual_ref":[]},{"period_start":"2026-12-02","period_end":"2026-12-01"},
+                        {"budget_verified":True},None):
+            with self.subTest(data=invalid),self.assertRaises(ValueError):
+                normalize({**base,"application":invalid})
+
     def setUp(self):
         self.kinds = defaultdict(list)
         self.linked = defaultdict(list)

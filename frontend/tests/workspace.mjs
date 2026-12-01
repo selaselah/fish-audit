@@ -110,6 +110,7 @@ function caseArgument(name) {
 }
 const paymentCase = caseArgument('--payment-case');
 const paymentRequest = caseArgument('--payment-request');
+const documentCase = caseArgument('--payment-documents');
 const chatCase = caseArgument('--payment-chat');
 const chatOriginals = caseArgument('--payment-chat-originals');
 const chatBasis = caseArgument('--payment-chat-basis');
@@ -203,7 +204,7 @@ const receiptPdf=caseArgument('--acceptance-pdf-case');
 const publicTest=publicRelease || publicAcceptanceOriginals || publicOriginals || publicAddendum || publicWarrantyRegister || publicPeriod || publicStandards || publicPurchase || publicRoster || publicProof || publicClock || publicTiming || publicBank || product || ruleCatalog || publicInspection || publicContractComments || publicWordComments || publicSuppliers || publicPdf || publicFolios;
 const scopeCase=caseArgument('--scope-case'), publicTopics=process.argv.includes('--public-audit-topics');
 const seeded = [receiptRows,paymentRequest,contractAccounts,purposeCase,registerCase,numberCase,formCase,partyCase,useCase,retestCase,qualityCase,boardCase,revisionCase,privateAcceptanceOriginals,privateWarrantyRegister,traceCase,periodCase,advanceGuaranteeCase,batchStandardCase,mandateOriginalCase,mandatePdfCase,batchCase,receiptPdf,acceptanceRoster,publicTopics,scopeCase,publicTest,proofCase,signerClock,signerTiming,originalCase,citedOriginal,bankAcceptance,previewQueue,contractCommentCase,commentCase,supplierCase,pdfCase,calendarCase,wordCase,folioCase,priorCase,trailCase,timingCase,trialCase,intakeScopes,entityCase,navCase,designCase,compareCase,mandateCase,mandateCalendarCase,bankPartyCase,warrantyCase,ticketCase,photoCase,signingCase,inspectionCase,phaseEvidenceCase,paymentChangeCase,paymentEditionCase,paymentOpinionCase,releaseCase,sampleDesk,paymentCase,supplementCase,peerCase,fieldCase,installmentCase,replayCase,recoveringCase,
-                privateOriginals,privateAddendum,reviewDecisionCase,invoiceConflict,invoiceSource,invoiceApproval,claimPairCase,invoiceCodeHistory,maskedInvoice,legacyMask,legacyTransfer,partialTransfer,visibilityCase,accountReview,performanceCase,qualityImageCase,reinspectionGap,brokenPayment,waitingCase,pointCase].some(Boolean);
+                privateOriginals,privateAddendum,reviewDecisionCase,invoiceConflict,invoiceSource,invoiceApproval,claimPairCase,invoiceCodeHistory,maskedInvoice,legacyMask,legacyTransfer,partialTransfer,visibilityCase,accountReview,performanceCase,qualityImageCase,reinspectionGap,brokenPayment,waitingCase,pointCase,documentCase].some(Boolean);
 const legacyCase = legacyMask || legacyTransfer;
 const isolatedPaperOrigin=(registerCase && process.env.AUDIT_ISOLATED_REGISTER_ORIGIN) || (numberCase && process.env.AUDIT_ISOLATED_NUMBER_ORIGIN) || (formCase && process.env.AUDIT_ISOLATED_FORM_ORIGIN) || (partyCase && process.env.AUDIT_ISOLATED_PARTY_ORIGIN) || (useCase && process.env.AUDIT_ISOLATED_USE_ORIGIN) || (retestCase && process.env.AUDIT_ISOLATED_RETEST_ORIGIN) || (qualityCase && process.env.AUDIT_ISOLATED_QUALITY_ORIGIN) || (warrantyCase && process.env.AUDIT_ISOLATED_WARRANTY_ORIGIN) || (revisionCase && process.env.AUDIT_ISOLATED_COMPARISON_ORIGIN) || (boardCase && process.env.AUDIT_ISOLATED_BOARD_ORIGIN);
 if (isolatedPaperOrigin) {
@@ -408,6 +409,9 @@ try {
     await checkPaymentChat({root,call,evaluate,wait},chatCase,process.argv.includes('--live'));
   } else if (receiptRows) {
     await checkRowSwitch({root,call,evaluate,wait},receiptRows,Number(process.env.AUDIT_RECEIPT_ROWS_REV) || undefined);
+  } else if (documentCase) {
+    const {checkDocuments}=await import('./payment-documents.mjs');
+    await checkDocuments({root,call,evaluate,wait},documentCase);
   } else if (paymentRequest) {
     const {checkPaymentRequest}=await import('./payment-request.mjs');
     await checkPaymentRequest({root,call,evaluate,wait},paymentRequest);

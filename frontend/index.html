@@ -110,6 +110,8 @@
   <script src="/supplements.js" defer></script>
   <script src="/checkpoints.js" defer></script>
   <script src="/assets/payment-application.js" defer></script>
+  <script src="/assets/payment-documents.js" defer></script>
+  <link rel="stylesheet" href="/assets/payment-documents.css">
   <script src="/assets/payment-rows.js" defer></script>
   <script src="/assets/attachment-preview.js" defer></script>
   <script src="/assets/payment-review-desk.js" defer></script>
@@ -366,6 +368,18 @@
           </table>
         </div>
         <div class="payment-form-foot"><button type="button" id="add-payee">＋ 添加收款人</button><output id="payment-balance" aria-live="polite"></output></div>
+        <details id="application-details"><summary>补充申请信息（选填）</summary>
+          <label>付款事由<input data-application="purpose" maxlength="120"></label>
+          <div class="request-pair">
+            <label>费用类别<input data-application="category" maxlength="120"></label>
+            <label>成本中心<input data-application="cost_center" maxlength="120"></label>
+            <label>计划付款日<input data-application="planned_on" type="date"></label>
+            <label>计划结算方式<input data-application="method" maxlength="120"></label>
+            <label>费用期间起日<input data-application="period_start" type="date"></label>
+            <label>费用期间止日<input data-application="period_end" type="date"></label>
+            <label>关联预提单号<input data-application="accrual_ref" maxlength="120"></label>
+          </div>
+        </details>
       </fieldset>
       <fieldset class="intake-scopes" hidden><legend>付款依据核对重点</legend><div id="intake-scopes"></div></fieldset>
       <div id="supplement-fields" hidden>
