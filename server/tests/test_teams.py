@@ -101,6 +101,11 @@ class EnterpriseFlow(unittest.TestCase):
         proof={**note,"id":"d"*32,"context":preview}
         self.assertEqual(owner.post(endpoint,headers=headers,json={**proof,"context":{**preview,"payrow":"2"}}).status_code,409)
         self.assertEqual(owner.post(endpoint,headers=headers,json=proof).status_code,201)
+        quality={"screen":"case","case_id":cid,"rev":1,"tab":"report","anchor":"qc-"+first_check}
+        mark_check={**note,"id":"e"*32,"context":quality}
+        for changes,expected in [({"anchor":"qc-F99-999"},404),({"rev":12},404),({"payrow":"2"},400),({"tab":"activity"},400)]:
+            self.assertEqual(owner.post(endpoint,headers=headers,json={**mark_check,"context":{**quality,**changes}}).status_code,expected)
+        self.assertEqual(owner.post(endpoint,headers=headers,json=mark_check).status_code,201)
         self.assertEqual(outsider.get("/api/w/"+other+"/walkthrough").json["notes"],[])
         paper=f"/w/{wid}/workpaper/{cid}"
         self.assertIn("walktab=report",owner.get(paper+"?rev=1&walktab=report&preview=d01/p1/f1").headers["Location"])

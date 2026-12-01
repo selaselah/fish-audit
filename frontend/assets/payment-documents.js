@@ -3,6 +3,22 @@ const PaymentDocuments=(()=>{
   const fields={invoice_id:'发票号码',invoice_code:'发票代码',issued_on:'开票日期',service_on:'费用发生日期',buyer:'购买方抬头',seller:'销售方名称',
     subject:'项目名称',net:'不含税金额',tax:'税额',total:'价税合计',currency:'币种',unit:'金额单位',contract_id:'关联合同编号'};
   const essential=new Set(['invoice_id','issued_on','buyer','seller','net','tax','total']);
+  const citationIndexes=new WeakMap();
+  function citing(report,ref,allowed) {
+    let index=citationIndexes.get(report);
+    if (!index) {
+      index=new Map();
+      const facts=graphIndex(report.graph).facts;
+      for (const finding of report.findings) for (const id of new Set(finding.evidence)) {
+        if (!facts.has(id)) continue;
+        if (!index.has(id)) index.set(id,[]);
+        index.get(id).push(finding);
+      }
+      citationIndexes.set(report,index);
+    }
+    const found=index.get(ref) || [];
+    return allowed?found.filter(f=>allowed.has(f.id)):found;
+  }
   function openPeriod() {
     state.tab='evidence';PaymentRows.pinTab('evidence');renderCase(true);
     const tab=$('.payment-documents [data-application-view]');
@@ -129,6 +145,13 @@ const PaymentDocuments=(()=>{
         const title=el('dt',label),dd=el('dd');
         title.append(tag(f.status));dd.append(el('strong',value));
         const actions=box('page-field-actions',jump);
+        const checks=citing(bundle.report,f.id,scope?.checks);
+        if (detail.can_review!==false && checks.length) {
+          const related=action(checks.length+' 项质检',()=>{
+            read(f.doc,f.page,f);PaymentChat.inspectField(bundle,f.id,scope?.key);
+          },'text-button field-checks');
+          related.setAttribute('aria-label','查看引用'+label+'的 '+checks.length+' 项质检');actions.append(related);
+        }
         if (canReviewCurrentPaper()) actions.append(action('更正',()=>openAmend(f.doc,f.page,f),'text-button'));
         dd.append(actions);
         const row=box('page-reading',title,dd);row.dataset.pageFact=f.id;
@@ -167,5 +190,5 @@ const PaymentDocuments=(()=>{
     view(workbench?'readings':'application');
     return {root,follow};
   }
-  return {panel,openPeriod};
+  return {panel,openPeriod,citing};
 })();

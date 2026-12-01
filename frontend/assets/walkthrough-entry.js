@@ -213,6 +213,7 @@ function returnToControl() {
   const proof=/^(stage-)?proof-(H05-[1-9]\d*)-d\d+-p[1-9]\d*-l[1-9]\d*$/.exec(anchor);
   const timing=/^timing-(H05-[1-9]\d*)-(?:signer-date|joint-clock)-d\d+-p[1-9]\d*-l[1-9]\d*$/.exec(anchor);
   const limits=params.get('view')==='acceptance-limits' && anchor.startsWith('limits-H02-');
+  const quality=/^qc-([A-Z][0-9]{2}-(?:[1-9][0-9]{0,7}|invalid))$/.exec(anchor);
   const form=/^(?:form|number|serial)-(H0[1245]-[1-9][0-9]*)-d[0-9]+-p[1-9][0-9]*-l[1-9][0-9]*$/.exec(anchor) ||
     /^serial-(H0[245]-[1-9][0-9]*)-(?:order|dispute-d[0-9]+-p1-[a-zA-Z0-9_-]+)$/.exec(anchor);
   const formView=form && ({H01:'contract-signing-form',H02:'acceptance-checks'}[form[1].slice(0,3)] || 'payment-checks');
@@ -236,6 +237,15 @@ function returnToControl() {
         comparison.dataset.rev!==params.get('rev') || comparison.dataset.prior!==params.get('prior') ||
         (params.has('entry') && comparison.dataset.entry!==params.get('entry')))) return false;
     let el = document.getElementById(targetId);
+    if (quality) {
+      if (url.hash!==location.hash || state.bundle?.report.case_id!==path.split('/').at(-1) ||
+          params.get('rev')!==String(state.bundle.rev)) return false;
+      if (!el?.getClientRects().length || !el.closest('details').open) {
+        const finding=state.bundle.report.findings.find(f=>f.id===quality[1]);
+        if (!finding || !PaymentChat.openInspection(finding)) return false;
+        el=document.getElementById(targetId);
+      }
+    }
     const column=el?.closest('.ledger-column');
     if (column && !el.closest('summary') && !column.open && el!==column && !marked) column.open=true;
     if (anchor==='walk-launch' && pageTools.contains(el) && !pageTools.hidden && !marked && !pageTools.open) pageTools.open=true;

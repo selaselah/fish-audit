@@ -178,6 +178,7 @@ const PaymentChat = (() => {
     fold.dataset.chatFinding=f.id;
     const name=el('span',f.title);
     if (ctx.inspection) {
+      header.id='qc-'+f.id;
       const rows=ctx.owners.get(f.id) || [];
       const where=rows.length===1?'第 '+rows[0]+' 行':rows.length>1?rows.length+' 个付款行':'';
       name.prepend(el('small',[f.rule,where].filter(Boolean).join(' · '),'inspection-rule'));
@@ -200,23 +201,26 @@ const PaymentChat = (() => {
     return fold;
   }
   function inspectionCard(ctx) {
-    const bundle=ctx.bundle, items=[...ctx.findings.values()], log=bundle.review_log;
+    const bundle=ctx.bundle, view=ctx.queue, source=view.source, log=bundle.review_log;
+    const context=source?.row?answerContext(ctx,source.row):ctx;
+    const items=source?PaymentDocuments.citing(bundle.report,source.ref,context.findings):[...ctx.findings.values()];
     const ordered=[...priorityFindings(items),...items.filter(f=>f.status==='ok')];
     const reviewed=f=>log?.states[f.id]?.action==='review';
     const pending=f=>f.status!=='ok' && !reviewed(f);
     const counts={pending:items.filter(pending).length,reviewed:items.filter(reviewed).length,all:items.length};
-    const view=ctx.queue, scope={...ctx,inspection:true};
+    const scope={...context,inspection:true};
     if (!view.filter) view.filter=counts.pending?'pending':'all';
     const card=el('article','','chat-result-card inspection-card');
     card.setAttribute('aria-label','本版付款质检结果');
     const result=bundle.report.result;
-    const verdict=box('inspection-verdict',el('small','整笔审核建议'),el('strong',statusName(result.verdict)));
+    const verdict=box('inspection-verdict',el('small',bundle.report.graph.payment_request?'整笔审核建议':'本版审核建议'),el('strong',statusName(result.verdict)));
     verdict.dataset.verdict=result.verdict;
     appendHumanReview(verdict,result,'small');
     const select=el('select');select.setAttribute('aria-label','按质检结论筛选');
     select.add(new Option('所有结论',''));
     for (const [key,label] of Object.entries(labels)) {
-      select.add(new Option(label+' · '+(result.counts[key] || 0),key));
+      const count=source?items.filter(f=>f.status===key).length:result.counts[key];
+      select.add(new Option(label+' · '+(count || 0),key));
     }
     select.value=view.status;
     const filters=box('inspection-filters');
@@ -232,7 +236,7 @@ const PaymentChat = (() => {
         entry.addEventListener('toggle',()=>{if (entry.isConnected) {if (entry.open) view.open.add(f.id);else view.open.delete(f.id);}});
         list.append(entry);
       }
-      if (!filtered.length) list.append(el('p',view.filter==='pending' && !view.status?'本版没有待处理的质检项。':'当前筛选下没有质检项。','inspection-empty'));
+      if (!filtered.length) list.append(el('p',view.filter==='pending' && !view.status && !source?'本版没有待处理的质检项。':'当前筛选下没有质检项。','inspection-empty'));
       if (filtered.length>view.limit) {
         const more=action('查看更多 · 余 '+(filtered.length-view.limit)+' 项',()=>{
           const at=view.limit;view.limit+=12;show();list.children[at]?.querySelector('summary')?.focus({preventScroll:true});
@@ -246,7 +250,19 @@ const PaymentChat = (() => {
       button.dataset.queue=key;button.append(el('span',label),el('strong',String(counts[key])));filters.append(button);
     }
     select.onchange=()=>{view.status=select.value;view.limit=12;show();};
-    card.append(verdict,filters,box('inspection-list-head',el('h3','质检清单'),select),list);
+    card.append(verdict);
+    if (source) {
+      const fact=ctx.index.facts.get(source.ref), name=ctx.index.documents.get(fact.doc).name;
+      const clear=action('查看整笔',()=>{
+        view.source=null;view.filter='';view.status='';view.limit=12;
+        redrawInspection(ctx);
+        $('#chat-inspection [aria-pressed=true]')?.focus({preventScroll:true});
+      },'text-button');
+      const origin=paperLink(scope,name+' · 第 '+fact.page+' 页',{walktab:'report',preview:fact.id},'text-button');
+      const where=source.row?'第 '+source.row+' 行 · ':'';
+      card.append(box('inspection-source',box('',el('strong',where+(fact.label || fact.field)),origin),clear));
+    }
+    card.append(filters,box('inspection-list-head',el('h3',source?'引用此字段的质检':'质检清单'),select),list);
     show();return card;
   }
   function syncInspection(ctx,detail) {
@@ -256,9 +272,16 @@ const PaymentChat = (() => {
     if (ctx.inspectionKey===fingerprint) return;
     ctx.inspectionKey=fingerprint;
     if (ctx.bundle) {
+      const active=document.activeElement, previous=active?.closest('#chat-inspection [data-chat-finding]');
+      const position=previous?[...previous.parentElement.children].indexOf(previous):-1;
       host.replaceChildren(inspectionCard(ctx));
+      if (previous) {
+        const rows=[...host.querySelectorAll('[data-chat-finding]')];
+        const next=rows.find(node=>node.dataset.chatFinding===previous.dataset.chatFinding) || rows[Math.min(position,rows.length-1)];
+        (next?.querySelector('summary') || host.querySelector('[data-queue][aria-pressed=true]'))?.focus({preventScroll:true});
+      }
     } else {
-      const card=box('chat-progress',el('h3',detail.status==='failed'?'质检中断':statusName(detail.stage)));
+      const card=box('chat-progress',el('h3',detail.status==='failed'?'质检中断':statusName(detail.stage || detail.status)));
       const meter=el('progress');meter.max=100;meter.value=detail.progress;meter.setAttribute('aria-label','质检进度');
       card.append(meter,el('p',detail.error || detail.message || '等待生成本次付款的质检结果。'));host.replaceChildren(card);
     }
@@ -447,18 +470,30 @@ const PaymentChat = (() => {
     if (!drawer.open) {drawer.append($('#payment-chat-content'));drawer.showModal();}
     $('#payment-chat-open').setAttribute('aria-expanded','true');$('#chat-dismiss').focus();
   }
+  function redrawInspection(ctx) {
+    ctx.inspectionKey=null;syncInspection(ctx,state.detail);showView(ctx,'inspection');
+    if (narrow.matches && !$('#payment-chat-drawer').open) openDrawer();
+  }
+  function inspectField(bundle,ref,row) {
+    const ctx=current;
+    if (!ctx || state.bundle!==bundle || ctx.bundle?.sha256!==bundle.sha256 || !ctx.index.facts.has(ref)) return;
+    const context=row?answerContext(ctx,row):ctx;
+    if (!context || row && !context.rowFacts.has(ref) || !PaymentDocuments.citing(bundle.report,ref,context.findings).length) return;
+    Object.assign(ctx.queue,{source:{ref,row},filter:'all',status:'',limit:12});
+    redrawInspection(ctx);$('.chat-scroll').scrollTop=0;
+    $('#chat-inspection .inspection-source button').focus({preventScroll:true});
+  }
   function openInspection(finding) {
     const ctx=current;
     if (!ctx?.bundle || ctx.bundle.sha256!==state.bundle?.sha256 || !ctx.findings.has(finding.id)) return false;
     const reviewed=ctx.bundle.review_log?.states[finding.id]?.action==='review';
     const queue=ctx.queue;
     queue.filter=reviewed?'reviewed':finding.status==='ok'?'all':'pending';
-    queue.status='';queue.open.add(finding.id);
+    queue.source=null;queue.status='';queue.open.add(finding.id);
     const items=[...ctx.findings.values()];
     const order=[...priorityFindings(items),...items.filter(f=>f.status==='ok')];
     queue.limit=Math.max(12,order.findIndex(f=>f.id===finding.id)+1);
-    ctx.inspectionKey=null;syncInspection(ctx,state.detail);showView(ctx,'inspection');
-    if (narrow.matches) openDrawer();
+    redrawInspection(ctx);
     const head=$('#chat-inspection [data-chat-finding="'+CSS.escape(finding.id)+'"] > summary');
     head.focus({preventScroll:true});head.scrollIntoView({block:'nearest'});
     return true;
@@ -519,5 +554,5 @@ const PaymentChat = (() => {
     }
     syncInspection(ctx,detail);showView(ctx,'inspection');controls(ctx);
   }
-  return {render,clear,openInspection};
+  return {render,clear,openInspection,inspectField};
 })();

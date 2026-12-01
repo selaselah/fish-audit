@@ -39,6 +39,16 @@ export async function checkDocuments(ctx,cid) {
     if (f.source_line?.rects?.length) assert.ok(await evaluate(q('#payment-original svg rect')+'?.isConnected'));
     await call('Page.navigate',{url:permalink});await wait(located,'opening the original citation as a standalone payment workpaper');
     await call('Page.reload',{ignoreCache:true});await wait(located,'original field and highlight survive reload');
+    const checks=new Set([...rows[1].checks,...rows[1].terms]);
+    const expected=saved.report.findings.filter(item=>checks.has(item.id) && item.evidence.includes(ref)).map(item=>item.id);
+    await input.click(q('#payment-information [aria-current=true] .field-checks'));
+    await wait(q('.inspection-source')+'?.getClientRects().length','original field opens its cited checks');
+    assert.equal(await evaluate('Number('+q('#chat-inspection [data-queue=all] strong')+'.textContent)'),expected.length);
+    assert.deepEqual(await evaluate('[...document.querySelectorAll("#chat-inspection [data-chat-finding]")].map(n=>n.dataset.chatFinding).sort()'),expected.sort());
+    if (width===1440) await inspect(ctx,width,'#case-actions','payment-field-inspection','start');
+    await input.click(q('.inspection-source button'));
+    assert.equal(await evaluate('Number('+q('#chat-inspection [data-queue=all] strong')+'.textContent)'),saved.report.findings.length);
+    if (width===390) await input.click(q('#chat-dismiss'));
   }
   assert.deepEqual((await (await fetch(historyUrl)).json()).turns,history);
   const url=root+'/app#case/'+cid+'?rev='+task.rev+'&walktab=evidence';
@@ -88,5 +98,5 @@ export async function checkDocuments(ctx,cid) {
   await evaluate(set('period_end','2026-12-03'));
   assert.deepEqual(await evaluate('PaymentApplication.read().application'),{purpose:'离线填表走查',period_start:'2026-12-02',period_end:'2026-12-03'});
   assert.equal((await (await fetch(address)).json()).sha256,saved.sha256);
-  console.log('PASS · 两张发票分开、跨付款行无串引、原页定位与更正预览、申请期间校验及移动端');
+  console.log('PASS · 从质检定位原页和字段、反查所选付款行的质检、刷新与手机抽屉、两张发票独立核对');
 }

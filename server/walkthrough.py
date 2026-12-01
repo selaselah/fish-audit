@@ -19,6 +19,7 @@ SCREENS = {"home", "desk", "apply", "case", "rules", "library", "team", "account
 HOME_PARAMS = {"scene", "slip", "copy", "edition", "batch", "record", "pdf", "carrier", "term", "agreement"}
 CASE_PARAMS = {"view", "stage", "instrument", "receipt", "ticket", "call", "agreement", "acceptance", "finding", "fact", "prior", "entry", "filing", "part", "preview"}
 PREVIEW_REF = re.compile(r"(d[0-9]{2,8})/p([1-9][0-9]{0,7})(?:/([ft][1-9][0-9]{0,7}|h[a-f0-9]{12}))?")
+CHECK_PIN = re.compile(r"qc-([A-Z][0-9]{2}-(?:[1-9][0-9]{0,7}|invalid))")
 READING_LOCATION = r"reading-d[0-9]{2,8}-p[1-9][0-9]{0,7}-l[1-9][0-9]{0,7}"
 PURPOSE_PIN = re.compile(r"signature-purpose-(H0[1245]-[1-9][0-9]{0,7})-(d[0-9]{2,8})(?:-r([1-9][0-9]{0,7}))?")
 FORM_PIN = re.compile(r"form-(H0[1245]-[1-9][0-9]{0,7})-(d[0-9]{2,8})-p([1-9][0-9]{0,7})-l([1-9][0-9]{0,7})")
@@ -105,6 +106,9 @@ def check_context(value):
     if "payrow" in result and not result.get("rev"):
         raise CaseError("请选择付款行所在的底稿版本。",400)
     anchor = result.get("anchor", "")
+    if anchor.startswith("qc-") and (not CHECK_PIN.fullmatch(anchor) or screen!="case" or not result.get("rev") or
+            result.get("tab")!="report" or params or {"payrow","doc","dialog","raw_ref"}.intersection(result)):
+        raise CaseError("请选择本版付款质检清单中的一项检查。",400)
     if anchor.startswith("amendment-seal-"):
         pin=AMENDMENT_SEAL_PIN.fullmatch(anchor)
         if (not pin or screen!="case" or not result.get("rev") or result.get("tab")!="report" or
@@ -498,6 +502,12 @@ def save_note(store, workspace, author, role, data):
                 if page_ref not in row.get("cited_pages", ()) and not any(f["id"] in refs and f["doc"]==context["doc"] and f["page"]==context["page"] for f in paper["graph"]["facts"]):
                     raise CaseError("该原件页未归属所选付款行。",409)
         anchor = context.get("anchor","")
+        if pin:=CHECK_PIN.fullmatch(anchor):
+            found=db.execute("""SELECT 1 FROM reports r,json_each(r.content,'$.findings') f
+                WHERE r.case_id=? AND r.rev=? AND json_extract(f.value,'$.id')=?""",
+                (context["case_id"],context["rev"],pin[1])).fetchone()
+            if not found:
+                raise CaseError("本版底稿没有这项质检发现。",404)
         if fact_ref:
             if "rev" not in context:
                 raise CaseError("请选择引文所在的底稿版本。",400)

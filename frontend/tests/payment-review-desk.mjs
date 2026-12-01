@@ -89,6 +89,19 @@ async function checkFindingReview(ctx,wid) {
   await wait(target+'?.getClientRects().length','signoff opens the outstanding check in AI inspection');
   const id=await evaluate(target+'.dataset.reviewFinding');
   const finding=q('[data-finding="'+id+'"]');
+  await openFeedback(ctx);
+  await wait(q('#walk-dialog')+'.open && !'+q('#walk-pick')+'.disabled','record feedback about a quality check');
+  await input.click(q('#walk-pick'));await input.click(q('#qc-'+id));
+  await wait(q('#walk-dialog')+'.open && !'+q('#walk-save')+'.disabled','quality item selected');
+  await evaluate(q('#walk-text')+'.value="演练走查 · 这项质检的依据";'+q('#walk-text')+'.dispatchEvent(new Event("input"))');
+  await input.click(q('#walk-save'));await wait('!'+q('#walk-dialog')+'.open','quality feedback saved');
+  const saved=await evaluate('fetch(Team.cases().replace(/cases$/,"walkthrough")).then(r=>r.json()).then(r=>r.notes.find(n=>n.text==="演练走查 · 这项质检的依据")?.context)');
+  assert.equal(saved?.anchor,'qc-'+id,JSON.stringify(saved));
+  await openFeedback(ctx);await wait(q('#walk-dialog')+'.open && !'+q('#walk-saved')+'.disabled','quality feedback history ready');await input.click(q('#walk-saved'));
+  const located=q('#walk-history a[href*="walkat=qc-'+id+'"]');
+  await wait(located+'?.getClientRects().length','return link to this issued quality check');
+  await input.click(located);
+  await wait(q('#payment-chat-drawer')+'.open && '+q('#qc-'+id)+'?.matches(".walk-mark") && '+target+'?.isConnected','return to the exact expanded quality card');
   async function record(note) {
     await wait(q('#finding-review-dialog')+'.open','human disposition dialog');
     await wait('["#walk-launch","#page-tools-toggle"].every(s=>document.querySelector("#finding-review-dialog "+s)?.getClientRects().length)','feedback and Debug remain accessible inside finding review');

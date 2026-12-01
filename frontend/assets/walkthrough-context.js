@@ -50,6 +50,15 @@ function knownParams(search, keys) {
 }
 export function captureContext(owner, element, pagePoint) {
   const context=capturePosition(owner,element,pagePoint);
+  const inspection=document.getElementById('chat-inspection');
+  if (context.screen==='case' && context.rev && inspection && !inspection.hidden) {
+    const expanded=inspection.querySelectorAll('[data-chat-finding][open]');
+    const selected=element?.closest('#chat-inspection [data-chat-finding]') ||
+      (!element && owner?.id==='payment-chat-drawer' && expanded.length===1?expanded[0]:null);
+    const finding=selected && state.bundle?.report.findings.find(f=>f.id===selected.dataset.chatFinding);
+    if (finding) return {screen:'case',case_id:context.case_id,rev:context.rev,tab:'report',
+      anchor:'qc-'+finding.id,target:fileLabel(finding.id+' · '+finding.title)};
+  }
   const rowDialog=element?.closest('#payment-row-dialog[open]') || owner?.closest('#payment-row-dialog[open]');
   if (rowDialog && context.screen==='case' && context.rev && rowDialog.dataset.caseId===context.case_id &&
       rowDialog.dataset.revision===String(context.rev) && state.bundle?.payment_rows?.some(row=>row.key===rowDialog.dataset.payrow)) {
