@@ -98,7 +98,7 @@ def check_context(value):
     params = result.get("params", {})
     if "preview" in params:
         ref=PREVIEW_REF.fullmatch(params["preview"])
-        if (not ref or set(params)!={"preview"} or not result.get("rev") or not result.get("tab") or ref[3] and result["tab"]!="evidence"
+        if (not ref or set(params)!={"preview"} or not result.get("rev") or not result.get("tab") or ref[3] and result["tab"] not in {"report","evidence"}
                 or {"dialog","page_point","raw_ref"}.intersection(result)
                 or (result.get("doc"),result.get("page"))!=(ref[1],int(ref[2])) or "line" in result and not ref[3]):
             raise CaseError("请选择本版附件预览中的原页或字段。",400)

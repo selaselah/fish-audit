@@ -1268,6 +1268,11 @@ function reportPanel() {
   const peer = PeerReview.panel(state.detail,state.bundle);
   if (peer) review.append(peer);
   if (report.supplement) review.append(returnComparison(report,state.bundle.rev));
+  const audit=report.graph.payment_request?el('details','','payment-paper-details'):review;
+  if (audit!==review) {
+    const summary=el('summary');summary.append(glyph('journal-text'),el('strong','查看审核底稿'),el('small','R'+state.bundle.rev+' · '+applicable.length+' 项检查'));
+    audit.append(summary);review.append(audit);
+  }
   if (performance.length) {
     const heading=box('performance-heading',el('h2',report.graph.payment_request?'本次付款的合同与验收依据':'合同履约审查'));
     const acceptance=performance.find(f=>f.rule==='H02');
@@ -1284,16 +1289,16 @@ function reportPanel() {
       if (names.length) conditions.append(el('p','合同对应收款人：'+names.join('、'),'small'));
     }
     conditions.append(performanceOverview(performance,report.graph,Boolean(conclusion.querySelector('.queue-sources'))));
-    review.append(conditions);
+    audit.append(conditions);
   }
-  if (applicable.length || !scope) review.append(findingsLedger(report,applicable,scope));
-  else review.append(box('panel',box('payment-ledger-title',el('h2','本行检查'),PaymentRows.wholeButton()),
+  if (applicable.length || !scope) audit.append(findingsLedger(report,applicable,scope));
+  else audit.append(box('panel',box('payment-ledger-title',el('h2','本行检查'),PaymentRows.wholeButton()),
     el('p','本版底稿没有单独归属本行的检查。','muted')));
   const archive=fold('底稿文件 · R'+state.bundle.rev,
     link('下载底稿及证据包', base() + '/reports/' + state.bundle.rev + '/bundle', 'button'),
     el('p','出具时间 '+time(state.bundle.created),'small'),fold('底稿 SHA-256',el('code',state.bundle.sha256)));
   archive.className='panel paper-archive';
-  review.append(archive);
+  audit.append(archive);
   return review;
 }
 // Internal graph inspector. Auditor navigation opens original documents or an individual finding's evidence.
@@ -1636,7 +1641,7 @@ function renderCase(forcePanel = false) {
   const scopedTabs=PaymentRows.scope() && {evidence:'本行原件',
     activity:data.payment_request?'整笔记录':'整版记录'};
   for (const button of nav.children) {
-    const id=button.dataset.tab, label=scopedTabs?.[id] || (id==='report' && bundle.report.graph.payment_request?'审核明细':tabs[id]);
+    const id=button.dataset.tab, label=scopedTabs?.[id] || (id==='report' && bundle.report.graph.payment_request?'付款核对':tabs[id]);
     if (button.lastElementChild.textContent!==label) button.lastElementChild.textContent=label;
     const option=viewPicker.querySelector('option[value="'+id+'"]');
     button.hidden=option.hidden=option.disabled=id==='reviewlog' && !bundle.review_log;
@@ -1760,13 +1765,14 @@ async function refresh() {
       const savedTab=route.params.get('walktab');
       const walkTab=route.params.has('preview') && !bundle?.report.graph.payment_request?'evidence':
         (savedTab==='graph'?'report':savedTab) || (route.params.has('preview')?'evidence':null);
+      let focusFinding;
       if (state.bundle && Object.hasOwn(tabs,walkTab) && !requestedView && !requestedFinding && state.openedCitation!==location.hash) {
         state.tab=walkTab;
+        if (walkTab==='report' && bundle.report.graph.payment_request && route.params.has('preview')) focusFinding='#payment-original';
         if (!route.params.has('fact') && !route.params.has('walkdoc')) state.openedCitation=location.hash;
       }
       const requestedScope=requestedView?.endsWith('-checks') && state.bundle &&
         PerformanceIndex.groups(bundle.report.findings).find(g=>g.id+'-checks'===requestedView);
-      let focusFinding;
       if (requestedFinding && state.openedCitation!==location.hash && state.bundle?.report.findings.some(f=>f.id===requestedFinding)) {
         state.openedCitation=location.hash; state.traceKey=data.id+'@'+rev; state.traceId=requestedFinding;
         const traced = graphIndex(bundle.report.graph).nodes.has('finding/'+requestedFinding);
@@ -1830,6 +1836,8 @@ async function refresh() {
       renderCase(Boolean(focusFinding));
       if (focusFinding) {
         const target = $(focusFinding);
+        const archive=target?.closest('.payment-paper-details');
+        if (archive) archive.open=true;
         if (requestedView==='acceptance-limits') {
           if (target) revealPaperTarget(target);
           else $('#case-panel').prepend(el('p','本版未出具合同与验收单的双限值对照。','note'));

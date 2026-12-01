@@ -20,7 +20,10 @@ const PaymentReviewLog=(()=>{
   }
   function notice(items,dialog) {
     return box('review-gate',el('span','整笔还有 '+items.length+' 项待复核，通过前需逐项记录依据。'),
-      action('查看待复核项',()=>{$('#'+dialog).close();goToFinding(items[0]);},'text-button'));
+      action('查看待复核项',()=>{
+        $('#'+dialog).close();
+        if (!PaymentChat.openInspection(items[0])) goToFinding(items[0]);
+      },'text-button'));
   }
   function open(item,kind) {
     const bundle=state.bundle;
@@ -128,7 +131,7 @@ const PaymentReviewLog=(()=>{
       try {
         const log=await api(address(bundle)+(before?'?before='+before:''));
         if (!panel.isConnected || state.bundle!==bundle) return;
-        if (!before) bundle.review_log=log;
+        if (!before) {bundle.review_log=log;dispatchEvent(new Event('payment-review-log-change'));}
         draw(log,!!before);info.textContent='';
       } catch (error) {if (panel.isConnected) info.textContent=error.message;}
       finally {refresh.disabled=false;more.disabled=false;}

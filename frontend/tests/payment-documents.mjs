@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {accessibility,browserInput,size} from './review-screen.mjs';
+import {accessibility,browserInput,inspect,size} from './review-screen.mjs';
 
 const q=s=>'document.querySelector('+JSON.stringify(s)+')';
 export async function checkDocuments(ctx,cid) {
@@ -9,9 +9,41 @@ export async function checkDocuments(ctx,cid) {
   const saved=await (await fetch(address)).json(),graph=saved.report.graph;
   const units=graph.documents_by_kind.invoice,rows=saved.payment_rows;
   assert.ok(units.length>=2 && rows.length>=2,'multi-invoice and multi-recipient fixture');
+  const historyUrl=address+'/chat?thread=payment', history=(await (await fetch(historyUrl)).json()).turns;
+  const target=saved.report.findings.find(f=>f.rule==='F03' && rows[1].checks.includes(f.id));
+  const card='#chat-inspection [data-chat-finding="'+target.id+'"]';
+  for (const width of [1440,390]) {
+    await size(ctx,width);
+    await call('Page.navigate',{url:root+'/workpaper/'+cid+'?rev='+task.rev});
+    await wait(q('#payment-information [data-page-fact]')+'?.getClientRects().length && '+q('#chat-inspect-view')+'?.ariaPressed==="true"','default payment workbench');
+    if (width===390) await input.click(q('#payment-chat-open'));
+    assert.equal(await evaluate('Number('+q('#chat-inspection [data-queue=all] strong')+'.textContent)'),saved.report.findings.length);
+    await input.click(q('#chat-inspection [data-queue=all]'));
+    const status=q('#chat-inspection select');
+    await evaluate(status+'.value='+JSON.stringify(target.status)+';'+status+'.dispatchEvent(new Event("change"))');
+    await input.click(q(card+' > summary'));
+    await wait(q(card+' .chat-originals summary')+'?.isConnected','finding directly cites attachments');
+    if (width===1440) await inspect(ctx,width,'#case-actions','payment-qc-workbench','start');
+    if (width===390) await inspect(ctx,width,'#payment-chat-drawer','payment-qc-drawer','start');
+    await input.click(q(card+' .chat-originals summary'));
+    const citation=q(card+' .chat-original-link[data-original-ref*="/f"]');
+    await wait(citation+'?.getClientRects().length','physical source in the issued check');
+    const ref=await evaluate(citation+'.dataset.originalRef'), f=graph.facts.find(v=>v.id===ref);
+    assert.ok(rows[1].facts.includes(ref) && target.evidence.includes(ref));
+    const permalink=await evaluate(citation+'.href');
+    await input.click(citation);
+    const located=q('#payment-original')+'?.dataset.reviewFact==='+JSON.stringify(ref)+' && '+
+      q('#payment-information [aria-current=true]')+'?.dataset.pageFact==='+JSON.stringify(ref)+' && !'+q('#payment-chat-drawer')+'.open';
+    await wait(located,'right-side check opens its exact field and original on the left');
+    assert.equal(await evaluate('PaymentRows.scope()?.key'),rows[1].key);
+    if (f.source_line?.rects?.length) assert.ok(await evaluate(q('#payment-original svg rect')+'?.isConnected'));
+    await call('Page.navigate',{url:permalink});await wait(located,'opening the original citation as a standalone payment workpaper');
+    await call('Page.reload',{ignoreCache:true});await wait(located,'original field and highlight survive reload');
+  }
+  assert.deepEqual((await (await fetch(historyUrl)).json()).turns,history);
   const url=root+'/app#case/'+cid+'?rev='+task.rev+'&walktab=evidence';
-  const invoices=q('.document-views button:last-child'),select=q('.document-detail select');
-  await call('Page.navigate',{url});await wait(invoices+'?.getClientRects().length','document fields');
+  const invoices=q('#case-panel [data-document-readings]'),select=q('#case-panel .document-detail select');
+  await call('Page.navigate',{url});await wait('state.tab==="evidence" && '+invoices+'?.getClientRects().length','document fields');
   assert.ok(await evaluate(q('.application-facts')+'.textContent.includes('+JSON.stringify(graph.payment_request.payer)+')'));
   await input.click(invoices);
   for (const unit of units) {

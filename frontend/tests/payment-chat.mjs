@@ -179,7 +179,7 @@ export async function checkPaymentChatProgress(ctx) {
   await wait(q('#progress-panel progress')+'?.getClientRects().length && state.detail.progress>0','server-backed progress inside the payment progress panel',120000);
   assert.ok(await evaluate(q('#chat-question')+'.disabled && !'+q('.chat-result-card')+' && '+q('#progress-panel progress')+'.value===state.detail.progress && '+q('#progress-panel p')+'.textContent===state.detail.message'));
   await wait(q('#chat-scope')+'?.textContent.endsWith("R1") && !'+q('#chat-question')+'.disabled','issued revision is ready for explicit questions',240000);
-  assert.equal(await evaluate('!!'+q('.chat-result-card')),false);
+  assert.ok(await evaluate(q('#chat-inspection .inspection-card')+'?.getClientRects().length && !'+q('#chat-turns .chat-result-card')));
   console.log('PASS · 提单流程、资料处理进度和 R1 助手状态');
 }
 export async function checkPaymentChat(ctx,id) {

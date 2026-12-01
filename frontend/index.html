@@ -144,7 +144,7 @@
           <select id="paper-view" aria-label="底稿视图"></select>
           <div class="report-versions"><span id="revision-launch" hidden></span><label class="version"><span>底稿版本</span> <select id="version" aria-label="底稿版本"></select></label></div>
         </div>
-        <button id="payment-chat-open" type="button" aria-label="打开付款审核助手" aria-haspopup="dialog" aria-controls="payment-chat-drawer" hidden>AI 助手</button>
+        <button id="payment-chat-open" type="button" aria-label="打开 AI 质检与审核对话" aria-haspopup="dialog" aria-controls="payment-chat-drawer" hidden>AI 质检</button>
       </div>
       <nav class="primary-nav" id="workspace-nav" aria-label="工作区操作" hidden>
         <a href="#apply" id="nav-apply" hidden>业务提单</a>
@@ -254,8 +254,9 @@
       <div id="payment-row-nav" hidden></div>
       <div id="payment-review-desk">
         <section id="payment-sheet" aria-label="本次付款" tabindex="-1" hidden></section>
-        <section id="payment-original" aria-label="付款附件" hidden></section>
         <section id="payment-outcome" aria-label="整笔付款结论" hidden></section>
+        <section id="payment-original" aria-label="付款附件" tabindex="-1" hidden></section>
+        <div id="payment-information" hidden></div>
       </div>
       <div id="progress-panel" class="board progress-panel" aria-live="polite"></div>
       <button id="file-progress" type="button" aria-haspopup="dialog" aria-controls="checkpoint-dialog" hidden>
@@ -273,9 +274,17 @@
             <div><h2 id="payment-chat-title">付款审核助手</h2><p id="chat-scope"></p></div>
             <button type="button" id="chat-dismiss" class="icon-button" aria-label="关闭付款审核助手"><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button>
           </header>
+          <div class="chat-views" role="group" aria-label="付款审核助手视图">
+            <button type="button" id="chat-inspect-view" aria-controls="chat-inspection" aria-pressed="true">质检结果</button>
+            <button type="button" id="chat-history-view" aria-controls="chat-history" aria-pressed="false">审核对话</button>
+          </div>
           <div class="chat-scroll" role="region" aria-label="审核对话" tabindex="0">
-            <button id="chat-older" type="button" class="text-button" hidden>查看更早的对话</button>
-            <div id="chat-turns"></div>
+            <div id="chat-inspection"></div>
+            <div id="chat-history" hidden>
+              <button id="chat-older" type="button" class="text-button" hidden>查看更早的对话</button>
+              <div id="chat-turns"></div>
+              <p id="chat-empty" class="small" hidden>还没有关于这版底稿的问答。</p>
+            </div>
           </div>
           <div class="chat-bottom">
             <form id="chat-compose">

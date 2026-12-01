@@ -96,8 +96,14 @@ class EnterpriseFlow(unittest.TestCase):
             self.assertEqual(owner.post(endpoint,headers=headers,json={**note,"context":{**note["context"],**bad}}).status_code,status)
         self.assertEqual(owner.post(endpoint,headers=headers,json=note).status_code,201)
         self.assertEqual(owner.get(endpoint).json["notes"][0]["context"],note["context"])
+        preview={"screen":"case","case_id":cid,"rev":1,"tab":"report","anchor":"payment-original",
+                 "doc":"d01","page":1,"params":{"preview":"d01/p1/f1"}}
+        proof={**note,"id":"d"*32,"context":preview}
+        self.assertEqual(owner.post(endpoint,headers=headers,json={**proof,"context":{**preview,"payrow":"2"}}).status_code,409)
+        self.assertEqual(owner.post(endpoint,headers=headers,json=proof).status_code,201)
         self.assertEqual(outsider.get("/api/w/"+other+"/walkthrough").json["notes"],[])
         paper=f"/w/{wid}/workpaper/{cid}"
+        self.assertIn("walktab=report",owner.get(paper+"?rev=1&walktab=report&preview=d01/p1/f1").headers["Location"])
         self.assertEqual(owner.get(paper+"?payrow=2").status_code,400)
         self.assertEqual(owner.get(paper+"?rev=1&payrow=1&payrow=2").status_code,400)
         self.assertEqual(owner.get(paper+"?rev=1&rev=2&payrow=2").status_code,400)
@@ -264,13 +270,13 @@ class EnterpriseFlow(unittest.TestCase):
             return owner.post(endpoint,headers=headers,json={"id":ident*32,"text":"核对附件预览。",
                               "context":{**context,"params":params,**changes}})
         for query in ("preview=d01/p1","rev=1&preview=d01/p0","rev=1&preview=d01/p1&fact=d01/p1/f1",
-                      "rev=1&preview=d01/p1&preview=d02/p1","rev=1&preview=d01/p1/f1&walktab=report"):
+                      "rev=1&preview=d01/p1&preview=d02/p1","rev=1&preview=d01/p1/f1&walktab=activity"):
             self.assertEqual(owner.get(paper+"?"+query).status_code,400)
         destination=owner.get(paper+"?rev=1&preview=d01/p1/f1").location
         self.assertIn(f"/app#w/{wid}/case/{cid}?",destination)
         self.assertIn("walktab=evidence",destination)
         for params,changes,expected in [(field,{"page":2},400),(field,{"line":1},404),
-                (field,{"tab":"report"},400),({"preview":"d01/p1"},{"tab":"graph"},409),
+                (field,{"tab":"report"},409),({"preview":"d01/p1"},{"tab":"graph"},409),
                 (field,{"dialog":"page-dialog"},400),(field,{"rev":99},404),
                 ({"preview":"d01/p1","fact":"d01/p1/f1"},{},400),({"preview":"d01/p1"},{'line':1},400),
                 ({"preview":"d01/p1/f99"},{},404),({"preview":"d01/p9"},{"page":9},404)]:

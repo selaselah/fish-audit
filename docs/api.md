@@ -63,6 +63,8 @@
 
 `GET /api/cases/{id}/reports/{rev}/review-log` 返回本版底稿摘要、各项最近复核状态及最近 40 条记录。用末条的序号作为 `?before=序号` 可向前翻页。企业路径沿用工作区前缀。复核签收版可读到转交底稿上的完整处理记录。
 
+质检清单读取同版报告的 `findings` 和 `review_log`。付款工作台的原件链接使用 `/workpaper/{id}?rev={rev}&walktab=report&preview={ref}`，可加 `payrow` 指定原始付款行。企业使用 `/w/{wid}/workpaper/{id}`。页引用与字段引用分别定位整页和具体读数。字段型走查意见会核对版次、所属付款行、页和原行。
+
 `POST` 同一地址追加处理。传入 `key`（一次提交的唯一编号）、`sha256`、`action`（`review`、`reopen` 或 `note`）、`finding`、`expected`（上次复核或重开的序号，首次为 0）及 `note`。整笔备注的 `finding` 为空字符串。本机填写 `reviewer`，企业使用当前审计账号。新记录返回 201，原样重试返回 200，版本或复核状态落后返回 409。
 
 所有收款行和整笔范围内的风险、问题、缺件都须完成人工复核才能通过。退回或转交可带着未处理项提交。最终签收绑定处理记录摘要，证据包在 `review/entries.json` 保存逐项记录，与原底稿、原判定和签收摘要一起校验。

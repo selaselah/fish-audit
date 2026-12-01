@@ -36,16 +36,25 @@ const PaymentDocuments=(()=>{
     }
     return [...groups.values()].filter(g=>!scope || g.facts.length);
   }
-  function panel(bundle,detail,scope,read) {
-    const graph=bundle.report.graph, request=graph.payment_request, groups=invoices(graph,scope);
+  function panel(bundle,detail,scope,read,{workbench=false}={}) {
+    const graph=bundle.report.graph, request=graph.payment_request, groups=workbench?[]:invoices(graph,scope);
     const root=el('section','','panel payment-documents');
-    root.setAttribute('aria-label','申请信息与发票字段');
+    root.setAttribute('aria-label',workbench?'单据字段与申请信息':'申请信息与发票字段');
     const tabs=box('document-views'),content=box('document-detail');
     tabs.setAttribute('role','group');tabs.setAttribute('aria-label','核对资料');
-    const application=action('申请信息',()=>view('application')), invoice=action('发票字段',()=>view('invoice'));
+    const application=action('申请信息',()=>view('application'));
+    const readings=action(workbench?'单据字段':'发票字段',()=>view('readings'));
+    readings.dataset.documentReadings='';
     application.dataset.applicationView='';
-    tabs.append(application,invoice);root.append(tabs,content);
-    let page,active;
+    tabs.append(...(workbench?[readings,application]:[application,readings]));root.append(tabs,content);
+    let page,active,original,selected;
+    const byPage=new Map();
+    if (workbench) for (const f of graph.facts) {
+      if (scope && !scope.refs.has(f.id)) continue;
+      const key=f.doc+'/p'+f.page;
+      if (!byPage.has(key)) byPage.set(key,[]);
+      byPage.get(key).push(f);
+    }
     function description(group) {
       const numbers=[...new Set(group.facts.filter(f=>f.field==='invoice_id').map(f=>f.value))];
       const label=numbers.length===1?' · '+numbers[0]:'';
@@ -77,7 +86,7 @@ const PaymentDocuments=(()=>{
         const first=next.facts.find(f=>f.field==='invoice') || next.facts[0];
         const number=next.page || first?.page;
         if (number) read(next.doc,number);
-        view('invoice');content.querySelector('select')?.focus({preventScroll:true});
+        view('readings');content.querySelector('select')?.focus({preventScroll:true});
       };
       if (!group) return [select,el('p','当前原页未归入发票，选择一张发票可核对票面字段。','small')];
       const table=el('table','','invoice-readings');
@@ -106,18 +115,56 @@ const PaymentDocuments=(()=>{
       }
       return [select,table];
     }
+    function pageView() {
+      const facts=byPage.get(original) || [];
+      if (!facts.length) return [el('p',scope?'所选付款行在此页没有引用字段。':'此页没有可核对的提取字段。','small')];
+      const list=el('dl','','page-readings');
+      for (const f of facts) {
+        const label=f.label || fields[f.field] || f.field;
+        const line=f.source_line?.number;
+        const at=line?'原文第 '+line+' 行':'查看第 '+f.page+' 页';
+        const jump=action(at,()=>read(f.doc,f.page,f),'text-button');
+        jump.setAttribute('aria-label','核对'+label+'，'+at);
+        const value=f.field.includes('account')?'账号见原页':f.value;
+        const title=el('dt',label),dd=el('dd');
+        title.append(tag(f.status));dd.append(el('strong',value));
+        const actions=box('page-field-actions',jump);
+        if (canReviewCurrentPaper()) actions.append(action('更正',()=>openAmend(f.doc,f.page,f),'text-button'));
+        dd.append(actions);
+        const row=box('page-reading',title,dd);row.dataset.pageFact=f.id;
+        if (selected===f.id) row.setAttribute('aria-current','true');
+        list.append(row);
+      }
+      return [list];
+    }
     function view(key) {
       page=key;
-      application.setAttribute('aria-pressed',String(key==='application'));invoice.setAttribute('aria-pressed',String(key==='invoice'));
-      content.replaceChildren(...(key==='invoice'?invoiceView():applicationView()));
+      application.setAttribute('aria-pressed',String(key==='application'));readings.setAttribute('aria-pressed',String(key==='readings'));
+      content.replaceChildren(...(key==='application'?applicationView():workbench?pageView():invoiceView()));
     }
-    function follow(doc,number,resumeInvoice=false) {
+    function follow(doc,number,resumeInvoice=false,fact=null) {
+      if (workbench) {
+        const key=doc+'/p'+number, changed=original!==key;
+        original=key;selected=fact?.id;
+        if ((changed && page==='readings') || (resumeInvoice && page!=='readings')) view('readings');
+        else if (page==='readings') {
+          for (const row of content.querySelectorAll('[data-page-fact]')) {
+            if (row.dataset.pageFact===selected) row.setAttribute('aria-current','true');
+            else row.removeAttribute('aria-current');
+          }
+        }
+        if (resumeInvoice && selected) {
+          const row=content.querySelector('[aria-current=true]');
+          if (row) content.scrollTop+=row.getBoundingClientRect().top-content.getBoundingClientRect().top;
+        }
+        return;
+      }
       const group=groups.find(g=>g.doc===doc && (!g.page || g.page===number));
       if (group?.key!==active || resumeInvoice && group) {
-        active=group?.key;if (page==='invoice' || resumeInvoice && group) view('invoice');
+        active=group?.key;if (page==='readings' || resumeInvoice && group) view('readings');
       }
     }
-    view('application');
+    view(workbench?'readings':'application');
     return {root,follow};
   }
   return {panel,openPeriod};

@@ -287,7 +287,7 @@ def create_app(store, worker):
             ref=PREVIEW_REF.fullmatch(preview)
             tab=request.args.get("walktab","evidence")
             if ("rev" not in args or not ref or set(request.args)-{"rev","payrow","preview","walktab"}
-                    or tab not in {"report","evidence","graph","activity","reviewlog"} or ref[3] and tab!="evidence"
+                    or tab not in {"report","evidence","graph","activity","reviewlog"} or ref[3] and tab not in {"report","evidence"}
                     or any(len(request.args.getlist(k))!=1 for k in request.args)):
                 raise CaseError("请选择底稿版本和附件预览位置。",400)
             args.update(walktab=tab,preview=preview)

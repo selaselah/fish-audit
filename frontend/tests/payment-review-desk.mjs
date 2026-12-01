@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {selectPaperView,accessibility,browserInput,openFeedback,size} from './review-screen.mjs';
+import {selectPaperView,browserInput,inspect,openFeedback,size} from './review-screen.mjs';
 
 const q=s=>'document.querySelector('+JSON.stringify(s)+')';
 export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
@@ -7,6 +7,7 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
   const route='/app#'+(wid?'w/'+wid+'/':'')+'case/'+cid;
   await call('Page.navigate',{url:root+route+'?walktab=graph'});
   await wait(q('#payment-outcome .primary')+'?.getClientRects().length && '+q('.payment-original-scroll img')+'?.naturalWidth>0','application, original and pending decision');
+  await size(ctx,1440);await input.click(q('#chat-inspect-view'));
   const rev=await evaluate('state.bundle.rev'), recipients=await evaluate('state.bundle.report.graph.payment_request.recipients.length');
   for (const [width,height] of [[1440],[1280,720],[1024],[820],[768],[390],[375,667],[320]]) {
     await size(ctx,width);
@@ -14,20 +15,20 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
     await evaluate('scrollTo({top:0,behavior:"instant"})');
     const layout=await evaluate(`(()=>{
       const rect=id=>document.getElementById(id).getBoundingClientRect();
-      const tabs=rect('payment-row-nav'), sheet=rect('payment-sheet'), original=rect('payment-original'), outcome=rect('payment-outcome');
-      return {stacked:tabs.bottom<=sheet.top && sheet.bottom<=original.top && original.bottom<=outcome.top &&
-        sheet.left===original.left && sheet.right===original.right && original.right===outcome.right,
-        chatColumn:rect('payment-chat').width>0 && rect('payment-chat').left>=original.right,
+      const tabs=rect('payment-row-nav'), sheet=rect('payment-sheet'), original=rect('payment-original'), outcome=rect('payment-outcome'), fields=rect('payment-information');
+      return {flow:tabs.bottom<=sheet.top && sheet.bottom<=outcome.top && outcome.bottom<=original.top && original.left===sheet.left,
+        fieldsAlongside:fields.left>=original.right && fields.top===original.top,
+        chatColumn:rect('payment-chat').width>0 && rect('payment-chat').left>=sheet.right,
         chatTrigger:rect('payment-chat-open').width>0, back:rect('case-back').height>0 && document.getElementById('payment-subnav').hidden};
     })()`);
-    assert.deepEqual(layout,{stacked:true,chatColumn:width>1000,chatTrigger:width<=1000,back:true},'one workpaper column and a responsive assistant at '+width);
-    const inView=await evaluate('["#payment-request-summary","#payment-row-content tr","#payment-original .payment-original-frame","#payment-outcome .primary"].every(s=>{const r=document.querySelector(s).getBoundingClientRect();return r.top>=0 && r.height>0 && r.bottom<=innerHeight})');
+    assert.deepEqual(layout,{flow:true,fieldsAlongside:width>=720,chatColumn:width>1000,chatTrigger:width<=1000,back:true},'originals, fields, whole-payment signoff and the global assistant at '+width);
+    const inView=await evaluate('["#payment-request-summary","#payment-row-content tr","#payment-outcome .primary"].every(s=>{const r=document.querySelector(s).getBoundingClientRect();return r.top>=0 && r.height>0 && r.bottom<=innerHeight})');
     if (!inView) assert.fail('付款主体、附件或签收按钮离开首屏 '+width+' · '+await evaluate(
       'JSON.stringify([".bar","#payment-request-summary","#payment-row-content tr","#payment-original .payment-original-frame","#payment-outcome .primary"].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [s,r.top,r.bottom]}))'));
     const clickable=await evaluate('["#payment-original .original-zoom-label","#payment-outcome .primary"].every(s=>{const b=document.querySelector(s),r=b.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("button")===b})');
     assert.ok(clickable,'reviewer can read and sign without overlays covering the controls at '+width);
     assert.ok(await evaluate('["#payment-original-page","#payment-original .original-zoom-label"].every(s=>document.querySelector(s).getBoundingClientRect().height>=44)'),'original page controls at '+width);
-    if ([390,1440].includes(width)) await accessibility(ctx,'付款同屏审核 '+width);
+    if ([390,1440].includes(width)) await inspect(ctx,width,'#case-actions','payment-inspection-desk','start');
   }
   const picker=q('#payment-original-page');
   await evaluate(picker+'.selectedIndex='+picker+'.options.length-1;'+picker+'.dispatchEvent(new Event("change"))');
@@ -49,6 +50,9 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
   await input.click(q('#payment-original .original-zoom-label'));
   const [doc,page]=ref.split('/p');
   await wait(q('#page-dialog')+'.open && '+q('.page-view')+'?.dataset.doc==='+JSON.stringify(doc)+' && '+q('.page-view')+'.dataset.page==='+JSON.stringify(page),'enlarge the selected original');
+  await input.key('Escape');
+  await input.click(q('#payment-outcome .payment-return'));
+  await wait(q('#review-decision input[value=return]')+'.checked','returning the whole payment requires a reason');
   await input.key('Escape');
   await input.click(q('#payment-outcome .primary'));
   await wait(q('#review-dialog')+'.open','human review opens directly on the workpaper');
@@ -81,9 +85,9 @@ async function checkFindingReview(ctx,wid) {
   const {call,evaluate,wait}=ctx,input=browserInput(ctx);
   assert.ok(await evaluate(q('#review-decision input[value=approve]')+'.disabled'));
   await input.click(q('#review-context .review-gate button'));
-  const selected=q('.finding .finding-disclosure[open] [data-review-finding]');
-  await wait(selected+'?.getClientRects().length','jump to an open finding');
-  const id=await evaluate(selected+'.dataset.reviewFinding');
+  const target=q('#chat-inspection .chat-disclosure[open] [data-review-finding]');
+  await wait(target+'?.getClientRects().length','signoff opens the outstanding check in AI inspection');
+  const id=await evaluate(target+'.dataset.reviewFinding');
   const finding=q('[data-finding="'+id+'"]');
   async function record(note) {
     await wait(q('#finding-review-dialog')+'.open','human disposition dialog');
@@ -93,19 +97,29 @@ async function checkFindingReview(ctx,wid) {
     await input.click(q('#finding-review-save'));
     await wait('!'+q('#finding-review-dialog')+'.open','human disposition saved');
   }
-  await input.click(selected);await record('查阅原页后完成此项复核。');
+  const item='#chat-inspection [data-chat-finding="'+id+'"]';
+  const pendingBefore=await evaluate('Number('+q('#chat-inspection [data-queue=pending] strong')+'.textContent)');
+  await input.click(target);
+  await record('查阅原页后完成此项复核。');
   assert.equal(await evaluate(finding+'.dataset.reviewed'),'true');
+  assert.equal(await evaluate('Number('+q('#chat-inspection [data-queue=pending] strong')+'.textContent)'),pendingBefore-1);
+  assert.equal(await evaluate('!!'+q(item)),false);
+  await input.click(q('#chat-inspection [data-queue=reviewed]'));
+  assert.equal(await evaluate(q(item+' .inspection-reviewed')+'.textContent'),'已复核');
+  await size(ctx,1440);
   await selectPaperView(ctx,'reviewlog');
   await wait(q('.review-entries')+'?.textContent.includes("查阅原页后完成此项复核。")','finding note and author');
   await input.click(q('.history-tools .outline'));await record('整笔付款需要核对补件。');
   await call('Page.reload',{ignoreCache:true});
   await wait(q('.review-entries')+'?.textContent.includes("整笔付款需要核对补件。")','case note after reload');
   await selectPaperView(ctx,'report');
-  await evaluate(q('[data-finding-filter=reviewed]')+'.click();'+finding+'.querySelector("summary").click()');
-  await input.click(q('[data-review-finding="'+id+'"]'));await record('新资料待核，重新打开。');
+  await input.click(q('#chat-inspect-view'));await input.click(q('#chat-inspection [data-queue=reviewed]'));
+  if (!await evaluate(q(item)+'.open')) await input.click(q(item+' > summary'));
+  await wait(q(item+' [data-review-finding]')+'?.getClientRects().length','reopen action in the reviewed check');
+  await input.click(q(item+' [data-review-finding]'));await record('新资料待核，重新打开。');
   assert.equal(await evaluate(finding+'.dataset.reviewed'),'false');
   const source=q('.finding .period-source');
-  await evaluate(source+'.closest("details").open=true');
+  await evaluate(q('.payment-paper-details')+'.open=true;'+source+'.closest("details").open=true');
   await input.click(source);
   await wait('document.activeElement?.dataset.applicationPeriod==="period_start" && document.activeElement.textContent==="2026-11-01"','expense period anchored in the submitted application');
   await input.click(q('#payment-outcome .primary'));

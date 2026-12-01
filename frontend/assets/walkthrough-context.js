@@ -56,11 +56,15 @@ export function captureContext(owner, element, pagePoint) {
     return {screen:'case',case_id:context.case_id,rev:context.rev,tab:'report',payrow:rowDialog.dataset.payrow,
       anchor:'payment-row-proof',target:'付款行明细与依据'};
   }
-  const compact=context.rev && !context.dialog && document.getElementById('payment-original')?.dataset.reviewPage;
-  if (compact && (element?.closest('#payment-original') || !element && !owner && context.tab!=='evidence' && Team.route().params.get('preview')===compact)) {
+  const desk=document.getElementById('payment-original')?.dataset;
+  const field=element?.closest('#payment-information [data-page-fact]')?.dataset.pageFact;
+  const compact=context.rev && !context.dialog && (field || (context.tab==='report' && desk?.reviewFact) || desk?.reviewPage);
+  if (compact && (field || element?.closest('#payment-original') || !element && !owner && context.tab!=='evidence' && Team.route().params.get('preview')===compact)) {
     const [doc,page]=compact.split('/');
     context.params={preview:compact};context.doc=doc;context.page=Number(page.slice(1));
-    context.anchor='payment-original';context.target=fileLabel(graphIndex(state.bundle.report.graph).documents.get(doc).name);
+    const graph=graphIndex(state.bundle.report.graph),line=graph.facts.get(compact)?.source_line?.number;
+    if (line) context.line=line;
+    context.anchor='payment-original';context.target=fileLabel(graph.documents.get(doc).name);
   }
   if (context.tab==='evidence' && !context.dialog && (!element || element.closest('#attachment-preview')) &&
       (!owner || owner.closest('#attachment-preview'))) {

@@ -412,7 +412,7 @@ const PaymentRows = (() => {
     const sheet=$('#payment-original');
     const lastPage=sheet.dataset.reviewPage, key=scope()?.key;
     const field=tab==='evidence'?AttachmentPreview.remembered(state.bundle.report.graph,key):null;
-    const saved=field && (!lastPage || field.split('/').slice(0,2).join('/')===lastPage)?field:lastPage;
+    const saved=field && (!lastPage || field.split('/').slice(0,2).join('/')===lastPage)?field:(tab==='report' && sheet.dataset.reviewFact) || lastPage;
     pin(state.detail.id,state.bundle.rev,key,tab,preview || saved);
   }
   return {render,clear,reveal,scope,wholeButton,pinTab,accountTable,contractAccount,openSource};
