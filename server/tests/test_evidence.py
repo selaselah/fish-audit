@@ -309,10 +309,68 @@ class LocalFlowTests(unittest.TestCase):
         self.assertEqual(submit(self.client,action="note").status_code,409)
         self.assertEqual(self.client.get(log).json,last)
 
+    def test_invoice_period_checks_real_pdf_and_seals_peer_review_with_its_sources(self):
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+        from reportlab.pdfgen import canvas
+
+        pdf=io.BytesIO()
+        sheet=canvas.Canvas(pdf,pagesize=(595,842),invariant=True)
+        pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
+        sheet.setFont("STSong-Light",14)
+        sheet.drawString(42,800,"合成审计演练")
+        values=[fact("invoice","采购发票"),fact("invoice_id","YL-00009","发票号码：YL-00009"),
+                fact("buyer","演练采购方","采购方：演练采购方"),fact("seller","演练物流方","供应方：演练物流方"),
+                fact("contract_id","YL-17","合同编号：YL-17"),fact("service_on","2026-12-01","费用发生日期：2026-12-01")]
+        for i,f in enumerate(values):
+            sheet.drawString(42,740-i*32,f["quote"])
+        sheet.save()
+        pdf.seek(0)
+        output={"quality":"readable","facts":values}
+        self.worker.extract=lambda _: (output,{"model":"fixture","output":output,"check":{
+            "model":"fixture","output":{"checks":[{"index":str(i+1),"support":"clear"} for i in range(len(values))]}}})
+        request={"payer":"演练采购方","currency":"CNY","total":"30","recipients":[{"name":"演练物流方","amount":"30","reference":"YL-17"}],
+                 "application":{"period_start":"2026-11-01","period_end":"2026-11-30"}}
+        reply=self.client.post("/api/payment-requests",headers={"Idempotency-Key":"period-pdf-fixture"},
+            data={"title":"演练运输费用期间","submitter_name":"演练业务员","submitter_department":"采购",
+                  "payment_request":json.dumps(request),"files":(pdf,"演练运输发票.pdf")})
+        cid=reply.json["id"]
+        self.worker.run(self.store.claim())
+        base="/api/cases/"+cid
+        bundle=self.client.get(base+"/reports/1").json
+        f06=next(f for f in bundle["report"]["findings"] if f["rule"]=="F06")
+        self.assertEqual(f06["status"],"risk",f06)
+        sign={"rev":1,"reviewer":"初核员","decision":"escalate","note":"请核对发生日在费用期间之外。"}
+        self.assertEqual(self.client.post(base+"/signoff",json=sign).status_code,200)
+        pin=self.client.get(base).json["referrals"][0]
+        peer={**sign,"reviewer":"第二审核员","decision":"approve","note":"演练签收，已逐项记录核对说明。","findings":[f06["id"]],
+              "report_hash":pin["report_hash"],"signoff_hash":pin["signoff_hash"]}
+        self.assertIn("待人工复核",self.client.post(base+"/peer-review",json=peer).json["error"])
+        for f in bundle["report"]["findings"]:
+            if f["status"]!="ok":
+                payload={"key":"period-reviewed-"+f["id"],"sha256":bundle["sha256"],"finding":f["id"],"action":"review",
+                         "expected":0,"reviewer":"第二审核员","note":"已核对该项原页并记录演练处置。"}
+                self.assertEqual(self.client.post(base+"/reports/1/review-log",json=payload).status_code,201)
+        source=self.store.files/cid/"d01"/"original.pdf"
+        original=source.read_bytes()
+        source.write_bytes(original+b"changed")
+        self.assertEqual(self.client.post(base+"/peer-review",json=peer).status_code,409)
+        source.write_bytes(original)
+        signed=self.client.post(base+"/peer-review",json=peer)
+        self.assertEqual((signed.status_code,signed.json.get("rev")),(200,2),signed.json)
+        self.assertEqual(self.client.post(base+"/peer-review",json=peer).status_code,200)
+        self.assertEqual(self.client.get(base+"/reports/2/review-log").json,self.client.get(base+"/reports/1/review-log").json)
+        with self.client.get(base+"/reports/2/bundle") as archive:
+            self.assertEqual(verify(io.BytesIO(archive.data),True)[:2],(cid,2))
+        with self.store.connect(True) as db:
+            db.execute("UPDATE payment_review_entries SET note=? WHERE case_id=?",("改写后的说明",cid))
+        self.assertEqual(self.client.get(base+"/reports/2/bundle").status_code,409)
+
     def test_one_payment_many_recipients_and_signoff_guards(self):
         request={"payer":"演练付款方","currency":"CNY","total":"100.00","recipients":[
             {"name":"演练供应商","amount":"75.00"},{"name":"演练承运商","amount":"25.00"}],
-            "application":{"cost_center":"演练采购","purpose":"演练验收尾款","planned_on":"2026-12-01"}}
+            "application":{"cost_center":"演练采购","purpose":"演练验收尾款","planned_on":"2026-12-01",
+                           "period_start":"2026-11-01","period_end":"2026-11-30"}}
         def send(body,key="synthetic-split-payment",**changes):
             return self.client.post("/api/payment-requests",headers={"Idempotency-Key":key},
                 data={"title":"合成付款","submitter_name":"演练王林","submitter_department":"采购部",

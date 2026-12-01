@@ -80,6 +80,7 @@ from work_progress import checkpoints, install as install_progress, set_activity
 from workbench import prepare_index, project
 import payment_request as payment_instructions
 import payment_review_log
+import payment_expense_period
 
 
 BACKGROUND_WRITER = ContextVar("fish_audit_background_writer",default=None)
@@ -893,6 +894,9 @@ class Store:
                 full_page_checks = [f for f in paper["findings"] if any(f.get(key) for key in FULL_PAGE_EVIDENCE)
                                     or signing_proofs.intersection(f["evidence"])]
                 checks = list(full_page_checks)
+                expense_docs={p["doc"] for p in graph.get(payment_expense_period.KEY,{}).get("pages",[])}
+                if expense_docs:
+                    checks.extend(f for f in paper["findings"] if f["rule"]=="F06")
                 checks.extend(f for f in paper["findings"] if f.get("delegations") and f not in full_page_checks)
                 packets = graph.get("receipt_packet_sources",{}).get("packets",[])
                 timing_pages = graph.get("reinspection_wait_sources", {}).get("pages", [])
@@ -906,6 +910,7 @@ class Store:
                 named = {ref for f in checks for ref in f["evidence"]}
                 units = {d["id"]:d.get("source", d["id"]) for d in graph.get("audit_documents", graph["documents"])}
                 originals = {units[unit] for finding in checks for unit in finding["scope"]}
+                originals.update(expense_docs)
                 use=graph.get(inspection_use.KEY,{})
                 approval_required = bool(use.get("approver_changes")) or any(r["kind"]=="approval" for r in use.get("rows",()))
                 report_required = graph.get(signature_purposes.KEY,{}).get("format") == signature_purposes.REFERENCE_FORMAT
@@ -1147,13 +1152,16 @@ class Store:
         folios_checked = any(f.get("contract_folios") or f.get("installment_count") for f in paper["findings"])
         multi_transfers = any(f.get("stage_payments") for f in paper["findings"])
         packets_checked = bool(graph.get("receipt_packet_sources",{}).get("packets")) and any(f["rule"]=="H02" for f in paper["findings"])
-        if graph.get("profile")!=BANK and (contract_comments_checked or comments_checked or folios_checked or changed or named_acceptance or chronology or batches or packets_checked or multi_transfers or invoice_terms_checked or guarantee_checked or model_checked or inspection_checked or bank_sources_checked or purpose_checked or execution_checked or effect_checked or warranty_checked or windows_checked or reservations_checked or any(f.get("delegations") for f in paper["findings"])):
+        expense_checked=bool(graph.get(payment_expense_period.KEY,{}).get("pages"))
+        if graph.get("profile")!=BANK and (expense_checked or contract_comments_checked or comments_checked or folios_checked or changed or named_acceptance or chronology or batches or packets_checked or multi_transfers or invoice_terms_checked or guarantee_checked or model_checked or inspection_checked or bank_sources_checked or purpose_checked or execution_checked or effect_checked or warranty_checked or windows_checked or reservations_checked or any(f.get("delegations") for f in paper["findings"])):
             if not payment_sources or len(payment_sources)!=1:
                 raise CaseError("签收前需重新核对合同及所据履约附件原件。",409)
             source = payment_sources[0][0]
             if (source.case_id,source.revision,source.report_hash)!=(case_id,revision,row["hash"]):
                 raise CaseError("履约原件所据的签收版已变化。",409)
             source.guard(db)
+            if expense_checked:
+                event(db,case_id,"expense_period_sources",f"签收前核对 R{revision} 费用期间检查的发票原件、页图和发生日原行。")
             if purpose_checked:
                 event(db,case_id,"signature_purpose_sources",f"签收前核对 R{revision} 签名原因所据的 PDF 原件和签署范围。")
             if bank_roles:
@@ -1192,7 +1200,7 @@ class Store:
                 event(db,case_id,"acceptance_signature_sources",f"签收前核对 R{revision} 的具名条款、验收签字及相关页图，共 {len(source.files)} 个文件。")
             if changed:
                 event(db,case_id,"addendum_sources",f"签收前核对 R{revision} 合同、补充协议、验收原件和相关页图，共 {len(source.files)} 个文件。")
-            elif not bank_roles and not contract_comments_checked and not comments_checked and not folios_checked and not named_acceptance and not chronology and not batches and not packets_checked and not multi_transfers and not execution_checked and not effect_checked and not warranty_checked and not windows_checked and not reservations_checked and not invoice_terms_checked and not guarantee_checked:
+            elif not expense_checked and not bank_roles and not contract_comments_checked and not comments_checked and not folios_checked and not named_acceptance and not chronology and not batches and not packets_checked and not multi_transfers and not execution_checked and not effect_checked and not warranty_checked and not windows_checked and not reservations_checked and not invoice_terms_checked and not guarantee_checked:
                 event(db,case_id,"mandate_sources",f"签收前核对 R{revision} 的合同签字、委托书及相关页图，共 {len(source.files)} 个文件。")
         if graph.get("profile") == PERFORMANCE:
             return None
@@ -1397,7 +1405,8 @@ class Store:
             if referral:
                 self.signed_version(db,case_id,rev)
             result = {"rev": rev, "sha256": row["hash"], "created": row["created"], "report": report}
-            action = db.execute("SELECT invoice_check FROM signoffs WHERE case_id=? AND rev=? AND decision='approve'",(case_id,rev)).fetchone()
+            action = db.execute("""SELECT invoice_check FROM signoffs WHERE case_id=? AND rev=?
+                                 AND (decision='approve' OR review_log_hash IS NOT NULL)""",(case_id,rev)).fetchone()
             if action:
                 if not referral:
                     self.signed_version(db,case_id,rev)

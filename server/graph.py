@@ -1,4 +1,5 @@
 import hashlib
+from payment_expense_period import LABELS as EXPENSE_DATE_LABELS
 import re
 import unicodedata
 from collections import defaultdict
@@ -109,7 +110,7 @@ LABELS = {
     "claim_total": ("申请报销金额", "申请报销总额", "报销合计"),
     "traveler": ("出差人员", "出差人", "旅客姓名", "乘车人", "入住人"),
     "trip_start": ("出差开始日期", "出差起始日期"), "trip_end": ("出差结束日期", "出差截止日期"),
-    "service_on": ("费用发生日期", "乘车日期", "消费日期", "住宿日期"),
+    "service_on": EXPENSE_DATE_LABELS,
     "claim_ref": ("随附发票号码", "附件票号", "报销所附票号"),
 }
 SCALAR = {"contract_id", "invoice_id", "invoice_code", "claim_full_ref", "net", "tax", "total", "buyer", "seller", "signed_on",

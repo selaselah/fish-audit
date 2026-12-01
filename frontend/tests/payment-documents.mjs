@@ -25,6 +25,8 @@ export async function checkDocuments(ctx,cid) {
     await input.click(q(row+' button'));
     await wait(q('#attachment-preview')+'?.dataset.preview==='+JSON.stringify(f.id),'exact invoice line in the original');
     assert.equal(new URLSearchParams((await evaluate('location.hash')).split('?')[1]).get('preview'),f.id);
+    await call('Page.reload',{ignoreCache:true});
+    await wait(invoices+'?.ariaPressed==="true" && '+q('#attachment-preview')+'?.dataset.preview==='+JSON.stringify(f.id),'invoice fields and exact original restored together');
     if (task.status==='ready') {
       await input.click(q(row+' button:last-child'));
       await wait(q('#amend-dialog')+'.open && !'+q('#amend-submit')+'.disabled','actual source image before correction');

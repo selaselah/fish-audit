@@ -120,7 +120,7 @@ const AttachmentPreview = (() => {
     }
     if (graph.payment_request) {
       documents=PaymentDocuments.panel(state.bundle,state.detail,scope,(id,n,f)=>show(docById.get(id),n,f));
-      if (current) documents.follow(current.id,page);
+      if (current) documents.follow(current.id,page,!!fact && params.get('preview')===fact.id);
       root.append(documents.root);
     }
     return {root,openDocument};

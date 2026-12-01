@@ -81,7 +81,10 @@ const PaymentApplication = {
     const labels={purpose:'付款事由',category:'费用类别',cost_center:'成本中心',planned_on:'计划付款日',method:'计划结算方式',
       period_start:'费用期间起日',period_end:'费用期间止日',accrual_ref:'关联预提单号'};
     for (const [key,label] of Object.entries(labels)) {
-      if (data?.[key]) fields.append(box('',el('dt',label),el('dd',data[key])));
+      if (!data?.[key]) continue;
+      const value=el('dd',data[key]);
+      if (key.startsWith('period_')) {value.dataset.applicationPeriod=key;value.tabIndex=-1;}
+      fields.append(box('',el('dt',label),value));
     }
     return fields;
   },

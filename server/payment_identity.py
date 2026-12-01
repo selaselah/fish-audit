@@ -26,26 +26,26 @@ def literal(value):
     return value.translate(WIDTH).strip()
 
 
+def bound_reading(fact):
+    if fact["status"] == "anchored":
+        return bool((fact.get("source_line") or {}).get("rects"))
+    if fact["status"] != "confirmed":
+        return False
+    decision = fact.get("attestation") or {}
+    receipt = decision.get("source_check") or {}
+    return bool(decision.get("decision")=="confirm" and decision.get("fact")==fact["id"] and
+                receipt.get("format")=="field-source-v1" and receipt.get("operation") in ("confirm","correct","add") and
+                fact.get("source_sha256") and fact.get("page_sha256") and
+                (receipt.get("doc"),receipt.get("page"),receipt.get("original_sha256"),receipt.get("page_sha256"))==
+                (fact["doc"],fact["page"],fact["source_sha256"],fact["page_sha256"]))
+
+
 def printed_value(field, fact):
     value = literal(fact["value"])
-    if (not value or value in {"无","未知","待定","未填写","未编号","不详"} or
+    if (not value or value in {"无","未知","待定","未填写","未编号","不详"} or not bound_reading(fact) or
             (field == "contract_id" and incomplete_number(value)) or re.search(r"[*•●■□…]",value)):
         return ""
     source = fact.get("source_line")
-    if fact["status"] == "anchored":
-        if not source or not source.get("rects"):
-            return ""
-    elif fact["status"] == "confirmed":
-        decision = fact.get("attestation") or {}
-        receipt = decision.get("source_check") or {}
-        if (decision.get("decision") != "confirm" or decision.get("fact") != fact["id"] or
-                receipt.get("format") != "field-source-v1" or receipt.get("operation") not in ("confirm","correct","add") or
-                not fact.get("source_sha256") or not fact.get("page_sha256") or
-                (receipt.get("doc"),receipt.get("page"),receipt.get("original_sha256"),receipt.get("page_sha256")) !=
-                (fact["doc"],fact["page"],fact["source_sha256"],fact["page_sha256"])):
-            return ""
-    else:
-        return ""
     for line in [fact["quote"]] + ([source["text"]] if source else []):
         body, count = PREFIX[field].subn("", literal(line), count=1)
         if count != 1 or body.strip() != value:

@@ -1,8 +1,16 @@
 // Invoice readings are grouped by the workpaper's document sections. Unconfirmed titles stay on their own page.
 const PaymentDocuments=(()=>{
-  const fields={invoice_id:'发票号码',invoice_code:'发票代码',issued_on:'开票日期',buyer:'购买方抬头',seller:'销售方名称',
+  const fields={invoice_id:'发票号码',invoice_code:'发票代码',issued_on:'开票日期',service_on:'费用发生日期',buyer:'购买方抬头',seller:'销售方名称',
     subject:'项目名称',net:'不含税金额',tax:'税额',total:'价税合计',currency:'币种',unit:'金额单位',contract_id:'关联合同编号'};
   const essential=new Set(['invoice_id','issued_on','buyer','seller','net','tax','total']);
+  function openPeriod() {
+    state.tab='evidence';PaymentRows.pinTab('evidence');renderCase(true);
+    const tab=$('.payment-documents [data-application-view]');
+    if (!tab) return;
+    tab.click();
+    const field=$('.payment-documents [data-application-period]') || tab;
+    field.focus({preventScroll:true});field.scrollIntoView({block:'center'});
+  }
   function invoices(graph,scope) {
     const docs=new Map(graph.documents.map(d=>[d.id,d])), nodes=graphIndex(graph).nodes, groups=new Map();
     const verified=new Set(graph.documents_by_kind.invoice || []);
@@ -35,6 +43,7 @@ const PaymentDocuments=(()=>{
     const tabs=box('document-views'),content=box('document-detail');
     tabs.setAttribute('role','group');tabs.setAttribute('aria-label','核对资料');
     const application=action('申请信息',()=>view('application')), invoice=action('发票字段',()=>view('invoice'));
+    application.dataset.applicationView='';
     tabs.append(application,invoice);root.append(tabs,content);
     let page,active;
     function description(group) {
@@ -102,12 +111,14 @@ const PaymentDocuments=(()=>{
       application.setAttribute('aria-pressed',String(key==='application'));invoice.setAttribute('aria-pressed',String(key==='invoice'));
       content.replaceChildren(...(key==='invoice'?invoiceView():applicationView()));
     }
-    function follow(doc,number) {
+    function follow(doc,number,resumeInvoice=false) {
       const group=groups.find(g=>g.doc===doc && (!g.page || g.page===number));
-      if (group?.key!==active) {active=group?.key;if (page==='invoice') view('invoice');}
+      if (group?.key!==active || resumeInvoice && group) {
+        active=group?.key;if (page==='invoice' || resumeInvoice && group) view('invoice');
+      }
     }
     view('application');
     return {root,follow};
   }
-  return {panel};
+  return {panel,openPeriod};
 })();

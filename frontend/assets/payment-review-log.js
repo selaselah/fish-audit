@@ -27,7 +27,7 @@ const PaymentReviewLog=(()=>{
     if (!writable(bundle)) return;
     const finding=item?.id || '';
     draft={bundle,finding,kind,expected:bundle.review_log.states[finding]?.seq || 0,key:crypto.randomUUID()};
-    const user=Team.session.user;
+    const user=Team.current?Team.session.user:null;
     $('#finding-review-title').textContent=names[kind];
     $('#finding-review-context').textContent='R'+bundle.rev+' · '+(item?item.id+' '+item.title:'整笔付款');
     $('#finding-reviewer').value=user?.name || $('#reviewer').value;

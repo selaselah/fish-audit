@@ -9,6 +9,7 @@ from datetime import date
 from decimal import Decimal
 
 import payment_identity
+import payment_expense_period
 
 PROFILE = "cn-payment-request/v1"
 REQUEST = "payment/request"
@@ -25,6 +26,7 @@ RULES = {
     "F03": ("本笔付款的结算依据", "按收款行核对本次金额、合同编号、发票和验收。分期、部分付款和代收金额需有本期依据。"),
     "F04": ("付款前提逐项核实", "合同生效、履约和分期条件须能归属至本次申请的收款行；跨合同或其他付款依据由审核人逐项核实。"),
     "F05": ("不同收款人填报相同账号", "逐行比较本次提单的收款人全称和所填账号。名称不同而账号相同时，核查账户户名及收款授权。"),
+    "F06": payment_expense_period.RULE,
 }
 MONEY = re.compile(r"(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?")
 ACCOUNT_NUMBER = re.compile(r"[0-9０-９]+(?:[ 　－-]+[0-9０-９]+)*")
@@ -195,7 +197,7 @@ def contract_links(graph, request, identities):
     return links
 
 
-def attach(graph,request):
+def attach(graph,request,read_text=None):
     graph["payment_request"]=request
     graph["payment_request_sha256"]=checksum(request)
     nodes,edges=entries(request)
@@ -205,6 +207,8 @@ def attach(graph,request):
     graph["edges"].extend(contract_links(graph,request,payment_identity.PaymentIdentities(graph)))
     graph["payment_account_comparison"]=ACCOUNT_FORMAT
     graph["edges"].extend(shared_account_edges(shared_accounts(request)))
+    if payment_expense_period.requested(request):
+        graph[payment_expense_period.KEY]=payment_expense_period.sources(graph,read_text)
 
 
 def verify(graph,request,version="",*,signing=False,findings=None,read_text=None):
@@ -216,15 +220,16 @@ def verify(graph,request,version="",*,signing=False,findings=None,read_text=None
     shared=[e for e in graph["edges"] if e["type"]=="payment_shared_account"]
     issued=[f for f in (findings or []) if f["rule"]=="F05"]
     if request is None:
-        if nodes or edges or shared or issued or links or any(k in graph for k in ("payment_request_sha256","payment_account_comparison","payment_contract_scope")):
+        if (nodes or edges or shared or issued or links or any(f["rule"]=="F06" for f in findings or []) or
+                any(k in graph for k in ("payment_request_sha256","payment_account_comparison","payment_contract_scope",payment_expense_period.KEY))):
             raise ValueError("付款节点缺少提单原记录。")
         return
     if normalize(request)!=request or checksum(request)!=graph.get("payment_request_sha256") or entries(request)!=(nodes,edges):
         raise ValueError("付款申请、收款行或其摘要与所据记录不一致。")
     scope=graph.get("payment_contract_scope")
     strict=version>=payment_identity.SINCE if version else scope==payment_identity.FORMAT
+    identities=payment_identity.PaymentIdentities(graph) if strict or signing or payment_expense_period.requested(request) else None
     if strict or signing:
-        identities=payment_identity.PaymentIdentities(graph)
         literal_links=contract_links(graph,request,identities)
     if version>=SCOPE_SINCE or "payment_contract_scope" in graph or links:
         expected_scope=payment_identity.FORMAT if strict else SCOPE_FORMAT
@@ -248,6 +253,7 @@ def verify(graph,request,version="",*,signing=False,findings=None,read_text=None
                 raise ValueError("共用账号风险或所引付款行与提单原记录不一致。")
     elif signing and groups:
         raise ValueError("该付款申请中不同收款人填报了相同账号，请重新执行审核后核对账户归属。")
+    payment_expense_period.verify(graph,findings,version,identities,signing=signing,read_text=read_text)
     if findings is not None:
         if not strict and (version>=LITERAL_ACCOUNT_SINCE or signing):
             verify_contract_accounts(graph,request,findings,version,read_text)
@@ -533,3 +539,4 @@ def check(graph, linked, record, full_terms, accepted, *, identities=None, versi
         record("F03",status,prefix+explanation,basis,units)
     for suffix, indexes in shared_accounts(request):
         record("F05", *shared_account_finding(suffix, indexes))
+    payment_expense_period.check(graph,identities,record)

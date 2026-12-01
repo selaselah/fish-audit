@@ -716,6 +716,7 @@ function citation(ref,finding) {
   const source = index?.nodes.get(ref);
   if (source?.type==='payment_request' || source?.type==='payment_recipient') {
     const row=source.type==='payment_recipient';
+    if (!row && finding?.rule==='F06') return action('核对申请费用期间',PaymentDocuments.openPeriod,'ref period-source');
     const amount=PaymentApplication.display(PaymentApplication.cents(row?source.amount:source.total));
     return action((row?'申请第 '+source.line+' 行':'付款申请')+' · '+source.label+' · ¥'+amount,
       ()=>PaymentRows.openSource(row?source.line:null,finding?.rule==='F05'),'ref');
@@ -978,6 +979,7 @@ function finding(item,rowScope) {
   const heading = item.stage ? item.stage.name + (item.stage.share ? ' · ' + item.stage.share + '%' : '') +
     (item.execution_basis ? ' 扣款凭证' : item.rule === 'H05' ? ' 实付时点' : item.rule==='H06'?' 回单合计':' 付款条件') : item.execution_basis?'扣款凭证':item.title;
   const node = box('finding-body',el('p', item.detail, 'finding-detail'),el('p', '执行依据 · ' + item.basis, 'muted'));
+  if (item.rule==='F06') node.append(citation('payment/request',item));
   if (item.rule==='F05') {
     const accounts=PaymentRows.accountTable(item,state.bundle.report.graph);
     if (accounts) {node.append(accounts);return finishFinding(item,heading,node);}

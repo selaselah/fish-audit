@@ -42,6 +42,8 @@
 
 提单可增加 `payment_request.application`。支持 `purpose`（付款事由）、`category`、`cost_center`、`method`（计划结算方式）、`accrual_ref`、`planned_on`、`period_start` 和 `period_end`。日期使用有效的 `YYYY-MM-DD`，费用期间按含首尾日填写。选填字段为空时从原始申请的规范格式中省略。填写的内容随付款申请参与幂等校验、版本摘要、签收重核和证据包导出。
 
+从规则 `2026.12.01.02` 起，填报任一费用期间边界会触发每个收款行的 `F06`。检查通过付款主体、收款人和所填合同号归属发票，比较已核费用发生日与起止日；越界标为风险，期间不全、读数待核或无法唯一归属标为证据不足。底稿通过 `graph.payment_expense_period.pages` 留存相关发票的物理页及日期原行。收款行、原件、日期字段和原规则可随证据包复核。
+
 ### 底稿中的付款行
 
 `GET /api/cases/{id}/reports/{rev}` 及其企业工作区接口在外层返回 `payment_rows`。服务端从已校验摘要的同一版 `report` 生成导航，归档与签收继续使用原报告摘要。固定链接 `/workpaper/{id}?rev=2&payrow=2` 可直接打开第二名收款人。企业使用 `/w/{wid}/workpaper/{id}`。

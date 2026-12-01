@@ -87,6 +87,7 @@ async function checkFindingReview(ctx,wid) {
   const finding=q('[data-finding="'+id+'"]');
   async function record(note) {
     await wait(q('#finding-review-dialog')+'.open','human disposition dialog');
+    await wait('["#walk-launch","#page-tools-toggle"].every(s=>document.querySelector("#finding-review-dialog "+s)?.getClientRects().length)','feedback and Debug remain accessible inside finding review');
     if (!wid) await evaluate(q('#finding-reviewer')+'.value="演练审计员"');
     await evaluate(q('#finding-note')+'.value='+JSON.stringify(note));
     await input.click(q('#finding-review-save'));
@@ -103,6 +104,10 @@ async function checkFindingReview(ctx,wid) {
   await evaluate(q('[data-finding-filter=reviewed]')+'.click();'+finding+'.querySelector("summary").click()');
   await input.click(q('[data-review-finding="'+id+'"]'));await record('新资料待核，重新打开。');
   assert.equal(await evaluate(finding+'.dataset.reviewed'),'false');
+  const source=q('.finding .period-source');
+  await evaluate(source+'.closest("details").open=true');
+  await input.click(source);
+  await wait('document.activeElement?.dataset.applicationPeriod==="period_start" && document.activeElement.textContent==="2026-11-01"','expense period anchored in the submitted application');
   await input.click(q('#payment-outcome .primary'));
   await wait(q('#review-dialog')+'.open && '+q('#review-decision input[value=approve]')+'.disabled','whole-payment approval still gated');
 }

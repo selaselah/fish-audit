@@ -44,11 +44,13 @@ const PaymentChat = (() => {
       const line=node.type==='payment_recipient'?node.line:null;
       if (line && ctx.row && ctx.row.key!==String(line)) continue;
       const account=!!line && f.rule==='F05';
-      const label=line?'提单第 '+line+' 行 · '+node.label:'提单 · 付款主体与总额';
+      const period=!line && f.rule==='F06';
+      const label=line?'提单第 '+line+' 行 · '+node.label:period?'提单 · 费用期间':'提单 · 付款主体与总额';
       const b=action(label,()=>{
         if (current?.key!==ctx.key) return;
         if ($('#payment-chat-drawer').open) closeDrawer();
-        PaymentRows.openSource(line,account);
+        if (period) PaymentDocuments.openPeriod();
+        else PaymentRows.openSource(line,account);
       },'chat-source chat-submitted-source');
       b.dataset.paymentSource=ref;
       if (account) b.setAttribute('aria-label',label+'，查看填报账号');
@@ -179,7 +181,7 @@ const PaymentChat = (() => {
         fold.append(box('chat-check-body',el('p',f.detail),...citations(ctx,f),...(f.basis?[ruleBasis(ctx,f)]:[]),
           paperLink(ctx,'查看检查 '+f.id,{finding:f.id},'chat-source')));
         if (ctx.bundle.review_log && f.status!=='ok') fold.lastElementChild.append(action('查看人工复核',()=>{
-          if (state.bundle===ctx.bundle) PaymentReviewLog.goToFinding(f);
+          if (current===ctx && state.detail?.id===ctx.id && state.bundle?.sha256===ctx.bundle.sha256) PaymentReviewLog.goToFinding(f);
         },'text-button'));
       }
     });

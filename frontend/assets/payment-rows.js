@@ -2,7 +2,7 @@
 const PaymentRows = (() => {
   let current;
   const amount=value=>'¥'+PaymentApplication.display(PaymentApplication.cents(value));
-  const names={F02:'收款依据',F03:'本期应付',F04:'付款前提',F05:'共用账号',H05:'付款条件'};
+  const names={F02:'收款依据',F03:'本期应付',F04:'付款前提',F05:'共用账号',F06:'费用期间',H05:'付款条件'};
   const states={ok:'相符',missing:'待补证',issue:'有问题',risk:'有风险'};
   const partyFields={buyer:'合同买方',seller:'合同卖方',contract_id:'合同编号'};
 

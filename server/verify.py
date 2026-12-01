@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import payment_review_log
+import payment_expense_period
 import tempfile
 import zipfile
 from datetime import datetime
@@ -279,6 +280,10 @@ def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,
     verify_order_evidence(report)
     def page_text(doc, page):
         return bundle.read(f"{page_dir}/{doc}/{page}.txt").decode()
+    graph=report["graph"]
+    if payment_expense_period.KEY in graph or payment_expense_period.requested(graph.get("payment_request")):
+        payment_expense_period.verify(graph,report["findings"],report["policy"]["version"],
+                                      payment_identity.PaymentIdentities(graph),read_text=page_text)
     verify_quality_numbers(report, page_text)
     verify_quality_references(report, page_text)
     verify_delegation_sources(report, page_text)
@@ -337,7 +342,6 @@ def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,
     verify_invoice_conditions(report,page_text)
     if "conclusions.py" in report["policy"].get("code_sha256",{}):
         verify_result(report)
-    graph = report["graph"]
     nodes = {node["id"]: node for node in graph["nodes"]}
     require(len(nodes) == len(graph["nodes"]), "图节点重复")
     for doc in graph["documents"]:
@@ -638,8 +642,8 @@ def verify(source, strict_rules=False, *, rule_checker=None, render_addenda=Fals
                 latest={row["fact"]:{k:v for k,v in row.items() if k!="seq"} for row in
                         sorted(journal["attestations"],key=lambda row:row["seq"]) if row["rev"]<revision}
                 for fact in report["graph"]["facts"]:
-                    if fact["field"]=="contract_account" or (report["policy"]["version"]>=payment_identity.SINCE and
-                                                             fact["field"] in payment_identity.PREFIX):
+                    if (fact["field"]=="contract_account" or (report["policy"]["version"]>=payment_identity.SINCE and
+                            fact["field"] in payment_identity.PREFIX) or (payment_expense_period.KEY in report["graph"] and fact["field"]=="service_on")):
                         decision=latest.get(fact["id"])
                         require(fact.get("attestation")==decision and
                                 (fact["status"]=="confirmed")==bool(decision and decision["decision"]=="confirm"),
