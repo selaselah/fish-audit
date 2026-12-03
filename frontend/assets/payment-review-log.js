@@ -88,7 +88,7 @@ const PaymentReviewLog=(()=>{
     if (entry?.action==='review') controls.append(el('small','已复核 · '+entry.reviewer,'reviewed-by'));
     if (writable(bundle)) {
       const next=entry?.action==='review'?'reopen':'review';
-      if (item.status!=='ok') {
+      if (item.status!=='ok' || ['F08','F09'].includes(item.rule)) {
         const button=action(names[next],()=>open(item,next),'outline');button.dataset.reviewFinding=item.id;
         controls.append(button);
       }

@@ -10,6 +10,7 @@ from decimal import Decimal
 
 import payment_identity
 import payment_expense_period
+import payment_expenses
 
 PROFILE = "cn-payment-request/v1"
 REQUEST = "payment/request"
@@ -27,6 +28,7 @@ RULES = {
     "F04": ("付款前提逐项核实", "合同生效、履约和分期条件须能归属至本次申请的收款行；跨合同或其他付款依据由审核人逐项核实。"),
     "F05": ("不同收款人填报相同账号", "逐行比较本次提单的收款人全称和所填账号。名称不同而账号相同时，核查账户户名及收款授权。"),
     "F06": payment_expense_period.RULE,
+    **payment_expenses.RULES,
 }
 MONEY = re.compile(r"(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?")
 ACCOUNT_NUMBER = re.compile(r"[0-9０-９]+(?:[ 　－-]+[0-9０-９]+)*")
@@ -83,11 +85,27 @@ def normalize(raw):
         raise ValueError("请填写 1 至 100 行收款明细。")
     recipients=[]
     for row in rows:
-        if not isinstance(row,dict) or not {"name","amount"}<=row.keys() or row.keys()-{"name","amount","account","reference"}:
+        if not isinstance(row,dict) or not {"name","amount"}<=row.keys() or row.keys()-{"name","amount","account","reference","expenses"}:
             raise ValueError("每行须填写收款人和本次付款金额。")
         recipients.append({"name":name(row["name"],"收款人"),"amount":amount(row["amount"]),
                            "account":name(row.get("account",""),"收款账号",required=False),
                            "reference":name(row.get("reference",""),"合同编号",required=False)})
+        items = row.get("expenses", [])
+        if not isinstance(items,list) or len(items)>100:
+            raise ValueError("单个收款行最多填写 100 条费用明细。")
+        if items:
+            normalized = []
+            for item in items:
+                if not isinstance(item,dict) or not {"description","amount"}<=item.keys() or item.keys()-{"description","amount","invoice_id"}:
+                    raise ValueError("每条费用明细须填写费用项目和金额。")
+                line = {"description":name(item["description"],"费用项目"), "amount":amount(item["amount"])}
+                number = name(item.get("invoice_id",""),"费用行发票号码",required=False)
+                if number:
+                    line["invoice_id"] = number
+                normalized.append(line)
+            recipients[-1]["expenses"] = normalized
+    if sum(len(r.get("expenses",[])) for r in recipients)>100:
+        raise ValueError("一笔付款最多填写 100 条费用明细。")
     from config import PROFILES, PROFILE as PURCHASE
     scope=raw.get("scope",PURCHASE)
     if not isinstance(scope,str) or scope==PROFILE or scope not in PROFILES:
@@ -150,6 +168,10 @@ def entries(request):
         ident=recipient_id(index)
         nodes.append({"id":ident,"type":"payment_recipient","label":row["name"],"amount":row["amount"],"line":index})
         edges.append({"from":REQUEST,"to":ident,"type":"allocates_payment","evidence":[REQUEST,ident]})
+        for number,item in enumerate(row.get("expenses",[]),1):
+            ref=payment_expenses.expense_id(index,number)
+            nodes.append({"id":ref,"type":"payment_expense","label":item["description"],"amount":item["amount"],"recipient":index,"line":number})
+            edges.append({"from":ident,"to":ref,"type":"itemizes_payment","evidence":[ident,ref]})
     return nodes,edges
 
 
@@ -207,6 +229,8 @@ def attach(graph,request,read_text=None):
     graph["edges"].extend(contract_links(graph,request,payment_identity.PaymentIdentities(graph)))
     graph["payment_account_comparison"]=ACCOUNT_FORMAT
     graph["edges"].extend(shared_account_edges(shared_accounts(request)))
+    if any(row.get("expenses") for row in request["recipients"]):
+        graph[payment_expenses.SOURCE_KEY] = payment_expenses.sources(graph,read_text)
     if payment_expense_period.requested(request):
         graph[payment_expense_period.KEY]=payment_expense_period.sources(graph,read_text)
 
@@ -214,18 +238,25 @@ def attach(graph,request,read_text=None):
 def verify(graph,request,version="",*,signing=False,findings=None,read_text=None):
     if request!=graph.get("payment_request"):
         raise ValueError("签收所据付款申请与提单原记录不一致。")
-    nodes=[n for n in graph["nodes"] if n["type"] in ("payment_request","payment_recipient")]
-    edges=[e for e in graph["edges"] if e["type"]=="allocates_payment"]
+    nodes=[n for n in graph["nodes"] if n["type"] in ("payment_request","payment_recipient","payment_expense")]
+    edges=[e for e in graph["edges"] if e["type"] in ("allocates_payment","itemizes_payment")]
     links=[edge for edge in graph["edges"] if edge["type"]=="payment_contract_basis"]
     shared=[e for e in graph["edges"] if e["type"]=="payment_shared_account"]
     issued=[f for f in (findings or []) if f["rule"]=="F05"]
     if request is None:
-        if (nodes or edges or shared or issued or links or any(f["rule"]=="F06" for f in findings or []) or
-                any(k in graph for k in ("payment_request_sha256","payment_account_comparison","payment_contract_scope",payment_expense_period.KEY))):
+        if (nodes or edges or shared or issued or links or any(f["rule"] in ("F06",*payment_expenses.RULES) for f in findings or []) or
+                any(k in graph for k in ("payment_request_sha256","payment_account_comparison","payment_contract_scope",payment_expense_period.KEY,payment_expenses.SOURCE_KEY))):
             raise ValueError("付款节点缺少提单原记录。")
         return
     if normalize(request)!=request or checksum(request)!=graph.get("payment_request_sha256") or entries(request)!=(nodes,edges):
         raise ValueError("付款申请、收款行或其摘要与所据记录不一致。")
+    payment_expenses.verify_sources(graph,read_text)
+    if findings is not None:
+        archived=[(f["rule"],f["status"],f["detail"],f["evidence"],f["scope"]) for f in findings if f["rule"] in payment_expenses.RULES]
+        if archived!=payment_expenses.issued(graph):
+            raise ValueError("费用行的核对结果或所引凭证与本版不一致。")
+    if signing and any(r.get("expenses") and payment_expenses.split_total(r["expenses"])!=Decimal(r["amount"]) for r in request["recipients"]):
+        raise ValueError("费用明细合计与对应收款行金额不符，请退回更正。")
     scope=graph.get("payment_contract_scope")
     strict=version>=payment_identity.SINCE if version else scope==payment_identity.FORMAT
     identities=payment_identity.PaymentIdentities(graph) if strict or signing or payment_expense_period.requested(request) else None
@@ -540,3 +571,5 @@ def check(graph, linked, record, full_terms, accepted, *, identities=None, versi
     for suffix, indexes in shared_accounts(request):
         record("F05", *shared_account_finding(suffix, indexes))
     payment_expense_period.check(graph,identities,record)
+    for finding in payment_expenses.issued(graph):
+        record(*finding)

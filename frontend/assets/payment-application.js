@@ -20,9 +20,9 @@ const PaymentApplication = {
     }
     const remove=action('移除',()=>{
       const target=row.nextElementSibling || row.previousElementSibling;
-      row.remove();this.balance();state.key=null;target?.querySelector('input')?.focus();
+      PaymentExpenses.remove(row);row.remove();this.balance();state.key=null;target?.querySelector('input')?.focus();
     },'recipient-remove');
-    row.insertCell().append(remove);$('#payment-rows').append(row);this.balance();
+    row.insertCell().append(remove);$('#payment-rows').append(row);PaymentExpenses.editor(row,data);this.balance();
     return row.querySelector('input');
   },
   balance() {
@@ -44,6 +44,7 @@ const PaymentApplication = {
     const total=this.cents($('#payment-total').value),delta=total===null?null:total-sum;
     const out=$('#payment-balance');out.dataset.mismatch=String(complete && delta!==null && delta!==0n);
     out.textContent='已分配 ¥'+this.display(sum)+(complete && delta!==null && delta!==0n?' · 差额 ¥'+this.display(delta):'');
+    PaymentExpenses.refresh(rows);
     $('#add-payee').disabled=rows.length>=100;
   },
   reset(request) {
@@ -52,6 +53,8 @@ const PaymentApplication = {
     $('#application-details').open=!!request?.application;
     for (const input of $('#application-details').querySelectorAll('input')) input.value=request?.application?.[input.dataset.application] || '';
     this.period();
+    $('#expense-editors').replaceChildren();
+    $('#payment-expense-entry').open=!!request?.recipients.some(r=>r.expenses?.length);
     $('#payment-rows').replaceChildren();
     for (const row of request?.recipients || [{}]) this.row(row);
   },
@@ -60,8 +63,8 @@ const PaymentApplication = {
       .map(input=>[input.dataset.application,input.value.trim()]).filter(([,value])=>value));
     return {payer:$('#payment-payer').value.trim(),total:$('#payment-total').value,currency:'CNY',scope:$('#upload-profile').value,
       ...(Object.keys(details).length?{application:details}:{}),
-      recipients:[...$('#payment-rows').children].map(row=>Object.fromEntries(
-        [...row.querySelectorAll('input')].map(field=>[field.dataset.field,field.value.trim()])))};
+      recipients:[...$('#payment-rows').children].map(row=>({...Object.fromEntries(
+        [...row.querySelectorAll('input')].map(field=>[field.dataset.field,field.value.trim()])),...PaymentExpenses.read(row)}))};
   },
   bind() {
     $('#application-details').addEventListener('input',()=>this.period());
@@ -106,6 +109,7 @@ const PaymentApplication = {
       }
     });
     const summary=box('review-payment-summary',el('p',request.payer+' · 本次付款 ¥'+this.display(this.cents(request.total)),'review-payment'),frame);
+    if (request.recipients.some(r=>r.expenses?.length)) summary.append(PaymentExpenses.sheet(request,null,'',false));
     if (request.application) summary.append(fold('提单人填报的申请信息',this.details(request.application)));
     const difference=this.difference(request);
     if (difference!==0n) summary.append(el('p','分款差额 ¥'+this.display(difference)+'，须退回更正后才能通过。','note'));

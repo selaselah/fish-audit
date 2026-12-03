@@ -4,6 +4,7 @@ import hashlib
 import json
 import payment_review_log
 import payment_expense_period
+import payment_expenses
 import tempfile
 import zipfile
 from datetime import datetime
@@ -66,7 +67,7 @@ import installment_counts
 import board_execution
 from invoice_conditions import verify as verify_invoice_conditions
 from repair_completion import verify as verify_repair_completion
-from contract_folios import verify as verify_contract_folios
+from contract_folios import verify as verify_contract_folios, verify_page_geometry
 from reinspection_wait import verify as verify_reinspection_wait
 from contract_changes import verify_sources as verify_addendum_sources
 from delegation import verify_sources as verify_delegation_sources
@@ -281,6 +282,10 @@ def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,
     def page_text(doc, page):
         return bundle.read(f"{page_dir}/{doc}/{page}.txt").decode()
     graph=report["graph"]
+    if graph.get("payment_request"):
+        payment_expenses.verify_sources(graph,page_text)
+    verify_page_geometry(report["calls"]["pages"],payment_expenses.source_numbers(graph),{},
+                                         payment_expenses.RECTS,"付款费用行")
     if payment_expense_period.KEY in graph or payment_expense_period.requested(graph.get("payment_request")):
         payment_expense_period.verify(graph,report["findings"],report["policy"]["version"],
                                       payment_identity.PaymentIdentities(graph),read_text=page_text)
@@ -512,6 +517,7 @@ def render_addendum_sources(bundle, report, nodes):
         selected.update(d["id"] for d in graph["documents"])
     selected.update(p["doc"] for p in graph.get("contract_folio_sources",{}).get("pages",[]))
     selected.update(p["doc"] for p in graph.get("reinspection_wait_sources",{}).get("pages",[]))
+    selected.update(p["doc"] for p in graph.get(payment_expenses.SOURCE_KEY,{}).get("pages",[]) if p["lines"])
     selected.update(p["doc"] for p in graph.get("payment_acceptance_sources",{}).get("pages",[]))
     selected.update(r["doc"] for r in graph.get(retest_reference.KEY,{}).get("rows",[]))
     selected.update(r["doc"] for r in graph.get(inspection_use.KEY,{}).get("rows",[]))
@@ -557,6 +563,8 @@ def render_addendum_sources(bundle, report, nodes):
             trace = next(t for t in pages if t["page"] == number)
             for line_number, rects in trace.get("contract_folio_rects", {}).items():
                 require(layout["lines"].get(line_number, []) == rects, "合同付款续页的行坐标未能从原件重现")
+            for line_number, rects in trace.get(payment_expenses.RECTS, {}).items():
+                require(layout["lines"].get(line_number, []) == rects, "费用项目原行位置未能从发票重现")
             for line_number, rects in trace.get("payment_execution_rects", {}).items():
                 require(layout["lines"].get(line_number, []) == rects, "付款凭证说明的行坐标未能从原件重现")
             for line_number, rects in trace.get(inspection_use.RECTS, {}).items():

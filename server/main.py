@@ -36,6 +36,7 @@ from evidence import export_bundle
 from graph import compact
 import payment_request
 import payment_rows
+import payment_expenses
 from jobs import Worker
 from invoice_history import InvoiceHistoryChanged, LegacyMaskedInvoice
 from field_sources import PaymentSourceError
@@ -499,7 +500,8 @@ def create_app(store, worker):
             with store.connect() as db:
                 db.execute("BEGIN")
                 bundle["review_log"]=payment_review_log.snapshot(db,case_id,*payment_review_log.source(bundle))
-        return jsonify(**bundle,payment_rows=payment_rows.locations(bundle["report"]))
+        rows=payment_rows.locations(bundle["report"])
+        return jsonify(**bundle,payment_rows=rows,expense_review=payment_expenses.hierarchy(bundle["report"],rows))
 
     @business.route("/cases/<case_id>/reports/<int:rev>/review-log", methods=["GET","POST"])
     def payment_review_entries(case_id,rev):

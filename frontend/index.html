@@ -109,6 +109,8 @@
   <script src="/provenance.js" defer></script>
   <script src="/supplements.js" defer></script>
   <script src="/checkpoints.js" defer></script>
+  <script src="/assets/payment-expenses.js" defer></script>
+  <link rel="stylesheet" href="/assets/payment-expenses.css">
   <script src="/assets/payment-application.js" defer></script>
   <script src="/assets/payment-documents.js" defer></script>
   <link rel="stylesheet" href="/assets/payment-documents.css">
@@ -377,6 +379,7 @@
           </table>
         </div>
         <div class="payment-form-foot"><button type="button" id="add-payee">＋ 添加收款人</button><output id="payment-balance" aria-live="polite"></output></div>
+        <details id="payment-expense-entry"><summary>分项填报费用 <small id="expense-entry-count"></small></summary><div id="expense-editors"></div></details>
         <details id="application-details"><summary>补充申请信息（选填）</summary>
           <label>付款事由<input data-application="purpose" maxlength="120"></label>
           <div class="request-pair">

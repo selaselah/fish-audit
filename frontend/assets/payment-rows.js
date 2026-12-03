@@ -245,7 +245,9 @@ const PaymentRows = (() => {
     const columns=request?['收款人','本行金额','收款账号','合同编号','明细']:['收款人','回单金额','币种','付款人','付款日期','款项用途','原页','明细'];
     const {frame,body}=PaymentApplication.table(request?'收款明细':'凭证中的付款行',columns);
     frame.classList.add('payment-payees');body.id='payment-row-content';
+    const expenses=request?box('payment-expense-area'):null;
     panel.replaceChildren(message,frame);
+    if (expenses) panel.append(expenses);
     if (!request) panel.prepend(box('payment-sheet-head',el('h2','付款凭证'),el('small','R'+bundle.rev+' · 回单原文')));
 
     function linkTo(label,row,params) {
@@ -385,6 +387,7 @@ const PaymentRows = (() => {
       message.textContent=notice;
       message.hidden=!message.textContent;
       body.replaceChildren(...(selected?[selected]:rows).map(row=>rowItem(row,!!selected)));
+      if (expenses) expenses.replaceChildren(PaymentExpenses.sheet(request,bundle,selected?.key));
       frame.scrollTop=0;frame.scrollLeft=0;
     }
     function change(key) {

@@ -80,6 +80,7 @@ const sampleDesk = process.argv.includes('--sample-desk');
 const product = process.argv.includes('--product');
 const publicRelease=process.argv.includes('--public-release');
 const walkthroughLocal=process.argv.includes('--walkthrough-local');
+const itemized=process.argv.includes('--itemized-payment');
 const walkthroughTeam=process.argv.includes('--walkthrough-team');
 const publicPurchase=process.argv.includes('--public-purchase-preview');
 const publicPeriod=process.argv.includes('--public-guarantee-period');
@@ -238,7 +239,11 @@ async function until(read, label, timeout = 15000) {
 }
 let ws;
 try {
-  let walkthroughCase,pointWorkspace,manyRows;
+  let walkthroughCase,pointWorkspace,manyRows,itemizedCase;
+  if (itemized) {
+    itemizedCase=execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',['frontend/tests/itemized-fixture.py',join(scratch,'data')],
+      {encoding:'utf8',env:{...process.env,AUDIT_ACCESS_MODE:'local',AUDIT_PUBLIC_ORIGIN:''}}).trim();
+  }
   if (walkthroughLocal || walkthroughTeam) {
     const args=['frontend/tests/walkthrough-fixture.py',join(scratch,'data')];
     args.push(walkthroughTeam?'--team':'--row-tabs');
@@ -248,7 +253,7 @@ try {
     else pointWorkspace=JSON.parse(result);
   }
   if (!seeded) start(process.env.AUDIT_PYTHON || 'server/.venv/bin/python', ['server/main.py'], {...process.env,
-    PORT:String(port), AUDIT_BIND:'127.0.0.1', AUDIT_ACCESS_MODE:walkthroughLocal?'local':'saas', AUDIT_PUBLIC_ORIGIN:walkthroughLocal?'':root,
+    PORT:String(port), AUDIT_BIND:'127.0.0.1', AUDIT_ACCESS_MODE:walkthroughLocal || itemized?'local':'saas', AUDIT_PUBLIC_ORIGIN:walkthroughLocal || itemized?'':root,
     AUDIT_DATA_DIR:join(scratch, 'data')});
   await until(async () => (await fetch(root+'/api/health')).ok,'service');
   const chrome = process.env.CHROME_BIN || (process.platform === 'darwin'
@@ -305,6 +310,9 @@ try {
       const {checkPaymentChatProgress}=await import('./payment-chat.mjs');
       await checkPaymentChatProgress({root,call,evaluate,wait});
     }
+  } else if (itemized) {
+    const {checkPaymentExpenses}=await import('./payment-expenses.mjs');
+    await checkPaymentExpenses({root,call,evaluate,wait},itemizedCase);
   } else if (pointCase) {
     await checkPagePoints({root,call,evaluate,wait},pointCase);
   } else if (isolatedEntry) {

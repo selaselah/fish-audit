@@ -7,6 +7,7 @@ from datetime import datetime
 
 from config import CaseError
 from original_files import text_field
+from payment_expenses import DIRECT as EXPENSE_RULES
 
 ACTIONS = ("review", "reopen", "note")
 PUBLIC = "seq, finding, action, note, reviewer, actor, created"
@@ -38,6 +39,10 @@ def source(bundle):
     return (peer["source_rev"],peer["source_hash"]) if peer else (bundle["rev"],bundle["sha256"])
 
 
+def reviewable(finding):
+    return finding["status"]!="ok" or finding.get("rule") in EXPENSE_RULES
+
+
 def save(store, case_id, rev, data, reviewer, actor):
     from storage import authorize_case_write, stamp
     key, finding, action = (data.get(k) for k in ("key","finding","action"))
@@ -67,7 +72,7 @@ def save(store, case_id, rev, data, reviewer, actor):
         if row["latest"]!=rev or row["status"] not in ("ready","in_review"):
             raise CaseError("该版底稿已归档或正在重算，请查看最新版本。",409)
         item=next((f for f in report["findings"] if f["id"]==finding),None)
-        if (finding and not item) or (action!="note" and (not item or item["status"]=="ok")):
+        if (finding and not item) or (action!="note" and (not item or not reviewable(item))):
             raise CaseError("所选检查和操作不属于这版付款底稿。",400)
         if action!="note":
             last=db.execute("""SELECT seq,action FROM payment_review_entries
@@ -100,7 +105,7 @@ def verify_archive(log, report, rev, fingerprint, *, approved=False):
                 or datetime.fromisoformat(entry["created"]).tzinfo is None):
             raise ValueError("处理记录中的检查、人员或时间无效。")
         if action!="note":
-            if not finding or items[finding]["status"]=="ok" or (action=="reopen")!=(finding in reviewed):
+            if not finding or not reviewable(items[finding]) or (action=="reopen")!=(finding in reviewed):
                 raise ValueError("检查的复核记录顺序不一致。")
             if action=="review":
                 reviewed.add(finding)

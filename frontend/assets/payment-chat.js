@@ -109,7 +109,7 @@ const PaymentChat = (() => {
     return item;
   }
   function citations(ctx,f) {
-    const sources=submittedSources(ctx,f), pages=originalPages(ctx,f);
+    const sources=[...submittedSources(ctx,f),...PaymentExpenses.ruleSources(ctx,f)], pages=originalPages(ctx,f);
     if (f.rule==='F03') {
       const graph=ctx.bundle.report.graph;
       for (const [label,notes,marker] of [
@@ -213,7 +213,7 @@ const PaymentChat = (() => {
     const card=el('article','','chat-result-card inspection-card');
     card.setAttribute('aria-label','本版付款质检结果');
     const result=bundle.report.result;
-    const verdict=box('inspection-verdict',el('small',bundle.report.graph.payment_request?'整笔审核建议':'本版审核建议'),el('strong',statusName(result.verdict)));
+    const verdict=box('inspection-verdict',el('small',bundle.report.graph.payment_request?'整单结论':'本版审核建议'),el('strong',statusName(result.verdict)));
     verdict.dataset.verdict=result.verdict;
     appendHumanReview(verdict,result,'small');
     const select=el('select');select.setAttribute('aria-label','按质检结论筛选');
@@ -251,6 +251,10 @@ const PaymentChat = (() => {
     }
     select.onchange=()=>{view.status=select.value;view.limit=12;show();};
     card.append(verdict);
+    if (!source) {
+      const tree=PaymentExpenses.hierarchy(ctx,view.whole?'':PaymentRows.scope()?.key);
+      if (tree) card.append(tree);
+    }
     if (source) {
       const fact=ctx.index.facts.get(source.ref), name=ctx.index.documents.get(fact.doc).name;
       const clear=action('查看整笔',()=>{
@@ -306,10 +310,12 @@ const PaymentChat = (() => {
     card.append(box('chat-card-heading',heading,issued));
     const scopeName=report.graph.payment_request?'整笔':'整版';
     const mark=ctx.row?el('span',scopeName+'建议','chat-verdict-scope'):
-      glyph(result.verdict==='pass'?'shield-check':'clipboard-check');
+      box('chat-whole-label',glyph(result.verdict==='pass'?'shield-check':'clipboard-check'),el('small',report.graph.payment_request?'整单结论':'整版结论'));
     const verdict=box('payment-ai-result',mark,tag(result.verdict));
     appendHumanReview(verdict,result,'small');
     card.append(verdict);
+    const tree=PaymentExpenses.hierarchy(ctx,ctx.row?.key);
+    if (tree) card.append(tree);
     const metrics=box('chat-metrics'), list=box('chat-checks');
     let filter='', expanded=false;
     function fill() {
@@ -483,6 +489,17 @@ const PaymentChat = (() => {
     redrawInspection(ctx);$('.chat-scroll').scrollTop=0;
     $('#chat-inspection .inspection-source button').focus({preventScroll:true});
   }
+  function openExpense(key) {
+    const ctx=current;
+    if (!ctx?.bundle || state.bundle?.sha256!==ctx.bundle.sha256) return;
+    Object.assign(ctx.queue,{source:null,whole:false});
+    redrawInspection(ctx);
+    const branch=$('#chat-inspection [data-expense-key="'+CSS.escape(key)+'"]');
+    if (branch) {
+      branch.open=true;
+      branch.firstElementChild.focus({preventScroll:true});branch.scrollIntoView({block:'nearest'});
+    }
+  }
   function openInspection(finding) {
     const ctx=current;
     if (!ctx?.bundle || ctx.bundle.sha256!==state.bundle?.sha256 || !ctx.findings.has(finding.id)) return false;
@@ -554,5 +571,5 @@ const PaymentChat = (() => {
     }
     syncInspection(ctx,detail);showView(ctx,'inspection');controls(ctx);
   }
-  return {render,clear,openInspection,inspectField};
+  return {render,clear,openInspection,openExpense,inspectField};
 })();

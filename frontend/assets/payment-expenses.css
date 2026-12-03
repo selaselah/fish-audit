@@ -1,0 +1,46 @@
+#payment-expense-entry { border-block-start:1px solid var(--line,#d5dce7); padding-block:8px; }
+#payment-expense-entry > summary,.expense-common > summary,.expense-branch > summary { cursor:pointer; }
+#expense-entry-count,.expense-sheet small,.expense-tree small,.expense-input-group output { color:var(--muted,#56637a); }
+.expense-input-group { padding:8px 0; }
+.expense-input-head,.expense-sheet-head,.expense-tree-head,.expense-common > summary { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.expense-input-line { display:grid; grid-template-columns:1.2fr .8fr 1.2fr auto; align-items:end; gap:8px; padding-block:5px; }
+.expense-input-line label,.expense-input-line input { min-width:0; width:100%; }
+.expense-input-group output { font-size:.8rem; display:block; margin-top:4px; }
+.expense-input-group output[hidden] { display:none; }
+.expense-sheet { padding-top:8px; min-width:0; }
+.expense-sheet-head { justify-content:flex-start; font-size:.83rem; margin-bottom:3px; }
+.expense-sheet .expense-sheet-scroll { max-height:13rem; }
+.expense-sheet .payment-grid { min-width:31rem; width:100%; }
+.expense-sheet .payment-grid th,.expense-sheet .payment-grid td { white-space:nowrap; padding:4px 8px; text-align:start; }
+.expense-sheet .payment-grid td:nth-child(3),.expense-sheet .payment-grid th:nth-child(3) { text-align:end; font-variant-numeric:tabular-nums; }
+.expense-jump { padding:2px 4px; display:inline-flex; align-items:center; gap:4px; background:none; border:0; }
+.expense-status { font-size:.72rem; line-height:1.35; border:1px solid currentColor; border-radius:4px; padding:1px 5px; white-space:nowrap; }
+.expense-status[data-verdict=pass] { color:#146747; }
+.expense-status[data-verdict=reject] { color:#a82b27; }
+.expense-status[data-verdict=review] { color:#895514; }
+.expense-tree { min-width:0; padding-block:8px; }
+.expense-tree-head h3 { margin:0; font-size:.88rem; }
+.expense-tree-head { margin-bottom:5px; }
+.expense-tree small { font-size:.72rem; }
+.expense-empty { font-size:.78rem; color:var(--muted,#56637a); margin:5px 0; }
+.expense-branch { border-block-start:1px solid var(--line,#d5dce7); }
+.expense-branch > summary { display:grid; grid-template-columns:minmax(0,1fr) auto 13px; gap:6px; align-items:center; padding:8px 0; }
+.expense-branch > summary::-webkit-details-marker,.expense-common > summary::-webkit-details-marker { display:none; }
+.expense-branch[open] > summary > i { transform:rotate(180deg); }
+.expense-branch-label,.expense-branch-value { display:grid; gap:3px; min-width:0; overflow-wrap:anywhere; font-size:.82rem; }
+.expense-branch-value { justify-items:end; font-variant-numeric:tabular-nums; }
+.expense-rule-list { margin:0 0 6px 5px; padding-left:8px; border-left:2px solid #d5dfed; }
+.expense-rule { display:grid; grid-template-columns:2.2rem minmax(0,1fr) auto; gap:5px; align-items:center; width:100%; padding:5px 2px; border:0; background:transparent; text-align:start; font-size:.79rem; }
+.expense-rule:hover,.expense-jump:hover,.expense-common summary:hover { background:#eff4fa; }
+.expense-rule-code,.expense-invoice-number { color:var(--muted,#56637a); font-variant-numeric:tabular-nums; }
+.expense-rule-caption,.expense-invoice-number { display:block; padding-block:4px; overflow-wrap:anywhere; }
+.expense-common > summary { padding-block:5px; font-size:.78rem; }
+.expense-common > summary::before { content:'›'; }
+.expense-common[open] > summary::before { transform:rotate(90deg); }
+.expense-common > summary small { margin-inline-start:auto; }
+.expense-original blockquote { margin:5px 0; padding:0; font-size:.8rem; overflow-wrap:anywhere; }
+@media(max-width:620px) {
+  .expense-input-line { grid-template-columns:minmax(0,1fr) minmax(0,1fr); border-block-start:1px solid #d5dce7; }
+  .expense-sheet .payment-grid { min-width:24rem; }
+  .expense-rule,.expense-branch > summary,.expense-jump,.expense-common > summary { min-height:40px; }
+}
