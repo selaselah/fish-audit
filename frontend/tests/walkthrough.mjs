@@ -190,7 +190,7 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     await evaluate(q('#walk-text')+'.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",isComposing:true,bubbles:true,cancelable:true}));true');
     assert.ok(await evaluate(q('#walk-rail')+'.matches(":popover-open")'),'dismissing a Chinese input candidate leaves the side panel open');
     const position=await evaluate(q('#walk-location')+'.textContent');
-    await openDeskTool(ctx,'规则依据');await wait('!'+q('#rules')+'.hidden','navigate the site beside the recorder');
+    await openDeskTool(ctx,'规则');await wait('!'+q('#rules')+'.hidden','navigate the site beside the recorder');
     assert.equal(await evaluate(q('#walk-text')+'.value'),'请在台账里显示原件数量。');
     assert.equal(await evaluate(q('#walk-location')+'.textContent'),position);
     await mouse('#walk-save');await wait(q('#walk-status')+'.textContent.includes("已保存")','stay open after saving');
@@ -213,7 +213,7 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     await mouse('#walk-close');await open();
     assert.equal(await evaluate(q('#walk-text')+'.value'),'规则目录草稿');
     assert.match(await evaluate(q('#walk-location')+'.textContent'),/审核工作台.*全部审核任务/);
-    await press('#walk-close');await openDeskTool(ctx,'规则依据');await wait('!'+q('#rules')+'.hidden','return to rules');await open();
+    await press('#walk-close');await openDeskTool(ctx,'规则');await wait('!'+q('#rules')+'.hidden','return to rules');await open();
     assert.equal(await evaluate(q('#walk-text')+'.value'),'','repinned draft follows the intended desk control');
     await type('规则依据还有一条意见');await dock();await mouse('#payment-ledger-link');
     await wait('!'+q('#desk')+'.hidden','desk has its own unsaved draft');await mouse('#walk-pick');await mouse('#queue-all');

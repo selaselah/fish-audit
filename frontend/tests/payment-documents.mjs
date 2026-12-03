@@ -27,7 +27,7 @@ export async function checkDocuments(ctx,cid) {
     await evaluate('document.querySelector(".payment-original-scroll").scrollTop=document.querySelector(".payment-original-scroll").scrollHeight');
     await wait(picker+'?.dataset.page==='+JSON.stringify(last),'continuous scroll follows the physical page');
     await call('Page.reload',{ignoreCache:true});
-    await wait(second+'?.ariaPressed==="true" && '+q('#payment-original')+'?.dataset.reviewPage==='+JSON.stringify(last)+' && '+q('.payment-original-scroll img')+'?.naturalWidth>0','chosen file and physical page survive reload');
+    await wait(second+'?.ariaPressed==="true" && '+q('#payment-original')+'?.dataset.reviewPage==='+JSON.stringify(last)+' && '+q('[data-native-page="'+last+'"] img')+'?.naturalWidth>0','chosen file and physical page survive reload');
     await inspect(ctx,width,'#payment-original','payment-file-preview','start');
     if (width===390) {
       await openFeedback(ctx);await wait(q('#walk-dialog')+'.open && !'+q('#walk-pick')+'.disabled','mark a different file in the list');

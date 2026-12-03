@@ -46,7 +46,7 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
   await evaluate('document.querySelector(".payment-original-scroll").scrollTop=document.querySelector(".payment-original-scroll").scrollHeight');
   await wait(picker+'?.dataset.page==='+JSON.stringify(ref),'continuous scroll selects the last physical page');
   await call('Page.reload',{ignoreCache:true});
-  await wait(picker+'?.dataset.page==='+JSON.stringify(ref)+' && '+q('.payment-original-scroll img')+'?.naturalWidth>0 && '+q('#tabs [data-tab=report]')+'?.ariaPressed==="true"','same original page and report after refresh');
+  await wait(picker+'?.dataset.page==='+JSON.stringify(ref)+' && '+q('[data-native-page="'+ref+'"] img')+'?.naturalWidth>0 && '+q('#tabs [data-tab=report]')+'?.ariaPressed==="true"','same original page and report after refresh');
   if (disposable) {
     assert.ok(!['8000','8010'].includes(new URL(root).port),'save feedback only in isolated workspaces');
     await openFeedback(ctx);
@@ -100,7 +100,7 @@ async function checkFindingReview(ctx,wid) {
   const target=q('#chat-inspection .chat-disclosure[open] [data-review-finding]');
   await wait(target+'?.getClientRects().length','signoff opens the outstanding check in AI inspection');
   const id=await evaluate(target+'.dataset.reviewFinding');
-  const finding=q('[data-finding="'+id+'"]');
+  const reviewed='state.bundle.review_log.states['+JSON.stringify(id)+']?.action==="review"';
   await openFeedback(ctx);
   await wait(q('#walk-dialog')+'.open && !'+q('#walk-pick')+'.disabled','record feedback about a quality check');
   await input.click(q('#walk-pick'));await input.click(q('#qc-'+id));
@@ -126,7 +126,7 @@ async function checkFindingReview(ctx,wid) {
   const pendingBefore=await evaluate('Number('+q('#chat-inspection [data-queue=pending] strong')+'.textContent)');
   await input.click(target);
   await record('查阅原页后完成此项复核。');
-  assert.equal(await evaluate(finding+'.dataset.reviewed'),'true');
+  assert.equal(await evaluate(reviewed),true);
   assert.equal(await evaluate('Number('+q('#chat-inspection [data-queue=pending] strong')+'.textContent)'),pendingBefore-1);
   assert.equal(await evaluate('!!'+q(item)),false);
   await input.click(q('#chat-inspection [data-queue=reviewed]'));
@@ -142,9 +142,13 @@ async function checkFindingReview(ctx,wid) {
   if (!await evaluate(q(item)+'.open')) await input.click(q(item+' > summary'));
   await wait(q(item+' [data-review-finding]')+'?.getClientRects().length','reopen action in the reviewed check');
   await input.click(q(item+' [data-review-finding]'));await record('新资料待核，重新打开。');
-  assert.equal(await evaluate(finding+'.dataset.reviewed'),'false');
-  const source=q('.finding .period-source');
-  await evaluate(q('.payment-paper-details')+'.open=true;'+source+'.closest("details").open=true');
+  assert.equal(await evaluate(reviewed),false);
+  const period=await evaluate('state.bundle.report.findings.find(f=>f.rule==="F06").id');
+  await input.click(q('#chat-inspection [data-queue=pending]'));
+  const periodHead=q('#chat-inspection [data-chat-finding="'+period+'"] > summary');
+  await input.click(periodHead);
+  const source=q('#chat-inspection [data-chat-finding="'+period+'"] .period-source');
+  await wait(source+'?.getClientRects().length','expense period in the issued payment check');
   await input.click(source);
   await wait('document.activeElement?.dataset.applicationPeriod==="period_start" && document.activeElement.textContent==="2026-11-01"','expense period anchored in the submitted application');
   await input.click(q('#payment-outcome .primary'));

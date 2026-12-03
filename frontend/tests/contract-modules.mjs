@@ -64,7 +64,7 @@ export async function checkContractModules(ctx,wid) {
   await click(q('#contract-back'));
   await wait(q('.contract-register .tag')+'?.textContent==="已退回"','signed contract is in its own ledger');
   await chooseWorkspace('payment','desk');
-  assert.ok(await evaluate(q('#payment-subnav')+'.hidden'));
+  assert.ok(await evaluate('!'+q('#payment-subnav')+'.hidden && '+q('#nav-rules')+'.getClientRects().length'));
   assert.equal(await payments(),before);
   assert.equal(await evaluate('!![...document.querySelectorAll("#case-list a")].find(a=>a.textContent.includes("独立合同"))'),false);
   await openDeskTool(ctx,'证据检索');await wait('!'+q('#library')+'.hidden && !'+q('#payment-subnav')+'.hidden','workspace evidence search');
