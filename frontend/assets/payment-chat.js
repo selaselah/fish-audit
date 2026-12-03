@@ -8,7 +8,7 @@ const PaymentChat = (() => {
     if (params.payrow || ctx.row) return params.payrow || ctx.row.key;
     const fact=params.fact || (ctx.index.facts.has(params.preview)?params.preview:null);
     const page=params.preview || (params.walkdoc && params.walkdoc+'/p'+params.walkpage);
-    const matches=ctx.bundle.payment_rows.filter(row=>
+    const matches=(ctx.bundle.payment_rows || []).filter(row=>
       params.finding && (row.checks.includes(params.finding) || row.terms?.includes(params.finding)) ||
       fact && row.facts.includes(fact) ||
       !fact && page && (row.cited_pages?.includes(page) || row.facts.some(ref=>ref.startsWith(page+'/'))));
@@ -33,7 +33,7 @@ const PaymentChat = (() => {
     return a;
   }
   function findingLink(ctx,f) {
-    const a=paperLink(ctx,'',{finding:f.id},'chat-check');
+    const a=paperLink(ctx,'',{walktab:'report',finding:f.id},'chat-check');
     a.append(el('span',labels[f.status],'chat-severity '+f.status),el('span',f.title),el('span','›','chat-chevron'));
     return a;
   }
@@ -173,12 +173,23 @@ const PaymentChat = (() => {
     fold.open=expanded;
     return fold;
   }
-  function checkDisclosure(ctx,f) {
+  function checkDisclosure(ctx,f,rowScope) {
     const fold=el('details','','chat-disclosure'), header=el('summary','','chat-check');
     fold.dataset.chatFinding=f.id;
-    const name=el('span',f.title);
+    const title=ctx.inspection?findingTitle(f):f.title;
+    const name=el('span',rowScope?.terms.has(f.id)?'合同依据 · '+title:title);
     if (ctx.inspection) {
       header.id='qc-'+f.id;
+      fold.dataset.finding=f.id;
+      fold.classList.add('finding','finding-disclosure');
+      if (f.rule==='X01') {
+        const observation=traceReferences(ctx.bundle.report.graph,f).map(ref=>ctx.index.facts.get(ref)).find(Boolean);
+        if (observation) {
+          const line=observation.source_line?.number;
+          name.textContent=observation.name+' · 第 '+observation.page+' 页'+(line?' · 第 '+line+' 行':'');
+          name.title=observation.quote;
+        }
+      }
       const rows=ctx.owners.get(f.id) || [];
       const where=rows.length===1?'第 '+rows[0]+' 行':rows.length>1?rows.length+' 个付款行':'';
       name.prepend(el('small',[f.rule,where].filter(Boolean).join(' · '),'inspection-rule'));
@@ -186,24 +197,32 @@ const PaymentChat = (() => {
     }
     header.append(el('span',labels[f.status],'chat-severity '+f.status),name,el('span','›','chat-chevron'));
     fold.append(header);
-    fold.addEventListener('toggle',()=>{
+    function fill() {
       if (fold.open && !fold.querySelector('.chat-check-body')) {
-        const rows=ctx.inspection && ctx.owners.get(f.id);
-        const proof=rows?.length===1?answerContext(ctx,rows[0]):ctx;
-        fold.append(box('chat-check-body',el('p',f.detail),...citations(proof,f),...(f.basis?[ruleBasis(ctx,f)]:[]),
-          paperLink(proof,'查看检查 '+f.id,{finding:f.id},'chat-source')));
-        if (ctx.inspection && ctx.bundle.review_log) fold.lastElementChild.append(PaymentReviewLog.findingControls(f,ctx.bundle));
-        else if (ctx.bundle.review_log && f.status!=='ok') fold.lastElementChild.append(action('查看人工复核',()=>{
-          if (current?.key===ctx.key && state.detail?.id===ctx.id && state.bundle?.sha256===ctx.bundle.sha256) PaymentReviewLog.goToFinding(f);
+        if (ctx.inspection) {
+          const rows=ctx.owners.get(f.id);
+          const proof=ctx.row?ctx:rows?.length===1?answerContext(ctx,rows[0]):ctx;
+          fold.append(box('chat-check-body',findingDetails(f,rowScope,citations(proof,f))));
+          return;
+        }
+        fold.append(box('chat-check-body',el('p',f.detail),...citations(ctx,f),...(f.basis?[ruleBasis(ctx,f)]:[]),
+          paperLink(ctx,'查看检查 '+f.id,{walktab:'report',finding:f.id},'chat-source')));
+        if (ctx.bundle.review_log && f.status!=='ok') fold.lastElementChild.append(action('查看人工复核',()=>{
+          if (current?.key===ctx.key && state.detail?.id===ctx.id && state.bundle?.sha256===ctx.bundle.sha256) openInspection(f);
         },'text-button'));
       }
-    });
+    }
+    fold.addEventListener('toggle',fill);
+    if (ctx.inspection && ctx.queue.open.has(f.id)) {fold.open=true;fill();}
     return fold;
   }
   function inspectionCard(ctx) {
     const bundle=ctx.bundle, view=ctx.queue, source=view.source, log=bundle.review_log;
+    const selectedRow=PaymentRows.scope();
+    const rowScope=!source && !view.whole?selectedRow:null;
     const context=source?.row?answerContext(ctx,source.row):ctx;
-    const items=source?PaymentDocuments.citing(bundle.report,source.ref,context.findings):[...ctx.findings.values()];
+    const items=source?PaymentDocuments.citing(bundle.report,source.ref,context.findings):
+      [...ctx.findings.values()].filter(f=>!rowScope || rowScope.checks.has(f.id));
     const ordered=[...priorityFindings(items),...items.filter(f=>f.status==='ok')];
     const reviewed=f=>log?.states[f.id]?.action==='review';
     const pending=f=>f.status!=='ok' && !reviewed(f);
@@ -218,9 +237,17 @@ const PaymentChat = (() => {
     appendHumanReview(verdict,result,'small');
     const select=el('select');select.setAttribute('aria-label','按质检结论筛选');
     select.add(new Option('所有结论',''));
+    const distribution=box('finding-distribution');
+    distribution.setAttribute('aria-hidden','true');
     for (const [key,label] of Object.entries(labels)) {
-      const count=source?items.filter(f=>f.status===key).length:result.counts[key];
-      select.add(new Option(label+' · '+(count || 0),key));
+      const count=items.filter(f=>f.status===key).length;
+      select.add(new Option(label+' · '+count,key));
+      if (count) {
+        const segment=el('span');
+        segment.dataset.status=key;
+        segment.style.flexGrow=String(count);
+        distribution.append(segment);
+      }
     }
     select.value=view.status;
     const filters=box('inspection-filters');
@@ -230,11 +257,25 @@ const PaymentChat = (() => {
       const filtered=ordered.filter(f=>(!view.status || f.status===view.status) &&
         (view.filter==='pending'?pending(f):view.filter==='reviewed'?reviewed(f):true));
       list.replaceChildren();
-      for (const f of filtered.slice(0,view.limit)) {
-        const entry=checkDisclosure(scope,f);
-        if (view.open.has(f.id)) entry.open=true;
+      const visible=filtered.slice(0,view.limit);
+      const expert=visible.filter(f=>f.rule==='X01');
+      const grouped=expert.length>1;
+      const group=el('details','','expert-group');
+      if (grouped) {
+        const summary=el('summary');
+        summary.append(glyph('clipboard-check'),el('strong','专家建议追加核对'),
+          el('small',expert.length+' 项','expert-count'),glyph('chevron-down'));
+        group.append(summary);
+        group.open=Boolean(view.expertOpen || expert.some(f=>view.open.has(f.id)));
+        group.addEventListener('toggle',()=>{if (group.isConnected) view.expertOpen=group.open;});
+      }
+      for (const f of visible) {
+        const entry=checkDisclosure(scope,f,rowScope);
         entry.addEventListener('toggle',()=>{if (entry.isConnected) {if (entry.open) view.open.add(f.id);else view.open.delete(f.id);}});
-        list.append(entry);
+        if (grouped && f.rule==='X01') {
+          if (group.parentElement!==list) list.append(group);
+          group.append(entry);
+        } else list.append(entry);
       }
       if (!filtered.length) list.append(el('p',view.filter==='pending' && !view.status && !source?'本版没有待处理的质检项。':'当前筛选下没有质检项。','inspection-empty'));
       if (filtered.length>view.limit) {
@@ -258,7 +299,7 @@ const PaymentChat = (() => {
     if (source) {
       const fact=ctx.index.facts.get(source.ref), name=ctx.index.documents.get(fact.doc).name;
       const clear=action('查看整笔',()=>{
-        view.source=null;view.filter='';view.status='';view.limit=12;
+        Object.assign(view,{source:null,whole:true,filter:'',status:'',limit:12});
         redrawInspection(ctx);
         $('#chat-inspection [aria-pressed=true]')?.focus({preventScroll:true});
       },'text-button');
@@ -266,12 +307,20 @@ const PaymentChat = (() => {
       const where=source.row?'第 '+source.row+' 行 · ':'';
       card.append(box('inspection-source',box('',el('strong',where+(fact.label || fact.field)),origin),clear));
     }
-    card.append(filters,box('inspection-list-head',el('h3',source?'引用此字段的质检':'质检清单'),select),list);
+    if (!source && selectedRow) {
+      const toggle=action(rowScope?'查看'+selectedRow.whole:'查看本行',()=>{
+        Object.assign(view,{whole:!view.whole,filter:'',status:'',limit:12});
+        redrawInspection(ctx);
+        $('#chat-inspection .inspection-source button').focus({preventScroll:true});
+      },'text-button');
+      card.append(box('inspection-source',el('strong',rowScope?'第 '+rowScope.key+' 行':selectedRow.whole),toggle));
+    }
+    card.append(distribution,filters,box('inspection-list-head',el('h3',source?'引用此字段的质检':'检查明细'),select),list);
     show();return card;
   }
   function syncInspection(ctx,detail) {
     const host=$('#chat-inspection');
-    const fingerprint=ctx.bundle?JSON.stringify([detail.rev,detail.status,ctx.bundle.review_log?.states]):
+    const fingerprint=ctx.bundle?JSON.stringify([detail.rev,detail.status,PaymentRows.scope()?.key,ctx.bundle.review_log?.states]):
       JSON.stringify([detail.stage,detail.progress,detail.message,detail.error]);
     if (ctx.inspectionKey===fingerprint) return;
     ctx.inspectionKey=fingerprint;
@@ -506,8 +555,10 @@ const PaymentChat = (() => {
     const reviewed=ctx.bundle.review_log?.states[finding.id]?.action==='review';
     const queue=ctx.queue;
     queue.filter=reviewed?'reviewed':finding.status==='ok'?'all':'pending';
+    const rowScope=PaymentRows.scope();
+    if (rowScope && !rowScope.checks.has(finding.id)) queue.whole=true;
     queue.source=null;queue.status='';queue.open.add(finding.id);
-    const items=[...ctx.findings.values()];
+    const items=[...ctx.findings.values()].filter(f=>!rowScope || queue.whole || rowScope.checks.has(f.id));
     const order=[...priorityFindings(items),...items.filter(f=>f.status==='ok')];
     queue.limit=Math.max(12,order.findIndex(f=>f.id===finding.id)+1);
     redrawInspection(ctx);
@@ -542,18 +593,29 @@ const PaymentChat = (() => {
     $('#chat-question').value='';
   }
   function render(detail,bundle) {
-    if (detail.can_review===false || !(detail.payment_request || bundle?.payment_rows?.length)) {clear();return;}
+    const canChat=Boolean(detail.payment_request || bundle?.payment_rows?.length);
+    if (detail.can_review===false || !(canChat || bundle)) {clear();return;}
     initialize();
     const rev=bundle?.rev || 0;
     const key=[Team.current?.id,Team.session?.user?.id,detail.id,rev,bundle?.sha256].join('/');
-    if (current?.key===key) {current.bundle=bundle;syncInspection(current,detail);return;}
+    const selectedRowKey=PaymentRows.scope()?.key;
+    if (current?.key===key) {
+      if (current.selectedRowKey!==selectedRowKey) Object.assign(current.queue,{whole:false,source:null,filter:'',status:'',limit:12});
+      current.selectedRowKey=selectedRowKey;current.bundle=bundle;syncInspection(current,detail);return;
+    }
     current?.controller.abort();clearTimeout(current?.timer);
     const wholeLabel=(bundle?bundle.report.graph.payment_request:detail.payment_request)?'整笔付款':'全部凭证';
-    const ctx={id:detail.id,key,rev,bundle,controller:new AbortController(),
+    const ctx={id:detail.id,key,rev,bundle,selectedRowKey,controller:new AbortController(),
       url:Team.cases()+'/'+detail.id+'/reports/'+rev+'/chat',turns:new Map(),older:false,loaded:false,sending:false,
       owners:new Map(),queue:{filter:'',status:'',limit:12,open:new Set()},positions:{}};
     current=ctx;$('#payment-chat').hidden=false;$('#payment-chat-open').hidden=false;
     dispatchEvent(new Event('payment-chat-visibility'));
+    $('#payment-chat-title').textContent=canChat?'付款审核助手':'质检结果';
+    const opener=$('#payment-chat-open');
+    opener.textContent=canChat?'AI 质检':'质检结果';
+    opener.setAttribute('aria-label',canChat?'打开 AI 质检与审核对话':'打开质检结果');
+    $('.chat-views').hidden=!canChat;
+    $('.chat-bottom').hidden=!canChat;
     $('#chat-scope').textContent=rev?wholeLabel+' · R'+rev:wholeLabel;
     $('#chat-question').value='';$('#chat-question').placeholder=bundle?'询问'+(wholeLabel==='整笔付款'?'这笔付款':'这版凭证')+'…':'底稿出具后可提问';
     $('#chat-turns').replaceChildren();$('#chat-older').hidden=true;$('#chat-empty').hidden=true;notice('');
@@ -567,9 +629,10 @@ const PaymentChat = (() => {
           ctx.owners.get(id).push(row.key);
         }
       }
-      historyPage(ctx);
+      if (canChat) historyPage(ctx);
     }
     syncInspection(ctx,detail);showView(ctx,'inspection');controls(ctx);
   }
-  return {render,clear,openInspection,openExpense,inspectField};
+  return {render,clear,openInspection,openExpense,inspectField,
+    closeInspectionDrawer:()=>{if ($('#payment-chat-drawer').open) closeDrawer();}};
 })();

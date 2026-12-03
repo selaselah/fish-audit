@@ -27,7 +27,7 @@ const AcceptanceComments = (() => {
       return report.findings.filter(f=>f.stage && (contract?['H04','H05','H06']:['H04','H05']).includes(f.rule) && f.scope.some(unit=>units.includes(unit)) &&
         traceReferences(graph,f).includes(ref) && traceReferences(graph,f).includes(f.stage.clause_ref))
         .map(f=>({id:f.id,name:f.stage.name,share:f.stage.share,clause:f.stage.clause_ref,kind:{H04:'condition',H05:'payment',H06:'total'}[f.rule],
-          status:f.status,statusName:statusName(f.status),open:()=>revealPaperTarget(document.querySelector('[data-finding="'+CSS.escape(f.id)+'"]'))}));
+          status:f.status,statusName:statusName(f.status),open:()=>PaymentChat.openInspection(f)}));
     }
     const documents=[];
     for (const record of ledger.documents.filter(d=>check.documents.includes(d.id))) {

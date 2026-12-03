@@ -200,9 +200,8 @@ export async function checkPaymentQuality(ctx,cid) {
     }
   }
   if (h02) {
-    const card='#limits-'+h02.id, selector='[data-finding="'+h02.id+'"] .finding-disclosure > summary';
-    await go(fixed);await wait(visible(selector),'acceptance in the ordinary findings ledger');
-    await click(selector);await wait(visible(card),'limits on the ordinary acceptance finding');
+    const card='#limits-'+h02.id, selector='[data-finding="'+h02.id+'"] > summary';
+    await go(fixed+'&walktab=report&finding='+h02.id);await wait(visible(selector) + ' && ' + visible(card),'limits in the right-hand acceptance finding');
     const picked=await evaluate('import("/assets/walkthrough-context.js").then(m=>m.captureContext(null,'+q(card+'-inspection_basis')+'))');
     assert.deepEqual(picked.params,{view:'acceptance-limits'});assert.equal(picked.anchor,card.slice(1)+'-inspection_basis');
     await go(fixed+'&view=acceptance-limits');
@@ -266,10 +265,9 @@ export async function checkPaymentQuality(ctx,cid) {
     console.log('PASS · R'+rev+(partial?' · incomplete scope, qualified original reading and fixed-version feedback':h02?' · acceptance sources and fixed-version feedback':' · scoped findings retain their ordinary sources'));return;
   }
   const id=current.id, card='#quality-'+id, data=current.payment_quality;
-  await go(fixed);
-  const summary='[data-finding="'+id+'"] .finding-disclosure > summary';
+  await go(fixed+'&walktab=report&finding='+id);
+  const summary='[data-finding="'+id+'"] > summary';
   await wait(q(summary)+'?.textContent','installment in the ordinary findings ledger');
-  await click(summary);
   const jump='[data-finding="'+id+'"] a[href*="view=payment-checks"][href*="stage='+id+'"]';
   await wait(q(jump)+'?.href','quality comparison on the ordinary finding');
   await click(jump);await wait(visible(card)+' && '+q('#performance-index')+'.open','ordinary finding to comparison');

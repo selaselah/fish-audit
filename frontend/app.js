@@ -12,7 +12,7 @@ const labels = {
   visual: '待核原图', confirmed: '人工已确认', disputed: '人工有异议', unsupported: '引用不支持取值',
   approve: '通过', return: '退回补件', escalate: '提交复核', top: '上部', middle: '中部', bottom: '下部',
 };
-const tabs = {report:'审核结论', evidence:'原件与引文', reviewlog:'处理记录', activity:'执行记录'};
+const tabs = {report:'审核结论', evidence:'原件与引文', reviewlog:'处理记录', activity:'流程记录'};
 const travelProfile = 'cn-travel-reimbursement/v1';
 const bankProfile = 'cn-bank-contract-payment/v1';
 const performanceProfile = 'cn-contract-performance/v1';
@@ -939,22 +939,25 @@ function installmentDetails(history) {
 function revealPaperTarget(target) {
   if (!target) return;
   target.dispatchEvent(new Event('reveal-evidence',{bubbles:true}));
-  const entry = target.closest('[data-finding]');
-  if (entry) {
-    if (entry.hidden) entry.dispatchEvent(new Event('reveal-finding', {bubbles:true}));
-    entry.querySelector('.finding-disclosure').open = true;
-  }
+  if (!target.closest('#payment-chat-content')) PaymentChat.closeInspectionDrawer();
   for (let fold = target.closest('details'); fold; fold = fold.parentElement?.closest('details')) fold.open = true;
   target.focus({preventScroll:true});
   target.scrollIntoView({block:'start'});
 }
 function evidenceJump(label, targetId) {
-  const jump=action(label,()=>revealPaperTarget(document.getElementById(targetId)),'text-button');
+  const jump=action(label,()=>{
+    if (!document.getElementById(targetId) && state.tab!=='report') {
+      state.tab='report';
+      renderCase();
+    }
+    revealPaperTarget(document.getElementById(targetId));
+  },'text-button');
   jump.setAttribute('aria-controls',targetId);
   return jump;
 }
 
 function showFindingPath(item, compare = false, pair = null) {
+  PaymentChat.closeInspectionDrawer();
   state.traceKey=state.detail.id+'@'+state.bundle.rev; state.traceId=item.id;
   state.tab='trace'; renderCase(true);
   if (compare) {
@@ -969,14 +972,17 @@ function showFindingPath(item, compare = false, pair = null) {
   $('#trace-select')?.focus();
 }
 
-function finding(item,rowScope) {
-  const heading = item.stage ? item.stage.name + (item.stage.share ? ' · ' + item.stage.share + '%' : '') +
+function findingTitle(item) {
+  return item.stage ? item.stage.name + (item.stage.share ? ' · ' + item.stage.share + '%' : '') +
     (item.execution_basis ? ' 扣款凭证' : item.rule === 'H05' ? ' 实付时点' : item.rule==='H06'?' 回单合计':' 付款条件') : item.execution_basis?'扣款凭证':item.title;
-  const node = box('finding-body',el('p', item.detail, 'finding-detail'),el('p', '执行依据 · ' + item.basis, 'muted'));
+}
+
+function findingDetails(item,rowScope,sources) {
+  const node = box('finding-body',el('p', item.detail, 'finding-detail'),el('p', '执行依据 · ' + item.basis, 'muted'),...sources);
   if (item.rule==='F06') node.append(citation('payment/request',item));
   if (item.rule==='F05') {
     const accounts=PaymentRows.accountTable(item,state.bundle.report.graph);
-    if (accounts) {node.append(accounts);return finishFinding(item,heading,node);}
+    if (accounts) {node.append(accounts);return finishFinding(item,node);}
   }
   const contractAccount=PaymentRows.contractAccount(item,state.bundle.report.graph);
   if (contractAccount) node.append(contractAccount);
@@ -984,7 +990,7 @@ function finding(item,rowScope) {
     const originalRefs=item.evidence.filter(id=>rowScope.refs.has(id));
     if (originalRefs.length) node.append(lazyFold('核对本行引文（'+originalRefs.length+'）',
       ()=>[box('chips',...originalRefs.map(ref=>citation(ref,item)))]));
-    return finishFinding(item,rowScope.terms.has(item.id)?'合同依据 · '+heading:heading,node);
+    return finishFinding(item,node);
   }
   if (item.reading_caveats) {
     const notes=PaymentQuality.panel(item,state.bundle.report,state.bundle.rev);
@@ -1135,97 +1141,17 @@ function finding(item,rowScope) {
       signedInvoiceSource(row,item.invoice_lookup?.candidates.find(c=>c.id===row.id)?.comparison))));
   }
   if (item.evidence.length) node.append(lazyFold('查看本项全部引文（'+item.evidence.length+'）',()=>[box('chips',...item.evidence.map(ref=>citation(ref,item)))]));
-  return finishFinding(item,heading,node);
+  return finishFinding(item,node);
 }
-function finishFinding(item,heading,node) {
+function finishFinding(item,node) {
   if (graphIndex(state.bundle.report.graph).nodes.has('finding/'+item.id))
     node.append(action('查看证据路径',()=>showFindingPath(item),'text-button'));
   const {report}=state.bundle, refs=RuleCatalog.findingSourceIds(report,item);
   if (refs.length) node.append(lazyFold('核对制度出处与适用范围',
     ()=>RuleCatalog.archivedSources(report.policy,refs,report.policy.version)));
-  const row = box('finding');
-  row.dataset.finding = item.id;
-  row.dataset.findingStatus = item.status;
   const log=state.bundle.review_log;
-  const reviewed=log?.states[item.id]?.action==='review';
-  row.dataset.reviewed=String(reviewed);
   if (log) node.append(PaymentReviewLog.findingControls(item,state.bundle));
-  row.tabIndex = -1;
-  const foldout = el('details','','finding-disclosure');
-  const summary = el('summary');
-  const procedure=el('h3','','procedure-heading');
-  procedure.append(el('span',item.rule,'mono procedure-code'), el('span',heading,'procedure-title'), tag(item.status), glyph('chevron-down'));
-  if (reviewed) procedure.querySelector('.procedure-title').append(el('small','已复核','reviewed-mark'));
-  summary.append(procedure);
-  foldout.append(summary,node);
-  row.append(foldout);
-  return row;
-}
-function findingsLedger(report,items=report.findings,rowScope=null) {
-  const panel = box('panel findings-ledger');
-  const filters = box('finding-filters');
-  filters.setAttribute('role','group'); filters.setAttribute('aria-label','按检查结果筛选');
-  const rows = items.map(item=>finding(item,rowScope));
-  const firstExpert=items.findIndex(f=>f.rule==='X01');
-  const expertRows=firstExpert>=0 && items.slice(firstExpert).every(f=>f.rule==='X01') ? rows.slice(firstExpert) : [];
-  const group=el('details','','expert-group'), groupCount=el('span','','expert-count');
-  if (expertRows.length>1) {
-    const header=el('summary');
-    header.append(glyph('clipboard-check'),el('strong','专家建议追加核对'),groupCount,glyph('chevron-down'));
-    group.append(header,...expertRows);
-    const index=graphIndex(report.graph);
-    for (const [i,row] of expertRows.entries()) {
-      const f=items[firstExpert+i];
-      const observation=traceReferences(report.graph,f).map(ref=>index.facts.get(ref)).find(Boolean);
-      if (!observation) continue;
-      const label=row.querySelector('.procedure-title'), line=observation.source_line?.number;
-      label.textContent=observation.name+' · 第 '+observation.page+' 页'+(line?' · 第 '+line+' 行':'');
-      label.title=observation.quote;
-    }
-  }
-  const scopes=box('finding-scope');
-  scopes.setAttribute('role','group'); scopes.setAttribute('aria-label','检查范围');
-  const distribution=box('finding-distribution');
-  distribution.setAttribute('aria-hidden','true');
-  const countFor=key=>key==='all' ? rows.length : rows.filter(row=>matches(row,key)).length;
-  function matches(row,key) {
-    if (key==='pending') return row.dataset.findingStatus!=='ok' && row.dataset.reviewed!=='true';
-    if (key==='reviewed') return row.dataset.reviewed==='true';
-    return key==='all' || row.dataset.findingStatus===key;
-  }
-  function select(key) {
-    panel.querySelectorAll('[data-finding-filter]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.findingFilter===key)));
-    for (const row of rows) row.hidden = !matches(row,key);
-    if (expertRows.length>1) {
-      const count=expertRows.filter(row=>!row.hidden).length;
-      group.hidden=!count;
-      groupCount.textContent=count+' 项';
-    }
-  }
-  const reviewScopes=state.bundle.review_log?['pending','reviewed','all']:['pending','all'];
-  for (const key of [...reviewScopes,'issue','risk','missing','ok']) {
-    const count = countFor(key);
-    const label = {all:'全部',pending:'待处理',reviewed:'已复核'}[key] || statusName(key);
-    const button = action('',()=>select(key));
-    button.dataset.findingFilter = key;
-    button.append(el('span',label),el('strong',String(count)));
-    button.setAttribute('aria-label',label+'，'+count+' 项检查');
-    button.disabled = !count;
-    if (reviewScopes.includes(key)) scopes.append(button);
-    else {
-      filters.append(button);
-      if (count) {
-        const segment=el('span');
-        segment.dataset.status=key; segment.style.flexGrow=String(count); distribution.append(segment);
-      }
-    }
-  }
-  panel.addEventListener('reveal-finding',()=>select('all'));
-  const entries=expertRows.length>1 ? [...rows.slice(0,firstExpert),group] : rows;
-  const title=rowScope ? box('payment-ledger-title',el('h2','本行检查'),PaymentRows.wholeButton()) : el('h2','检查明细');
-  panel.append(box('ledger-filter-head',title,scopes),distribution,filters,...entries);
-  select(countFor('pending')?'pending':'all');
-  return panel;
+  return node;
 }
 function reportPanel() {
   const report = state.bundle.report;
@@ -1285,9 +1211,6 @@ function reportPanel() {
     conditions.append(performanceOverview(performance,report.graph,Boolean(conclusion.querySelector('.queue-sources'))));
     audit.append(conditions);
   }
-  if (applicable.length || !scope) audit.append(findingsLedger(report,applicable,scope));
-  else audit.append(box('panel',box('payment-ledger-title',el('h2','本行检查'),PaymentRows.wholeButton()),
-    el('p','本版底稿没有单独归属本行的检查。','muted')));
   const archive=fold('底稿文件 · R'+state.bundle.rev,
     link('下载底稿及证据包', base() + '/reports/' + state.bundle.rev + '/bundle', 'button'),
     el('p','出具时间 '+time(state.bundle.created),'small'),fold('底稿 SHA-256',el('code',state.bundle.sha256)));
@@ -1599,6 +1522,7 @@ function renderCase(forcePanel = false) {
     }));
   }
   const bundle = state.bundle;
+  $('#process-record').hidden=true;
   PageProgress.render(data,bundle?.rev);
   renderSupplementFamily(data,bundle?.rev);
   $('#report-tools').hidden = !bundle;
@@ -1621,7 +1545,12 @@ function renderCase(forcePanel = false) {
   const nav = $('#tabs'), viewPicker = $('#paper-view');
   if (!nav.childElementCount) {
     const icons = {report:'card-checklist', evidence:'file-earmark-text', reviewlog:'journal-text', activity:'clock-history'};
-    function selectView(id) {state.tab=id; PaymentRows.pinTab(id); renderCase();}
+    function selectView(id) {
+      state.tab=id;
+      PaymentRows.pinTab(id);
+      renderCase();
+      if (id==='activity') revealPaperTarget($('#process-record'));
+    }
     for (const [id, label] of Object.entries(tabs)) {
       const button = action('', () => selectView(id));
       button.append(glyph(icons[id]),el('span',label));
@@ -1632,10 +1561,9 @@ function renderCase(forcePanel = false) {
   }
   if (state.tab==='reviewlog' && !bundle.review_log) state.tab='report';
   const selectedTab=state.tab==='trace'?'report':state.tab;
-  const scopedTabs=PaymentRows.scope() && {evidence:'本行原件',
-    activity:data.payment_request?'整笔记录':'整版记录'};
+  const scopedTabs=PaymentRows.scope() && {evidence:'本行原件'};
   for (const button of nav.children) {
-    const id=button.dataset.tab, label=scopedTabs?.[id] || (id==='report' && bundle.report.graph.payment_request?'付款核对':tabs[id]);
+    const id=button.dataset.tab, label=scopedTabs?.[id] || (id==='report' && bundle.report.graph.payment_request?'付款申请':tabs[id]);
     if (button.lastElementChild.textContent!==label) button.lastElementChild.textContent=label;
     const option=viewPicker.querySelector('option[value="'+id+'"]');
     button.hidden=option.hidden=option.disabled=id==='reviewlog' && !bundle.review_log;
@@ -1643,9 +1571,11 @@ function renderCase(forcePanel = false) {
     button.setAttribute('aria-pressed',String(selectedTab===id));
   }
   viewPicker.value=selectedTab;
+  $('#process-record').hidden=state.tab!=='activity';
+  $('#process-rules').href=Team.hash('rules');
   const versions = $('#version');
   if (versions.length !== data.revisions.length || data.revisions.some((row, i) => versions.options[i].value !== String(row.rev))) {
-    versions.replaceChildren(...data.revisions.map(row => new Option('R' + row.rev, row.rev)));
+    versions.replaceChildren(...data.revisions.map(row => new Option('R'+row.rev+' · '+time(row.created),row.rev)));
   }
   if (versions.value !== String(bundle.rev)) versions.value = String(bundle.rev);
   const context = paperViewContext(data, bundle.rev);
@@ -1675,6 +1605,7 @@ function clearCaseView(keepChat=false) {
   for (const id of ['case-panel','case-title','case-status','progress-panel','page-content'])
     $('#'+id).replaceChildren();
   $('#report-tools').hidden = true;
+  $('#process-record').hidden=true;
 }
 async function refresh() {
   const epoch = ++state.epoch;
@@ -1759,7 +1690,7 @@ async function refresh() {
       const savedTab=route.params.get('walktab');
       const walkTab=route.params.has('preview') && !bundle?.report.graph.payment_request?'evidence':
         (savedTab==='graph'?'report':savedTab) || (route.params.has('preview')?'evidence':null);
-      let focusFinding;
+      let focusFinding, inspectionFinding;
       if (state.bundle && Object.hasOwn(tabs,walkTab) && !requestedView && !requestedFinding && state.openedCitation!==location.hash) {
         state.tab=walkTab;
         if (walkTab==='report' && bundle.report.graph.payment_request && route.params.has('preview')) focusFinding='#payment-original';
@@ -1769,8 +1700,11 @@ async function refresh() {
         PerformanceIndex.groups(bundle.report.findings).find(g=>g.id+'-checks'===requestedView);
       if (requestedFinding && state.openedCitation!==location.hash && state.bundle?.report.findings.some(f=>f.id===requestedFinding)) {
         state.openedCitation=location.hash; state.traceKey=data.id+'@'+rev; state.traceId=requestedFinding;
-        const traced = graphIndex(bundle.report.graph).nodes.has('finding/'+requestedFinding);
-        state.tab=traced?'trace':'report'; focusFinding=traced?'#trace-select':'[data-finding="'+requestedFinding+'"]';
+        if (savedTab!=='report' && graphIndex(bundle.report.graph).nodes.has('finding/'+requestedFinding)) {
+          state.tab='trace'; focusFinding='#trace-select';
+        } else {
+          state.tab='report'; inspectionFinding=bundle.report.findings.find(f=>f.id===requestedFinding);
+        }
       } else if (requestedScope && state.openedCitation!==location.hash) {
         state.openedCitation=location.hash; state.tab='report'; focusFinding='[data-audit-scope="'+requestedScope.id+'"]';
       } else if (requestedView==='contract-signing-form' && state.openedCitation!==location.hash && state.bundle) {
@@ -1778,7 +1712,8 @@ async function refresh() {
         const controls=contractSigningSources(bundle.report,signed).map(s=>'form-'+signed.id+'-'+s.doc.id+'-p'+s.page+'-l'+s.rawLine);
         const saved=new URLSearchParams(location.search).get('walkat');
         state.openedCitation=location.hash; state.tab='report';
-        focusFinding=controls.length?'#'+(controls.includes(saved)?saved:controls[0]):signed?'[data-finding="'+signed.id+'"]':null;
+        inspectionFinding=signed;
+        if (controls.length) focusFinding='#chat-inspection #'+(controls.includes(saved)?saved:controls[0]);
       } else if (requestedView==='acceptance-limits' && state.openedCitation!==location.hash && state.bundle) {
         state.openedCitation=location.hash; state.tab='report'; focusFinding='[data-limit-finding]';
       } else if (requestedView==='revision-comparison' && state.openedCitation!==location.hash && state.bundle) {
@@ -1828,8 +1763,10 @@ async function refresh() {
         state.openedCitation=location.hash; state.tab='evidence'; focusFinding='#case-panel';
       }
       renderCase(Boolean(focusFinding));
+      if (inspectionFinding) PaymentChat.openInspection(inspectionFinding);
       if (focusFinding) {
         const target = $(focusFinding);
+        if (!target?.closest('#chat-inspection')) PaymentChat.closeInspectionDrawer();
         const archive=target?.closest('.payment-paper-details');
         if (archive) archive.open=true;
         if (requestedView==='acceptance-limits') {
@@ -1909,7 +1846,13 @@ async function refresh() {
       if (['queued','running'].includes(data.status)) interval = 1600;
       if (data.status === 'in_review') interval = 6000;
     } else if (view === 'rules') {
-      const data = await api('/api/controls'); if (epoch !== state.epoch) return; $('#catalog').replaceChildren(RuleCatalog.render(data,route.params));
+      const canReadRules=Team.current ? Team.current.role!=='employee' : session.mode==='local';
+      const [data, custom]=await Promise.all([
+        api('/api/controls'),
+        canReadRules ? api(Team.apiPath('/rules')) : null,
+      ]);
+      if (epoch !== state.epoch) return;
+      $('#catalog').replaceChildren(RuleCatalog.render(data,route.params,custom));
     } else {
       await Desk.load(epoch); if (epoch !== state.epoch) return; interval = 5000;
       const entry=new URL(location.href);
@@ -1937,9 +1880,12 @@ async function refresh() {
   }
   if (interval && epoch === state.epoch) state.timer = setTimeout(refresh, interval);
 }
-function chooseRevision(rev = 0) {
+function chooseRevision(rev = 0, tab) {
   state.pinned = rev;
-  history.replaceState(null,'',Team.hash('case/'+state.detail.id+(rev ? '?rev='+rev : '')));
+  const query=new URLSearchParams();
+  if (rev) query.set('rev',rev);
+  if (tab) query.set('walktab',tab);
+  history.replaceState(null,'',Team.hash('case/'+state.detail.id+(query.size?'?'+query:'')));
 }
 function showPaymentSourceError(container, problem) {
   const source=problem.paymentSource;
@@ -2380,7 +2326,10 @@ PeerReview.bind();
 window.addEventListener('storage', event => {
   if (event.key==='fish-audit-account-change' && event.storageArea===localStorage && Team.route().id) location.reload();
 });
-$('#version').addEventListener('change', () => { chooseRevision(Number($('#version').value)); refresh(); });
+$('#version').addEventListener('change', () => {
+  chooseRevision(Number($('#version').value),state.tab==='activity'?'activity':null);
+  refresh();
+});
 window.addEventListener('hashchange', () => {
   ContractReviews.clear();
   const route=Team.route(), keepChat=state.detail && route.page==='case/'+state.detail.id &&

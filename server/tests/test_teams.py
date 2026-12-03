@@ -54,6 +54,34 @@ class EnterpriseFlow(unittest.TestCase):
         self.assertEqual(response.status_code,202,response.json)
         return response.json["id"]
 
+    def test_auditor_can_read_all_rules_and_only_workspace_admin_can_edit(self):
+        admin, wid, headers = self.register("rules-admin")
+        token = admin.post(f"/api/workspaces/{wid}/invites", headers=headers, json={"role": "auditor"}).json["token"]
+        auditor, _, auditor_headers = self.register("rules-auditor", invite=token)
+        outsider, other, _ = self.register("rules-outsider")
+        endpoint = f"/api/w/{wid}/rules"
+        baseline = admin.get("/api/controls").json["rules"]
+        audit_list = auditor.get(endpoint).json
+        self.assertFalse(audit_list["can_manage"])
+        self.assertEqual({item["id"] for item in audit_list["rules"]}, {item["id"] for item in baseline})
+        manual = admin.post(endpoint, headers=headers, json={"name": "人工核对", "basis": "核对提交资料"}).json["rule"]
+        original = next(item for item in audit_list["rules"] if item["id"] == "H02")
+        changes = {"name": "本企业验收检查", "basis": "验收检查说明", "revision": original["revision"]}
+        self.assertEqual(auditor.post(endpoint, headers=auditor_headers, json=changes).status_code, 403)
+        self.assertEqual(auditor.put(endpoint+"/H02", headers=auditor_headers, json=changes).status_code, 403)
+        self.assertEqual(auditor.delete(endpoint+"/"+manual["id"], headers=auditor_headers,
+                                       json={"revision": manual["revision"]}).status_code, 403)
+        edited = admin.put(endpoint+"/H02", headers=headers, json=changes)
+        self.assertEqual(edited.status_code, 200, edited.json)
+        current = {item["id"]: item for item in auditor.get(endpoint).json["rules"]}
+        self.assertEqual(current["H02"], edited.json["rule"])
+        self.assertEqual(current[manual["id"]], manual)
+        self.assertEqual(admin.put(endpoint+"/H02", headers=headers, json=changes).status_code, 409)
+        separate = {item["id"]: item for item in outsider.get(f"/api/w/{other}/rules").json["rules"]}
+        self.assertEqual(separate["H02"], original)
+        self.assertNotIn(manual["id"], separate)
+        self.assertEqual(admin.get("/api/controls").json["rules"], baseline)
+
     def test_payment_request_uses_workspace_actor_and_scopes_recipient_details(self):
         owner,wid,headers=self.register("payment-owner")
         outsider,other,external=self.register("outside-payment")

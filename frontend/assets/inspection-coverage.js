@@ -546,7 +546,7 @@ const InspectionCoverage = (() => {
       if (payments) card.querySelector('.inspection-body').append(payments);
     }
     if (display.state==='unknown' && !card.querySelector('.inspection-source')) {
-      const jump=action('查看交付验收检查',()=>revealPaperTarget(document.querySelector('[data-finding="'+CSS.escape(finding.id)+'"]')),'inspection-source');
+      const jump=action('查看交付验收检查',()=>PaymentChat.openInspection(finding),'inspection-source');
       card.querySelector('.inspection-body').append(jump);
     }
     return card;

@@ -57,14 +57,10 @@
           state.tab='report'; renderCase(true); jump($('#contract-calendar'));
         },'R'+paper.rev,'签订日 生效日 截止日 原件 冲突');
         const findings=priorityFindings(paper.report.findings);
-        const showFinding=item=>{
-          state.tab='report'; renderCase();
-          jump(document.querySelector('[data-finding="'+CSS.escape(item.id)+'"]'));
-        };
         for (const f of findings) {
           const label = (f.stage ? f.stage.name+' · ' : '') + f.title;
           add('待核发现', label, f.status==='missing' ? 'question-circle' : 'exclamation-diamond',
-            ()=>showFinding(f), statusName(f.status), f.rule+' '+(f.prior_installment?'首款 前款 回单 分期 ':'')+f.detail, f.status);
+            ()=>PaymentChat.openInspection(f), statusName(f.status), f.rule+' '+(f.prior_installment?'首款 前款 回单 分期 ':'')+f.detail, f.status);
         }
         for (const doc of paper.report.graph.documents) {
           add('本版原件', doc.name, 'file-earmark-text', ()=>openPage(doc.id,1), 'R'+paper.rev, '原件 文件 扫描 附件 '+doc.id);

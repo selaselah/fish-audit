@@ -28,7 +28,8 @@ const Team = {
     });
     return anchor;
   },
-  cases() { return (this.current ? '/api/w/' + this.current.id : '/api') + '/cases'; },
+  apiPath(path) { return (this.current ? '/api/w/' + this.current.id : '/api') + path; },
+  cases() { return this.apiPath('/cases'); },
   async load() { this.session = await api('/api/session'); return this.session; },
   announceAccountChange() {
     dispatchEvent(new Event('audit-account-change'));
@@ -38,13 +39,13 @@ const Team = {
   syncNav(view,paymentView) {
     const signed = this.session.user;
     const guest = !signed && this.session.mode === 'saas';
-    const titles={desk:'付款审核工作台',case:'付款审核底稿',contracts:'合同审核',contract:'合同审核详情',
-      apply:'新建付款申请',library:'证据检索',rules:'规则依据',team:'企业成员',account:'企业工作区'};
+    const titles={desk:'付款审核工作台',case:'付款审核',contracts:'合同审核',contract:'合同审核详情',
+      apply:'新建付款申请',library:'证据检索',rules:'规则',team:'企业成员',account:'企业工作区'};
     document.title=titles[view] || '审核工作台';
     $('#workspace-home').href = this.current ? '/?workspace='+this.current.id+'#workspaces' : '/#workspaces';
     $('#nav-apply').hidden = this.current?.role !== 'employee' || ['contract','contracts'].includes(view);
     $('#nav-apply').href = this.hash('apply');
-    $('#payment-subnav').hidden = !paymentView || !['library','rules'].includes(view);
+    $('#payment-subnav').hidden = !paymentView || !['desk','library','rules'].includes(view);
     $('#desk-banner').hidden = view!=='desk';
     $('#case-actions').hidden = view!=='case';
     $('#desk-debug').hidden = this.session.mode!=='local' || !!this.current;

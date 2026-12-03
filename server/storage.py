@@ -166,6 +166,9 @@ class Store:
                     status TEXT NOT NULL CHECK(status IN ('open','needs_info','done')), body TEXT NOT NULL,
                     UNIQUE(workspace,author,note_id,id),
                     FOREIGN KEY(workspace,author,note_id) REFERENCES walkthrough_notes(workspace,author,id));
+                CREATE TABLE IF NOT EXISTS workspace_rules(
+                    workspace TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, basis TEXT NOT NULL,
+                    revision INTEGER NOT NULL, PRIMARY KEY(workspace,id));
                 CREATE TABLE IF NOT EXISTS cases(
                     id TEXT PRIMARY KEY, title TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL,
                     status TEXT NOT NULL, stage TEXT NOT NULL, progress INTEGER NOT NULL, message TEXT NOT NULL,

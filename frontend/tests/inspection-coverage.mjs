@@ -30,17 +30,17 @@ export async function checkInspectionCoverage(driver,cid,fixed) {
   await call('Page.navigate',{url:root+'/workpaper/'+cid+'?rev='+rev});
   await wait(q('.performance-overview')+' && state.bundle.rev==='+rev,'fixed workpaper');
   const pending=report.findings.filter(f=>f.status!=='ok');
-  assert.deepEqual(await evaluate('[...document.querySelectorAll(".findings-ledger .finding:not([hidden])")].map(e=>e.dataset.finding)'),
-    (pending.length?pending:report.findings).map(f=>f.id));
-  const experts=report.findings.filter(f=>f.rule==='X01');
+  const list='#chat-inspection .inspection-list';
+  await evaluate('while('+q(list+' > button')+') '+q(list+' > button')+'.click()');
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("#chat-inspection [data-finding]")].map(e=>e.dataset.finding).sort()'),
+    (pending.length?pending:report.findings).map(f=>f.id).sort());
+  const experts=pending.filter(f=>f.rule==='X01');
   if (experts.length>1) {
-    const group=q('.expert-group');
+    const group=q('#chat-inspection .expert-group');
     assert.equal(await evaluate(group+'.open'),false);
     assert.equal(await evaluate(group+'.querySelector(".expert-count").textContent'),experts.length+' 项');
-    const row=q('[data-finding="'+experts[0].id+'"]');
-    await evaluate(q('[data-finding-filter=ok]')+'.click();revealPaperTarget('+row+')');
-    assert.ok(await evaluate(group+'.open && document.activeElement==='+row+' && !'+row+'.hidden'));
-    await evaluate(group+'.open=false;'+row+'.querySelector("details").open=false;'+q('[data-finding-filter=pending]')+'.click()');
+    await evaluate('PaymentChat.openInspection(state.bundle.report.findings.find(f=>f.id==='+JSON.stringify(experts[0].id)+'))');
+    assert.ok(await evaluate(group+'.open && document.activeElement.closest("[data-finding]")?.dataset.finding==='+JSON.stringify(experts[0].id)));
   }
   if (!proof) {
     assert.equal(await evaluate(panel+'===null'),true);
@@ -85,7 +85,7 @@ export async function checkInspectionCoverage(driver,cid,fixed) {
     if (payment) {
       assert.equal(await evaluate(active+'.dataset.phaseChoice'),linked.find(f=>f.rule==='H04' && f.stage.clause_ref===payment.stage.clause_ref).id);
       await evaluate(q('.inspection-payments')+'.open=true;'+q('.inspection-payments [data-jump-finding="'+payment.id+'"]')+'.click()');
-      assert.equal(await evaluate('document.activeElement.dataset.finding'),payment.id);
+      assert.equal(await evaluate('document.activeElement.closest("[data-finding]")?.dataset.finding'),payment.id);
       const last=linked.filter(f=>f.rule==='H04').at(-1);
       await evaluate(q('.inspection-payments [data-jump-finding="'+last.id+'"]')+'.click()');
       assert.equal(await evaluate(active+'.dataset.phaseChoice'),last.id);
@@ -179,7 +179,7 @@ export async function checkInspectionCoverage(driver,cid,fixed) {
     if ([390,1440].includes(width)) {
       if (proof.named) await inspect(driver,width,'.inspection-panel','device-workpaper-'+proof.state);
       await screenshot(driver,'.inspection-panel','inspection-'+(proof.mode || 'unknown')+'-'+proof.state+'-'+width);
-      if (proof.state==='short' && width===1440) await screenshot(driver,'.findings-ledger','inspection-findings-'+width);
+      if (proof.state==='short' && width===1440) await screenshot(driver,'#chat-inspection','inspection-findings-'+width);
     }
   }
   if (proof.state==='short' && cid==='08fdfa388dce4718a4cd46dada1385d8') await checkPublicInspection(driver,report);

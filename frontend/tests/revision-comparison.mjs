@@ -20,8 +20,17 @@ export async function checkRevisionComparison(ctx,cid) {
   const paper=root+'/workpaper/'+cid+'?rev='+rev;
   const pinned=paper+'&view=revision-comparison&prior='+prior+'&entry='+entry;
   const select=(s,v)=>evaluate('(()=>{const n='+q(s)+';n.value='+JSON.stringify(v)+';n.dispatchEvent(new Event("change",{bubbles:true}))})()');
+  const processTab=q('#tabs [data-tab=activity]');
+  const openProcess=async()=>{
+    const picker=q('#paper-view');
+    await evaluate('if ('+picker+'.getClientRects().length) {'+picker+'.value="activity";'+picker+
+      '.dispatchEvent(new Event("change"));} else '+processTab+'.click()');
+  };
   await navigate(paper);
-  await wait(visible('#revision-launch a'),'compare from the ordinary report');
+  await wait(processTab,'process menu');
+  assert.equal(await evaluate(q('#process-record')+'.hidden'),true);
+  await openProcess();
+  await wait(visible('#revision-launch a'),'compare from the process record');
   assert.equal(await evaluate('performance.getEntriesByType("resource").filter(e=>e.name.includes("/comparison/")).length'),0);
   await click('#revision-launch a');await wait(visible('#revision-entry'),'issued findings loaded');
   if (prior!==nearest) await select('#revision-prior',String(prior));
@@ -227,7 +236,9 @@ export async function checkRevisionComparison(ctx,cid) {
   }
   await size(ctx,390);await wait(visible('.revision-actions > #walk-launch'),'comparison footer');
   await input.click(q('.revision-actions > a'));
-  await wait(visible('#revision-launch a')+' && '+visible('#page-tools-toggle'),'collapse comparison and return feedback to the workpaper');
+  await wait(q('#revision-comparison')+'.hidden && '+visible('#page-tools-toggle'),'collapse comparison and return feedback to the workpaper');
+  await openProcess();
+  await wait(visible('#revision-launch a'),'comparison remains available from the process record');
   await navigate(paper+'&view=revision-comparison&prior='+prior+'&entry=new-H05-99999');
   await wait(q('.revision-body')+'?.textContent.includes("没有所选位置")','unknown entry stays unresolved');
   assert.equal(await evaluate(q('.revision-side')),null);

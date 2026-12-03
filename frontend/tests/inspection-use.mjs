@@ -20,9 +20,9 @@ export async function checkInspectionUse(ctx,cid) {
     assert.equal(await evaluate(q('[data-use-finding]')),null);
     console.log('PASS · R'+rev+' retains the issued receipt without a payment-use statement');return;
   }
-  await go(fixed);
+  await go(fixed+'&walktab=report&finding='+id);
   const section='[data-finding="'+id+'"]', summary=section+' .finding-disclosure > summary';
-  await wait(visible(summary),'ordinary workpaper');await click(summary);
+  await wait(visible(summary),'ordinary workpaper');
   const jump=section+' a[href*="view=payment-checks"][href*="stage='+id+'"]';
   await wait(visible(jump),'payment-use finding');await click(jump);
   await wait(q('#performance-index')+'?.open && '+visible(card),'issued payment-use statement');
@@ -220,7 +220,7 @@ export async function checkInspectionUse(ctx,cid) {
     }
     const after=await json(api);assert.deepEqual([after.status,after.rev,after.decisions,after.referrals],[task.status,task.rev,task.decisions,task.referrals]);
   }
-  await go(fixed+'&finding='+id);
+  await go(fixed+'&walktab=report&finding='+id);
   await wait(q('#trace-select')+'?.value==='+JSON.stringify(id),'payment finding in the evidence graph');
   const details='.trace-modes [data-mode="details"]';
   if (await evaluate(visible(details))) await click(details);
@@ -230,7 +230,7 @@ export async function checkInspectionUse(ctx,cid) {
   if (term) {
     await evaluate(q('#page-dialog')+'.close()');
     const stage=report.findings.find(f=>f.rule==='H04' && f.stage_approvers?.includes(term.id));
-    await go(fixed+'&finding='+stage.id);
+    await go(fixed+'&walktab=report&finding='+stage.id);
     await wait(q('#trace-select')+'?.value==='+JSON.stringify(stage.id),'contract names on the relevant payment condition');
     if (await evaluate(visible(details))) await click(details);
     await wait(visible(trace),'contract name clause on the scheduled installment');await click(trace);await located(false,term);

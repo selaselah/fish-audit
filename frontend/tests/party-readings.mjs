@@ -20,9 +20,9 @@ export async function checkPartyReadings(ctx,cid) {
     assert.deepEqual(await evaluate('Array.from('+q(card)+'.querySelectorAll("dd"),n=>n.textContent)'),[r.model_quote,r.quote]);
     assert.equal(await evaluate(q('#page-content .located')+'.dataset.fact'),r.model_ref);
   }
-  await go(path(rev));
-  const disclosure='[data-finding="'+f.id+'"] .finding-disclosure > summary';
-  await wait(visible(disclosure),'ordinary payment finding');await click(disclosure);
+  await go(path(rev)+'&walktab=report&finding='+f.id);
+  const disclosure='[data-finding="'+f.id+'"] > summary';
+  await wait(visible(disclosure),'ordinary payment finding');
   const ordinary='[data-finding="'+f.id+'"] .party-reading-jump';
   await wait(visible(ordinary),'party-line source on the payment finding');await click(ordinary);await opened(rev,r.state);
   await go(path(rev)+'&view=payment-checks&stage='+f.id);

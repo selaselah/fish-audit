@@ -142,9 +142,8 @@
       <div class="paper-actions" id="case-actions" hidden>
         <a class="back" id="case-back" href="#desk" aria-label="返回付款台账" title="返回付款台账"><i aria-hidden="true" class="ui-glyph ic-chevron-down"></i><span>返回</span></a>
         <div id="report-tools" hidden>
-          <nav class="tabs" aria-label="底稿视图" id="tabs"></nav>
-          <select id="paper-view" aria-label="底稿视图"></select>
-          <div class="report-versions"><span id="revision-launch" hidden></span><label class="version"><span>底稿版本</span> <select id="version" aria-label="底稿版本"></select></label></div>
+          <nav class="tabs" aria-label="付款审核视图" id="tabs"></nav>
+          <select id="paper-view" aria-label="付款审核视图"></select>
         </div>
         <button id="payment-chat-open" type="button" aria-label="打开 AI 质检与审核对话" aria-haspopup="dialog" aria-controls="payment-chat-drawer" hidden>AI 质检</button>
       </div>
@@ -163,7 +162,7 @@
     <nav class="payment-subnav" id="payment-subnav" aria-label="付款审核工具" hidden>
       <a href="#desk" id="payment-ledger-link">付款台账</a>
       <a href="#library" id="nav-library">证据检索</a>
-      <a href="#rules" id="nav-rules">规则依据</a>
+      <a href="#rules" id="nav-rules">规则</a>
     </nav>
     <section id="account" hidden>
       <div class="heading"><h1 id="account-title">企业工作区</h1></div>
@@ -240,7 +239,7 @@
         <div id="library-results" aria-live="polite"></div><div class="pager" id="library-pager"></div>
       </div>
     </section>
-    <section id="rules" hidden><a class="back" href="#desk">返回工作台</a><div class="heading"><div><h1>规则依据</h1></div></div><div id="catalog"></div></section>
+    <section id="rules" hidden><a class="back" href="#desk">返回工作台</a><div class="heading"><div><h1>规则</h1></div></div><div id="catalog"></div></section>
     <section id="case" hidden>
       <div id="case-paper">
       <div class="heading"><h1 id="case-title" data-case-field="提单标题" tabindex="-1"></h1><span id="case-status"></span></div>
@@ -267,6 +266,16 @@
       </button>
       <section id="supplement-family" class="panel" aria-label="补件往来" hidden></section>
       <section id="revision-comparison" class="panel" aria-label="履约版本对照" tabindex="-1" hidden></section>
+      <section id="process-record" class="panel" aria-labelledby="process-record-title" tabindex="-1" hidden>
+        <div class="process-record-head">
+          <h2 id="process-record-title">流程记录</h2>
+          <a id="process-rules" class="button" href="#rules">规则</a>
+        </div>
+        <div class="report-versions">
+          <label class="version">审核版本 <select id="version"></select></label>
+          <span id="revision-launch" hidden></span>
+        </div>
+      </section>
       <div id="case-panel"></div>
       </div>
       <aside id="payment-chat" aria-label="付款审核助手" hidden>

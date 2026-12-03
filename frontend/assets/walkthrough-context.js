@@ -53,7 +53,7 @@ export function captureContext(owner, element, pagePoint) {
   const inspection=document.getElementById('chat-inspection');
   if (context.screen==='case' && context.rev && inspection && !inspection.hidden) {
     const expanded=inspection.querySelectorAll('[data-chat-finding][open]');
-    const selected=element?.closest('#chat-inspection [data-chat-finding]') ||
+    const selected=(!element?.closest('.finding-body') && element?.closest('#chat-inspection [data-chat-finding]')) ||
       (!element && owner?.id==='payment-chat-drawer' && expanded.length===1?expanded[0]:null);
     const finding=selected && state.bundle?.report.findings.find(f=>f.id===selected.dataset.chatFinding);
     if (finding) return {screen:'case',case_id:context.case_id,rev:context.rev,tab:'report',

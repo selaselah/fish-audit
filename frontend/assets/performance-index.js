@@ -822,7 +822,7 @@ const PerformanceIndex = (() => {
       for (const row of checks.children) row.setAttribute('aria-pressed',String(row.dataset.check===selected));
       const heading=el('h3',checkLabel(item)); heading.id='scope-check-title';
       const complete=action('完整检查',()=>{
-        dialog.close(); revealPaperTarget(document.querySelector('.finding[data-finding="'+CSS.escape(item.id)+'"]'));
+        dialog.close(); PaymentChat.openInspection(item);
       },'text-button');
       const jump=specialist(item);
       if (jump) jump.addEventListener('click',()=>dialog.close(),{capture:true});

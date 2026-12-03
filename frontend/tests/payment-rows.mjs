@@ -38,9 +38,16 @@ export async function checkRowSwitch(ctx,cid,revision) {
       assert.equal(await evaluate('!!'+q('#payment-sheet .payment-sheet-head')),false);
     }
   }
+  async function inspectionIds() {
+    return evaluate(`(()=>{
+      const host=document.querySelector('#chat-inspection');
+      host.querySelector('[data-queue="all"]').click();
+      while (host.querySelector('.inspection-list > button')) host.querySelector('.inspection-list > button').click();
+      return [...host.querySelectorAll('[data-finding]')].map(el=>el.dataset.finding).sort();
+    })()`);
+  }
   async function checkLedger(row) {
-    const ids=await evaluate('[...document.querySelectorAll("#case-panel .findings-ledger [data-finding]")].map(el=>el.dataset.finding)');
-    assert.deepEqual(ids.toSorted(),[...row.checks,...(row.terms || [])].toSorted());
+    assert.deepEqual(await inspectionIds(),[...new Set([...row.checks,...(row.terms || [])])].sort());
     assert.equal(await evaluate('!!document.querySelector("#case-panel .performance-panel")'),false);
   }
   async function checkEvidence(row) {
@@ -128,7 +135,7 @@ export async function checkRowSwitch(ctx,cid,revision) {
   await input.click(q('.source-library .text-button'));await selected('');
   assert.equal(await evaluate('document.querySelectorAll("#case-panel [data-attachment]").length'),graph.documents.length);
   await selectPaperView(ctx,'report');
-  assert.equal(await evaluate('document.querySelectorAll("#case-panel .findings-ledger [data-finding]").length'),bundle.report.findings.length);
+  assert.deepEqual(await inspectionIds(),bundle.report.findings.map(f=>f.id).sort());
   await nav(last.key);await selected(last.key);
   await evaluate(activeTab+'.focus()');
   await input.key('ArrowLeft');await selected(rows.at(-2)?.key || '');
@@ -381,8 +388,8 @@ export async function checkContractAccountRows(ctx,cid) {
     await call('Page.navigate',{url:base+'&payrow='+key});
     if (f.status==='ok') continue;
     const finding='[data-finding="'+f.id+'"]';
-    await wait(q(finding+' .finding-disclosure > summary')+'?.getClientRects().length','issued account in row checks');
-    await input.click(q(finding+' .finding-disclosure > summary'));
+    await wait(q(finding+' > summary')+'?.getClientRects().length','issued account in row checks');
+    await input.click(q(finding+' > summary'));
     await input.click(q(selector+' > summary'));
     await wait(q(proof)+'?.getClientRects().length','row comparison expanded');
     await input.click(q(proof+' tbody tr:first-child button'));

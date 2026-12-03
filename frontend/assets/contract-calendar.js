@@ -128,7 +128,7 @@ const ContractCalendar = (() => {
       if (related.length) {
         jumps.append(el('small','引用此行'));
         for (const f of related) {
-          const button=action(f.stage.name+(f.rule==='H05'?'实付':''),()=>revealPaperTarget(document.querySelector('[data-finding="'+CSS.escape(f.id)+'"]')));
+          const button=action(f.stage.name+(f.rule==='H05'?'实付':''),()=>PaymentChat.openInspection(f));
           button.setAttribute('aria-label',button.textContent+'，'+statusName(f.status)+'，查看审计依据');
           button.dataset.calendarPhase=f.id; jumps.append(button);
         }

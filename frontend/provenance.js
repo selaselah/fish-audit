@@ -65,7 +65,7 @@ function lazyFold(title, build) {
 }
 
 function performanceJump(item,label) {
-  const button = action('', () => revealPaperTarget(document.querySelector('[data-finding="'+CSS.escape(item.id)+'"]')), 'performance-jump');
+  const button = action('', () => PaymentChat.openInspection(item), 'performance-jump');
   button.dataset.jumpFinding = item.id;
   button.setAttribute('aria-label',label+' · '+statusName(item.status)+'，查看依据');
   button.append(el('span',label),tag(item.status));

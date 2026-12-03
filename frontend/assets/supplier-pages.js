@@ -104,13 +104,16 @@ const SupplierPages = (() => {
       const related=[];
       if (p.signature_source && effect?.effect_review?.pdf_execution?.source===p.signature_source &&
           traceReferences(report.graph,effect).includes(p.signature_source)) {
-        related.push({id:effect.id,label:'同一原件的签署凭证',open:()=>revealPaperTarget(document.getElementById('pdf-signatures') ||
-          document.querySelector('[data-finding="'+CSS.escape(effect.id)+'"]'))});
+        related.push({id:effect.id,label:'同一原件的签署凭证',open:()=>{
+          const signatures=document.getElementById('pdf-signatures');
+          if (signatures) revealPaperTarget(signatures);
+          else PaymentChat.openInspection(effect);
+        }});
       }
       for (const f of report.findings) {
         if (!f.stage || !['H04','H05'].includes(f.rule) || !f.scope.includes(p.unit) || !traceReferences(report.graph,f).includes(p.id)) continue;
         related.push({id:f.id,label:f.stage.name+' · '+(f.rule==='H05'?'实付时点':'付款条件')+' · '+statusName(f.status),
-          open:()=>revealPaperTarget(document.querySelector('[data-finding="'+CSS.escape(f.id)+'"]'))});
+          open:()=>PaymentChat.openInspection(f)});
       }
       p.related=related;
     }

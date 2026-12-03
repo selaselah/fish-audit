@@ -208,6 +208,15 @@ export async function checkPaymentChat(ctx,id) {
     assert.ok(layout.toolbar && layout.inside && layout.left<=24 && Math.abs(layout.left-layout.right)<=1 && layout.overflow===0,
       'banner and full-width payment sheet at '+width+' '+JSON.stringify(layout));
     if (width<=1000) await input.click(q('#payment-chat-open'));
+    if (width===1440 || width===390) {
+      const finding=bundle.report.findings.find(f=>f.status==='risk') || bundle.report.findings[0];
+      const entry=q('#chat-inspection [data-finding="'+finding.id+'"]');
+      assert.equal(await evaluate('document.querySelectorAll("#case-panel [data-finding]").length'),0);
+      await evaluate('PaymentChat.openInspection(state.bundle.report.findings.find(f=>f.id==='+JSON.stringify(finding.id)+'))');
+      assert.ok(await evaluate(entry+'?.open && !!'+entry+'.querySelector(".finding-body") && document.activeElement==='+entry+'.querySelector("summary")'));
+      assert.ok(await evaluate(entry+'.querySelector(".finding-body .muted").textContent.includes('+JSON.stringify(finding.basis)+')'));
+      assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'));
+    }
     await wait(turns+'.children.length==='+saved.turns.length,'combined saved history');
     await evaluate(field+'.value='+JSON.stringify(draft)+';'+field+'.dispatchEvent(new Event("input"));window.savedThread=document.querySelector("#chat-turns").firstChild;window.chatReads=performance.getEntriesByType("resource").filter(e=>e.name.includes("/chat?")).length');
     if (width<=1000) await input.key('Escape');

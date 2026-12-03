@@ -115,9 +115,9 @@ export async function checkRetestReference(ctx,cid) {
     assert.equal(await evaluate(q('[data-retest-finding]')),null);
     console.log('PASS · R'+rev+' historical finding retains its issued evidence');return;
   }
-  await go(fixed);
+  await go(fixed+'&walktab=report&finding='+id);
   const section='[data-finding="'+id+'"]', summary=section+' .finding-disclosure > summary';
-  await wait(visible(summary),'receipt in the findings ledger');await click(summary);
+  await wait(visible(summary),'receipt in the findings ledger');
   const jump=section+' a[href*="view=payment-checks"][href*="stage='+id+'"]';
   await wait(visible(jump),'receipt citation on the ordinary workpaper');await click(jump);
   await wait(q('#performance-index')+'?.open && '+visible(card),'matching receipt, revision and installment');
@@ -129,7 +129,7 @@ export async function checkRetestReference(ctx,cid) {
     assert.equal(plan.status,'missing');assert.notEqual(c.status,'ok');
     const hold=await evaluate(q(schedule)+'.innerText');
     for (const part of ['付款安排待核','约定 '+review.declared+' 期','列出 '+review.listed+' 期','合计 '+review.share_total+'%','R'+rev,'H03']) assert.ok(hold.includes(part),part);
-    assert.equal(await evaluate(q(schedule)+'.href'),fixed+'&finding='+plan.id);
+    assert.equal(await evaluate(q(schedule)+'.href'),fixed+'&walktab=report&finding='+plan.id);
     assert.equal((await evaluate(q(card+' .quality-heading > span')+'.textContent')).includes('风险'),c.status==='risk');
   } else assert.equal(await evaluate(q(schedule)),null);
   const cited=card+'-citation';
@@ -263,7 +263,7 @@ export async function checkRetestReference(ctx,cid) {
     await click(saved);
     await wait(visible(target)+' && '+q(target)+'.classList.contains("walk-mark")','return to the pinned receipt control');
     if (review) {
-      assert.equal(await evaluate(q(target)+'.href'),fixed+'&finding='+plan.id);
+      assert.equal(await evaluate(q(target)+'.href'),fixed+'&walktab=report&finding='+plan.id);
       await click(card+'-terms');
     }
     await original(folded,async fact=>{

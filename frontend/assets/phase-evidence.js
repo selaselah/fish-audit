@@ -97,7 +97,7 @@ const PhaseEvidence = (() => {
       return matches.length===1 ? matches[0] : null;
     }
     function inspect(item) {
-      return ()=>revealPaperTarget(document.querySelector('[data-finding="'+CSS.escape(item.id)+'"]'));
+      return ()=>PaymentChat.openInspection(item);
     }
     function point(key,label,icon,status,fact,actionIfMissing,caption) {
       checkpoints.push({key,label,icon,status,caption,open:original(fact) || actionIfMissing});

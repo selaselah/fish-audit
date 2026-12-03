@@ -13,16 +13,11 @@ const PaymentReviewLog=(()=>{
     return bundle.report.findings.filter(f=>f.status!=='ok' && states[f.id]?.action!=='review');
   }
   function address(bundle) {return Team.cases()+'/'+bundle.report.case_id+'/reports/'+bundle.rev+'/review-log';}
-  function goToFinding(item) {
-    if ($('#payment-chat-drawer').open) $('#payment-chat-drawer').close();
-    PaymentRows.reveal('');state.tab='report';PaymentRows.pinTab('report');renderCase(true);
-    revealPaperTarget($('#case-panel [data-finding="'+CSS.escape(item.id)+'"]'));
-  }
   function notice(items,dialog) {
     return box('review-gate',el('span','整笔还有 '+items.length+' 项待复核，通过前需逐项记录依据。'),
       action('查看待复核项',()=>{
         $('#'+dialog).close();
-        if (!PaymentChat.openInspection(items[0])) goToFinding(items[0]);
+        PaymentChat.openInspection(items[0]);
       },'text-button'));
   }
   function open(item,kind) {
@@ -140,5 +135,5 @@ const PaymentReviewLog=(()=>{
     queueMicrotask(()=>{if (panel.isConnected) load();});
     return panel;
   }
-  return {bind,open,pending,writable,goToFinding,notice,findingControls,historyPanel};
+  return {bind,open,pending,writable,notice,findingControls,historyPanel};
 })();

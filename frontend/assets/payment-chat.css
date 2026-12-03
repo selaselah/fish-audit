@@ -213,3 +213,8 @@ button.chat-more,#chat-older { min-height:34px; padding:3px 1px; font-size:.8rem
   #chat-question { font-size:1rem; }
   #chat-send { width:44px; height:44px; }
 }
+
+.inspection-list .finding-body { min-width:0; }
+.inspection-list .finding-body > * + * { margin-block-start:8px; }
+.inspection-list .finding-body table { display:block; max-width:100%; overflow-x:auto; }
+.inspection-list .expert-group .chat-disclosure { padding-inline-start:8px; }

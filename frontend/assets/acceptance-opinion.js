@@ -136,7 +136,7 @@ const AcceptanceOpinion = (() => {
       const fact=printedQuality(accepted,notes,graph);
       if (fact?.field==='measured_result') card.dataset.measuredRef=fact.id;
       if (fact) card.append(paper({unit:fact.unit || fact.doc,doc:fact.doc,page:fact.page,line:fact.source_line.number,quote:fact.quote,facts:[fact.id]},fact));
-      else card.append(action('查看验收核对项',()=>revealPaperTarget(document.querySelector('[data-finding="'+CSS.escape(accepted.id)+'"]')),'ref'));
+      else card.append(action('查看验收核对项',()=>PaymentChat.openInspection(accepted),'ref'));
       root.append(card);
     }
     const stops=ReleaseEvidence.stops(phase,notes,graph), release=opinion.release;

@@ -20,6 +20,7 @@ const PaymentDocuments=(()=>{
     return allowed?found.filter(f=>allowed.has(f.id)):found;
   }
   function openPeriod() {
+    PaymentChat.closeInspectionDrawer();
     state.tab='evidence';PaymentRows.pinTab('evidence');renderCase(true);
     const tab=$('.payment-documents [data-application-view]');
     if (!tab) return;

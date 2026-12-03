@@ -15,6 +15,7 @@ const PaymentRows = (() => {
   const accountSuffix=value=>accountDigits(value).slice(-4);
 
   function openSource(line,account=false) {
+    PaymentChat.closeInspectionDrawer();
     if (line) reveal(String(line));
     const source=document.getElementById(line?'payment-recipient-'+line:'payment-request-summary');
     if (!source || source.hidden) return;
@@ -415,7 +416,8 @@ const PaymentRows = (() => {
     const sheet=$('#payment-original');
     const lastPage=sheet.dataset.reviewPage, key=scope()?.key;
     const field=tab==='evidence'?AttachmentPreview.remembered(state.bundle.report.graph,key):null;
-    const saved=field && (!lastPage || field.split('/').slice(0,2).join('/')===lastPage)?field:(tab==='report' && sheet.dataset.reviewFact) || lastPage;
+    const saved=tab==='evidence'?(field && (!lastPage || field.split('/').slice(0,2).join('/')===lastPage)?field:lastPage):
+      tab==='report'?(sheet.dataset.reviewFact || lastPage):null;
     pin(state.detail.id,state.bundle.rev,key,tab,preview || saved);
   }
   return {render,clear,reveal,scope,wholeButton,pinTab,accountTable,contractAccount,openSource};

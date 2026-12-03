@@ -132,7 +132,7 @@ const WordSigning = (() => {
         phaseBox.append(el('small','引用此行'));
         for (const f of linked) {
           const label=f.stage.name+(f.rule==='H05'?'实付':'');
-          const jump=action(label,()=>revealPaperTarget(document.querySelector('[data-finding="'+CSS.escape(f.id)+'"]')),'word-phase');
+          const jump=action(label,()=>PaymentChat.openInspection(f),'word-phase');
           jump.dataset.wordPhase=f.id; jump.setAttribute('aria-label',label+' · '+statusName(f.status)+'，查看审计依据');
           phaseBox.append(jump);
         }

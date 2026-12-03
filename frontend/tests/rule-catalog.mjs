@@ -63,5 +63,41 @@ export async function checkRuleCatalog(ctx) {
   assert.equal(await evaluate('Boolean('+q('.catalog-official')+')'),false);
   await change(getSource,'receipt');
   assert.equal(await evaluate(q('.catalog-official')+'.href'),policy.sources.receipt.url);
+  if (process.env.AUDIT_TEST_RULE_WRITES==='1') {
+    const name='演练人工规则 '+crypto.randomUUID();
+    const form=q('.catalog-rule-form'), heading=q('.catalog-detail h2');
+    const click=selector=>evaluate(q(selector)+'.click()');
+    let id;
+    try {
+      await evaluate('[...document.querySelectorAll(".catalog-toolbar button")].find(b=>b.textContent==="新增人工规则").click()');
+      await input(q('.catalog-rule-form [name=name]'),name);
+      await input(q('.catalog-rule-form [name=basis]'),'逐项核对附件。');
+      await click('.catalog-rule-form [type=submit]');
+      await wait(heading+'?.textContent==='+JSON.stringify(name),'created manual rule');
+      id=await evaluate(current+'.dataset.record');
+      await call('Page.reload',{});
+      await wait(heading+'?.textContent==='+JSON.stringify(name),'persisted manual rule');
+      await input(search,name);
+      assert.equal(await evaluate(option+'.options.length'),1);
+      await click('.catalog-edit-rule');
+      await input(q('.catalog-rule-form [name=basis]'),'按收款行核对附件。');
+      await click('.catalog-rule-form [type=submit]');
+      await wait(q('.catalog-basis')+'?.textContent==="按收款行核对附件。"','updated manual rule');
+      const stale=await fetch(root+'/api/rules/'+id,{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({revision:1})});
+      assert.equal(stale.status,409);
+      await click('.catalog-delete-rule');
+      await wait(form,'deletion confirmation');
+      await click('.catalog-rule-form [type=submit]');
+      await wait(heading+'?.textContent!=='+JSON.stringify(name),'deleted manual rule');
+      const {rules}=await (await fetch(root+'/api/rules')).json();
+      assert.ok(!rules.some(rule=>rule.id===id));
+      console.log('PASS · create, search, reload, edit, stale write rejection and delete manual rules');
+    } finally {
+      const {rules}=await (await fetch(root+'/api/rules')).json();
+      const remaining=rules.find(rule=>rule.name===name);
+      if (remaining) await fetch(root+'/api/rules/'+remaining.id,{method:'DELETE',
+        headers:{'content-type':'application/json'},body:JSON.stringify({revision:remaining.revision})});
+    }
+  }
   console.log('PASS · '+policy.rules.length+' procedures, '+Object.keys(policy.sources).length+' sources, search, saved selection, reverse lookup and six viewports');
 }

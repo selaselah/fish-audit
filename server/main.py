@@ -46,7 +46,7 @@ from review import review_text
 from report_comparison import compare as compare_reports
 import signature_purposes
 from rule_replay import RulesUnavailable, replay_from_git
-from storage import Store, encode, stamp
+from storage import Store, authorize_write, encode, stamp
 from walkthrough import PREVIEW_REF, append_reply, list_notes, save_note
 from workbench import inbox, search_evidence
 
@@ -302,6 +302,10 @@ def create_app(store, worker):
             if not re.fullmatch(r"[A-Z][0-9]{2}-[1-9][0-9]*", ref) or "rev" not in args or "fact" in args:
                 raise CaseError("请选择有效的底稿版本和程序发现。", 400)
             args["finding"] = ref
+            if request.args.get("walktab") == "report":
+                if len(request.args.getlist("walktab")) != 1:
+                    raise CaseError("请选择一项付款审核视图。", 400)
+                args["walktab"] = "report"
         if "view" in request.args:
             view = request.args["view"]
             if view not in ("replay", "execution", "revision-comparison", "board-decision", "warranty-register", "warranty-certificate", "addendum-signing", "reinspection", "inspection", "entities", "trial", "contract-pages", "signatures", "contract-signing-form", "calendar", "suppliers", "acceptance-comments", "contract-comments", "acceptance-limits", "payment-acceptance", "signer-timing", "payment-proof", "payment-release", "contract-checks", "acceptance-checks", "payment-checks") or set(args)!={"rev"}:
@@ -457,8 +461,70 @@ def create_app(store, worker):
 
     @app.get("/api/controls")
     def controls():
-        return jsonify(**VERSION, profiles=PROFILES, fields=FIELDS, rules=[{"id": key, "name": value[0], "basis": value[1]}
-                                        for key, value in CATALOG.items()])
+        return jsonify(**VERSION, profiles=PROFILES, fields=FIELDS, rules=[
+            {"id": key, "name": name, "basis": basis} for key, (name, basis) in CATALOG.items()
+        ])
+
+    @business.get("/rules")
+    def workspace_rules():
+        with store.connect() as db:
+            rows = db.execute(
+                "SELECT id,name,basis,revision FROM workspace_rules WHERE workspace=? ORDER BY name,id", (g.workspace,)
+            ).fetchall()
+        saved = {row["id"]: dict(row) for row in rows}
+        rules = [{**saved.pop(key, {"id": key, "name": name, "basis": basis, "revision": 0}), "manual": False}
+                 for key, (name, basis) in CATALOG.items()]
+        rules.extend({**row, "manual": True} for row in saved.values())
+        return jsonify(rules=rules, can_manage=g.role == "admin")
+
+    @business.post("/rules")
+    @business.route("/rules/<rule_id>", methods=["PUT", "DELETE"])
+    def change_workspace_rule(rule_id=None):
+        if g.role != "admin":
+            raise CaseError("只有工作区管理员可以维护规则。", 403)
+        body = json_body()
+        creating = request.method == "POST"
+        deleting = request.method == "DELETE"
+        built_in = rule_id in CATALOG
+        if not creating:
+            if not built_in and not re.fullmatch(r"manual-[a-f0-9]{32}", rule_id):
+                raise CaseError("未找到此规则。", 404)
+            if built_in and deleting:
+                raise CaseError("系统规则可以编辑说明。", 409)
+            revision = body.get("revision")
+            if type(revision) is not int or not (0 if built_in else 1) <= revision < 2**53 - 1:
+                raise CaseError("请重新打开规则后再操作。", 400)
+        if not deleting:
+            fields = {}
+            for key, label, limit in (("name", "规则名称", 100), ("basis", "检查要求", 5000)):
+                value = body.get(key)
+                if not isinstance(value, str):
+                    raise CaseError(f"请填写{label}。", 400)
+                fields[key] = text_field(value, label, limit)
+        actor = g.actor["id"] if g.actor else None
+        with store.connect(True) as db:
+            if authorize_write(db, g.workspace, actor) != "admin":
+                raise CaseError("只有工作区管理员可以维护规则。", 403)
+            if creating:
+                rule_id = "manual-" + uuid.uuid4().hex
+                revision = 1
+                db.execute("INSERT INTO workspace_rules(workspace,id,name,basis,revision) VALUES (?,?,?,?,?)",
+                           (g.workspace, rule_id, fields["name"], fields["basis"], revision))
+            else:
+                key = (g.workspace, rule_id)
+                current = db.execute("SELECT revision FROM workspace_rules WHERE workspace=? AND id=?", key).fetchone()
+                if current is None and not built_in:
+                    raise CaseError("未找到此规则。", 404)
+                if (current["revision"] if current else 0) != revision:
+                    raise CaseError("规则已更新，请刷新后再操作。", 409)
+                if deleting:
+                    db.execute("DELETE FROM workspace_rules WHERE workspace=? AND id=?", key)
+                    return jsonify(id=rule_id)
+                revision += 1
+                db.execute("""INSERT INTO workspace_rules(workspace,id,name,basis,revision) VALUES (?,?,?,?,?)
+                              ON CONFLICT(workspace,id) DO UPDATE SET name=excluded.name,basis=excluded.basis,
+                              revision=excluded.revision""", (*key, fields["name"], fields["basis"], revision))
+        return jsonify(rule={"id": rule_id, **fields, "revision": revision, "manual": not built_in}), 201 if creating else 200
 
     @business.get("/cases")
     def cases():

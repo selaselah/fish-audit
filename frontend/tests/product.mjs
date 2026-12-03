@@ -394,27 +394,29 @@ export async function checkReviewDesign({root,call,evaluate,wait}, caseId) {
   await wait('!document.querySelector("#case-preview").open && !document.querySelector("#preview-body").childElementCount','dismiss and clear preview');
   assert.equal(await evaluate('document.activeElement.dataset.previewCase'),caseId);
   await evaluate(peek+'.click()');
-  const firstPriority = 'document.querySelector('+JSON.stringify(priorityLinks)+')';
+  const firstPriority='document.querySelector('+JSON.stringify(priorityLinks)+')';
   await wait(firstPriority,'reopen priority list');
   await evaluate(firstPriority+'.closest("details")?.querySelector("summary").click();'+firstPriority+'.click()');
-  await wait('!document.querySelector("#case-preview").open && !document.querySelector("#case").hidden && !!document.querySelector("#trace-select")','preview to evidence trail');
-  assert.equal(await evaluate('document.querySelector("#trace-select").value'),priority[0].id);
+  const activeFinding='document.activeElement.closest("[data-finding]")';
+  await wait('!document.querySelector("#case-preview").open && document.querySelector("#trace-select")?.value==='+JSON.stringify(priority[0].id),'preview to evidence trail');
   await call('Page.navigate',{url:root+'/workpaper/'+caseId+'?rev=7'});
-  await wait('!!document.querySelector(".finding-disclosure")','condensed R7 workpaper');
-  assert.equal(await evaluate('document.querySelectorAll(".finding-disclosure[open]").length'),0);
-  for (const key of ['all','issue','risk','missing','ok']) {
-    const filtered = key==='all' ? report.findings : report.findings.filter(f=>f.status===key);
-    const control = 'document.querySelector('+JSON.stringify('[data-finding-filter="'+key+'"]')+')';
-    assert.equal(await evaluate(control+'.querySelector("strong").textContent'),String(filtered.length));
-    if (!filtered.length) { assert.equal(await evaluate(control+'.disabled'),true); continue; }
-    await evaluate(control+'.click()');
-    assert.deepEqual(await evaluate('[...document.querySelectorAll(".finding:not([hidden])")].map(r=>r.dataset.finding)'),filtered.map(f=>f.id));
+  await wait('!!document.querySelector("#chat-inspection .finding-disclosure")','condensed R7 workpaper');
+  assert.equal(await evaluate('document.querySelectorAll(".finding-disclosure[open], #case-panel [data-finding]").length'),0);
+  const select='document.querySelector('+JSON.stringify('#chat-inspection .inspection-list-head select')+')';
+  await evaluate('document.querySelector("#chat-inspection [data-queue=all]").click()');
+  for (const key of ['','issue','risk','missing','ok']) {
+    const filtered = key ? report.findings.filter(f=>f.status===key) : report.findings;
+    if (key) assert.ok((await evaluate(select+'.querySelector(\"option[value='+key+']\").textContent')).endsWith(' · '+filtered.length));
+    await evaluate(select+'.value='+JSON.stringify(key)+';'+select+'.dispatchEvent(new Event("change"));'+
+      'while(document.querySelector(".inspection-list > button"))document.querySelector(".inspection-list > button").click()');
+    assert.deepEqual(await evaluate('[...document.querySelectorAll("#chat-inspection [data-finding]")].map(r=>r.dataset.finding).sort()'),filtered.map(f=>f.id).sort());
   }
   const issue = report.findings.find(f=>f.status==='issue');
   await evaluate('document.querySelector(".priority-findings button").click()');
-  assert.equal(await evaluate('document.activeElement.dataset.finding'),issue.id);
-  assert.equal(await evaluate('document.activeElement.querySelector(".finding-disclosure[open] .finding-detail").innerText'),issue.detail);
-  assert.equal(await evaluate('document.querySelector("[data-finding-filter=all]").getAttribute("aria-pressed")'),'true');
+  assert.equal(await evaluate(activeFinding+'.dataset.finding'),issue.id);
+  assert.equal(await evaluate(activeFinding+'.querySelector(".finding-detail").innerText'),issue.detail);
+  assert.equal(await evaluate('document.querySelector("#chat-inspection [data-queue=pending]").getAttribute("aria-pressed")'),'true');
+  await evaluate('PaymentChat.closeInspectionDrawer()');
   const phases = report.findings.filter(f=>f.rule==='H04' && f.stage);
   assert.deepEqual(await evaluate('[...document.querySelectorAll(".share-strip span")].map(s=>Number(getComputedStyle(s).flexGrow))'),phases.map(f=>Number(f.stage.share)));
   assert.equal(await evaluate('document.querySelector(".phase-choice[aria-selected=true]").dataset.phaseChoice'),phases.find(f=>f.status!=='ok').id);

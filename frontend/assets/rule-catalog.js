@@ -70,19 +70,23 @@ const RuleCatalog = (() => {
     if (entries.length!==refs.length) panes.push(el('p','此版底稿有制度条目待核。','small'));
     return panes;
   }
-  function render(data,params) {
+  function render(data,params,workspace) {
+    const allRules=workspace?.rules || data.rules;
+    const ruleUrl=Team.apiPath('/rules');
+    const canManage=workspace?.can_manage;
     const sources=data.sources || (data.background?{background:data.background}:{});
     const mappings=data.rule_sources || {};
-    const rules=new Map(data.rules.map(rule=>[rule.id,rule]));
+    const rules=new Map(allRules.map(rule=>[rule.id,rule]));
     const all={
-      rule:data.rules.map(r=>({key:r.id,title:r.name,search:[r.id,r.name,r.basis,...(mappings[r.id] || [])
+      rule:allRules.map(r=>({key:r.id,title:r.name,code:r.manual?'人工':r.id,search:[r.id,r.name,r.basis,r.manual?'人工规则':'',...(mappings[r.id] || [])
         .map(id=>sources[id]).filter(Boolean).map(s=>s.title+' '+(s.locator || ''))].join(' ')})),
       source:Object.entries(sources).map(([key,s])=>({key,title:s.title,sub:s.locator,search:[s.title,s.locator,s.edition,s.summary,s.scope].filter(Boolean).join(' ')}))
     };
-    const label={rule:'检查程序',source:'制度出处'};
+    const label={rule:'全部规则',source:'制度出处'};
     let mode=!params.has('rule') && (params.has('source') || params.get('tab')==='sources')?'source':'rule';
     let selected=params.get(mode), sourceKey=mode==='rule'?params.get('source'):null;
     const root=box('catalog-browser'), modes=box('catalog-modes');
+    const create=canManage?action('新增人工规则',()=>edit()):null;
     modes.setAttribute('role','group'); modes.setAttribute('aria-label','浏览内容');
     const release=el('details','','catalog-policy'), version=el('summary','当前规则 '+data.version,'catalog-release');
     const profiles=Object.values(data.profiles || {});
@@ -93,6 +97,7 @@ const RuleCatalog = (() => {
       release.append(box('catalog-module-list',el('strong','业务模块'),modules));
     }
     const toolbar=box('catalog-toolbar',modes,profiles.length?release:el('span',version.textContent,'catalog-release'));
+    if (create) toolbar.append(create);
     const filter=el('input'); filter.type='search'; filter.placeholder='搜编号、关键词或条文';
     filter.setAttribute('aria-label','检索当前目录'); filter.maxLength=120; filter.value=(params.get('q') || '').slice(0,120);
     const search=box('catalog-search',glyph('search'),filter);
@@ -114,6 +119,39 @@ const RuleCatalog = (() => {
       if (mode==='rule' && sourceKey) query.set('source',sourceKey);
       history.replaceState(history.state,'',Team.hash('rules')+(query.size?'?'+query:''));
     }
+    async function saveRule(rule,method,body) {
+      const result=await api(rule?ruleUrl+'/'+rule.id:ruleUrl,{
+        method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+      });
+      if (!root.isConnected || Team.route().page!=='rules' || Team.apiPath('/rules')!==ruleUrl) return;
+      const query=new URLSearchParams();
+      if (result.rule) query.set('rule',result.rule.id);
+      history.replaceState(history.state,'',Team.hash('rules')+(query.size?'?'+query:''));
+      await refresh();
+      $('#catalog .catalog-detail h2')?.focus();
+    }
+    function edit(rule) {
+      const form=el('form','','catalog-rule-form');
+      const name=Team.field(form,'规则名称','name',{max:100});
+      const basis=el('textarea');basis.name='basis';basis.required=true;basis.maxLength=5000;basis.rows=6;
+      const label=el('label',rule && !rule.manual?'规则说明':'检查要求');label.append(basis);form.append(label);
+      name.value=rule?.name || '';basis.value=rule?.basis || '';
+      Team.submit(form,'保存规则',fields=>saveRule(rule,rule?'PUT':'POST',{
+        ...fields,...(rule?{revision:rule.revision}:{}),
+      }));
+      form.append(action('取消',()=>{show();(detail.querySelector('.catalog-edit-rule') || create)?.focus();},'text-button'));
+      detail.replaceChildren(el('h2',rule?'编辑规则':'新增人工规则'),form);
+      if (rule && !rule.manual) form.prepend(el('p','保存后更新本工作区的规则说明。','small'));
+      name.focus();
+    }
+    function confirmDelete(rule) {
+      const form=el('form','','catalog-rule-form');
+      Team.submit(form,'确认删除',()=>saveRule(rule,'DELETE',{revision:rule.revision}));
+      const cancel=action('取消',()=>{show();detail.querySelector('.catalog-delete-rule')?.focus();},'text-button');
+      form.append(cancel);
+      detail.replaceChildren(el('h2','删除人工规则'),el('p',rule.name),form);
+      cancel.focus();
+    }
     function show() {
       const row=rows.find(r=>r.key===selected);
       detail.replaceChildren();
@@ -125,7 +163,7 @@ const RuleCatalog = (() => {
       detail.dataset.record=row.key;
       if (mode==='source') {
         detail.append(sourceDetail(sources[row.key]));
-        const users=data.rules.filter(r=>mappings[r.id]?.includes(row.key));
+        const users=allRules.filter(r=>mappings[r.id]?.includes(row.key));
         if (users.length) {
           const select=el('select'); select.setAttribute('aria-label','查看引用此出处的检查程序');
           const placeholder=el('option','查看引用程序（'+users.length+'）'); placeholder.value='';select.append(placeholder);
@@ -141,8 +179,15 @@ const RuleCatalog = (() => {
         return;
       }
       const rule=rules.get(row.key);
-      detail.append(box('catalog-rule-head',el('span',row.key,'catalog-rule-code'),el('h2',rule.name)),
+      const heading=el('h2',rule.name);heading.tabIndex=-1;
+      detail.append(box('catalog-rule-head',el('span',rule.manual?'人工规则':row.key,'catalog-rule-code'),heading),
         el('p',rule.basis,'catalog-basis'));
+      if (rule.manual) detail.append(el('p','供人工复核时参考。','small'));
+      if (canManage) {
+        const controls=box('catalog-rule-actions',action('编辑',()=>edit(rule),'catalog-edit-rule'));
+        if (rule.manual) controls.append(action('删除',()=>confirmDelete(rule),'catalog-delete-rule'));
+        detail.append(controls);
+      }
       const entries=(mappings[row.key] || []).filter(id=>sources[id]).map(id=>[id,sources[id]]);
       if (entries.length) detail.append(sourceChooser(entries,null,sourceKey,key=>{sourceKey=key;address();}));
     }
@@ -159,6 +204,7 @@ const RuleCatalog = (() => {
       if (userAction) address();
     }
     function populate(unknown=false) {
+      if (create) create.hidden=mode!=='rule';
       for (const b of modes.children) b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
       const terms=filter.value.normalize('NFKC').trim().toLowerCase().split(/\s+/).filter(Boolean);
       rows=all[mode].filter(r=>terms.every(t=>r.search.normalize('NFKC').toLowerCase().includes(t)));
@@ -166,7 +212,7 @@ const RuleCatalog = (() => {
       for (const [i,row] of rows.entries()) {
         const button=action('',()=>{sourceKey=null;select(row.key,true);},'catalog-row');
         button.setAttribute('role','option');
-        if (mode==='rule') button.append(el('span',row.key,'catalog-code'));
+        if (mode==='rule') button.append(el('span',row.code,'catalog-code'));
         button.append(box('catalog-row-copy',el('strong',row.title),...(row.sub?[el('small',row.sub)]:[])));
         button.addEventListener('keydown',event=>{
           const to={ArrowDown:Math.min(i+1,rows.length-1),ArrowUp:Math.max(i-1,0),Home:0,End:rows.length-1}[event.key];
@@ -174,7 +220,7 @@ const RuleCatalog = (() => {
           event.preventDefault(); sourceKey=null;select(rows[to].key,true);list.children[to].focus();
         });
         list.append(button);
-        const option=el('option',mode==='rule'?row.key+' · '+row.title:[row.title,row.sub].filter(Boolean).join(' · '));
+        const option=el('option',mode==='rule'?row.code+' · '+row.title:[row.title,row.sub].filter(Boolean).join(' · '));
         option.value=row.key;compact.append(option);
       }
       results.value=terms.length?'匹配 '+rows.length+' / '+all[mode].length+' 项':'';

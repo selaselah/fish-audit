@@ -58,7 +58,7 @@ const PdfSignatures = (() => {
       const links=box('pdf-related',el('small','引用此凭证'));
       for (const f of related) {
         const label=f.stage.name+(f.rule==='H05'?'实付':'');
-        const button=action(label,()=>revealPaperTarget(document.querySelector('[data-finding="'+CSS.escape(f.id)+'"]')),'word-phase');
+        const button=action(label,()=>PaymentChat.openInspection(f),'word-phase');
         button.dataset.pdfPhase=f.id; button.setAttribute('aria-label',label+' · '+statusName(f.status)+'，查看审计依据'); links.append(button);
       }
       root.append(links);
