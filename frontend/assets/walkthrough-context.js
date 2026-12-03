@@ -131,6 +131,8 @@ function capturePosition(owner, element, pagePoint) {
       if (selected) context.row=String([...selected.parentElement.children].indexOf(selected)+1);
       const source=document.querySelector('.claim-original [aria-pressed=true]')?.dataset.ref;
       if (source) context.source=source;
+      const workbook=document.querySelector('.sheet-reader[data-sheet][data-cell]')?.dataset;
+      if(source && workbook?.source===source) {context.sheet=workbook.sheet;context.cell=workbook.cell;}
       if (route.params.has('stage')) context.stage=route.params.get('stage');
     }
     if (screen==='contract') context.contract_id=route.page.split('/')[1];
@@ -416,7 +418,9 @@ export function describeContext(c) {
     c.anchor?.startsWith('quality-') && '验收款核对 '+c.params.stage);
   const limits=c.params?.view==='acceptance-limits' && '验收限值对照';
   const paymentRow=c.payrow && (/^[0-9]+$/.test(c.payrow)?'付款行 '+c.payrow:'付款凭证 '+c.payrow);
-  return [screen, deskQueues[c.queue], c.example || sections[c.section], edition, paymentRow, caseTabs[c.tab], board, receipt, signing, limits, dialogs[c.dialog],
+  const expense=c.screen==='reimbursements' && c.row && '费用 '+c.row;
+  const cell=c.sheet && c.cell && '工作表 '+c.sheet+' · '+c.cell;
+  return [screen, deskQueues[c.queue], c.example || sections[c.section], edition, paymentRow, expense, cell, caseTabs[c.tab], board, receipt, signing, limits, dialogs[c.dialog],
     c.doc && (c.doc+' · 第 '+c.page+' 页'), c.line && '第 '+c.line+' 行', c.target, c.page_point && pointLabel(c.page_point)].filter(Boolean).join(' › ');
 }
 export function returnUrl(c, workspace) {
@@ -437,6 +441,7 @@ export function returnUrl(c, workspace) {
     if (c.version) params.set('v',c.version);
     if (c.row) params.set('row',c.row);
     if (c.source) params.set('source',c.source);
+    if (c.sheet && c.cell) {params.set('sheet',c.sheet);params.set('cell',c.cell);}
     if (c.stage) params.set('stage',c.stage);
     return base+path+detail+(params.size?'?'+params:'');
   }

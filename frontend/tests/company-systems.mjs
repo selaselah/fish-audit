@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {join} from 'node:path';
 import {writeFile} from 'node:fs/promises';
-import {browserInput,openPageTools,size} from './review-screen.mjs';
+import {execFileSync} from 'node:child_process';
+import {browserInput,openFeedback,openPageTools,size} from './review-screen.mjs';
 
 export async function checkCompanySystems(ctx,enterprise) {
   const {root,call,evaluate,wait}=ctx, q=selector=>'document.querySelector('+JSON.stringify(selector)+')';
@@ -17,6 +18,7 @@ export async function checkCompanySystems(ctx,enterprise) {
     return (await call('Page.printToPDF',{preferCSSPageSize:true})).data;
   }
   const ticket=await receipt('去程车票','52.50',1),material=await receipt('现场耗材','18.02',2);
+  const workbook=execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',['server/tests/workbook_fixture.py'],{encoding:'utf8'}).trim();
   async function shot(name) {
     if (!process.env.AUDIT_COMPANY_SCREENSHOTS) return;
     const pic=await call('Page.captureScreenshot',{format:'png'});
@@ -69,6 +71,7 @@ export async function checkCompanySystems(ctx,enterprise) {
     const pdf=base64=>Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
     transfer.items.add(new File([pdf(${JSON.stringify(ticket)})],'去程.pdf',{type:'application/pdf'}));
     transfer.items.add(new File([pdf(${JSON.stringify(material)})],'耗材.pdf',{type:'application/pdf'}));
+    transfer.items.add(new File([pdf(${JSON.stringify(workbook)})],'现场账簿.xlsx'));
     files.files=transfer.files;files.dispatchEvent(new Event('change',{bubbles:true}));
     form.elements.title.value='现场验收差旅';form.elements.department.value='实施组';
     [...form.querySelectorAll('button')].find(b=>b.textContent==='添加费用行').click();
@@ -77,6 +80,7 @@ export async function checkCompanySystems(ctx,enterprise) {
       rows[i].querySelector('[name=description]').value=['车票','耗材'][i];rows[i].querySelector('[name=spent_on]').value='2026-12-02';
       const amount=rows[i].querySelector('[name=amount]');amount.value=['52.50','18.02'][i];amount.dispatchEvent(new Event('input',{bubbles:true}));
       rows[i].querySelectorAll('input[type=checkbox]')[i].click();
+      if(i===1) rows[i].querySelectorAll('input[type=checkbox]')[2].click();
     }
     return form.reportValidity();
   })()`).then(valid=>assert.equal(valid,true));
@@ -118,8 +122,33 @@ export async function checkCompanySystems(ctx,enterprise) {
   await evaluate(q('#page-tools')+'.open=false;'+q('.claim-reader-dialog')+'.close()');
   assert.match(await evaluate(q('.claim-original')+'.textContent'),/耗材.pdf/);
   assert.equal(await evaluate(q('.claim-support a')+'.getAttribute("href").includes("/review/")'),true);
+  await click('.claim-original button[data-ref$="/d03"]');
+  await wait(q('.sheet-grid [data-cell=B2]')+'?.textContent==="18.02"','stored Excel amount');
+  await evaluate(`(()=>{const s=document.querySelector('.sheet-controls select');s.value='2';s.dispatchEvent(new Event('change'));})()`);
+  await wait(q('.sheet-grid [data-cell=B7]')+'?.textContent==="000728"','zero-prefixed identifier on second sheet');
+  await evaluate(q('.sheet-jump input')+'.value="AA27";'+q('.sheet-jump')+'.requestSubmit()');
+  await wait(q('.sheet-details strong')+'?.textContent.includes("AA27") && '+q('.sheet-grid [data-cell=AA27]')+'?.textContent==="跨区凭据"','jump past both visible axes');
+  await evaluate(q('.sheet-jump input')+'.value="c7";'+q('.sheet-jump')+'.requestSubmit()');
+  await wait(q('.sheet-details')+'?.textContent.includes("36.0400") && '+q('.sheet-details')+'.textContent.includes("=18.02*2")','precalculated value and literal formula retained');
+  for(const width of [1440,1024,820,768,390,320]) {
+    await size(ctx,width);
+    assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'workbook grid contained at '+width);
+  }
+  await size(ctx,1440);
+  await click('.sheet-reader .claim-reader-toolbar button');
+  await wait(q('.claim-reader-dialog')+'?.open','full-screen workbook');
+  await openFeedback(ctx);
+  await wait(q('#walk-dialog')+'?.open && '+q('#walk-location')+'.textContent.includes("工作表 2 · C7") && !'+q('#walk-save')+'.disabled','feedback captures current cell in modal');
+  await evaluate(q('#walk-text')+'.value="验收演练，核对保存值"');await click('#walk-save');
+  await wait('!'+q('#walk-dialog')+'.open && '+q('.claim-reader-dialog')+'?.open','feedback saved over the workbook');
+  await click('.sheet-reader .claim-reader-toolbar button');
+  await wait('!'+q('.claim-reader-dialog'),'returned to inline workbook');
+  await click('.sheet-reading-head button');
+  assert.equal(await evaluate(q('#claim-decision [name=line]')+'.value'),'2');
+  assert.match(await evaluate(q('.claim-citation')+'.textContent'),/现场明细!C7/);
+  await evaluate(q('.sheet-reader')+'.scrollIntoView({block:"start",behavior:"instant"})');
+  await shot('claim-workbook');
   await evaluate(q('#claim-decision [name=note]')+'.value="请确认耗材用途"');
-  await evaluate(q('#claim-decision [name=line]')+'.value="2"');
   if(enterprise) await evaluate(`(()=>{const s=document.querySelector('#claim-decision [name=rule]');s.closest('details').open=true;s.selectedIndex=1;s.dispatchEvent(new Event('change'));})()`);
   await click('#claim-decision [value=return]');
   await wait(q('#reimbursements .claim-status')+'?.textContent==="待补件"','return recorded');
@@ -130,6 +159,8 @@ export async function checkCompanySystems(ctx,enterprise) {
   if(enterprise) assert.match(await evaluate(q('.claim-history')+'.textContent'),/现场项目费用 · R1.*核对现场耗材的用途/);
   await click('.claim-return-notice button');
   assert.match(await evaluate(q('.claim-line-info')+'.textContent'),/耗材/);
+  await wait(q('.sheet-details strong')+'?.textContent.includes("现场明细 · C7")','employee lands on the cited cell');
+  assert.match(await evaluate(q('.claim-history')+'.textContent'),/36\.0400/);
   await click('.claim-return-notice a');
   await wait(q('#claim-form [name=note]')+'?.getClientRects().length','resubmit form');
   await evaluate(q('#claim-form [name=note]')+'.value="耗材用于安装支架"');

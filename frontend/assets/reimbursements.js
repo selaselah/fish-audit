@@ -2,7 +2,7 @@
 const Reimbursements = (() => {
   const stages={submitted:'待审核',returned:'待补件',approved:'待付款',paid:'已报销'};
   const actions={submit:'提交报销',resubmit:'补件重提',return:'退回补件',approve:'审核通过',pay:'登记已报销'};
-  const accept='.pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.heic,.heif,.tif,.tiff';
+  const accept='.pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.heic,.heif,.tif,.tiff,.xlsx,.xlsm,.xls';
   function money(value) {
     const [yuan,fen='']=String(value).split('.');
     return '¥'+BigInt(yuan).toLocaleString('zh-CN')+'.'+fen.padEnd(2,'0');
@@ -154,7 +154,7 @@ const Reimbursements = (() => {
     const submit=el('button',data?'提交补件':'提交报销','primary');submit.type='submit';
     const plus=action('添加费用行',()=>{if(lines.length<100) addLine().focus();dirty();},'button');
     form.append(box('claim-form-top',field('报销事由',title),field('提单部门',dept)),box('claim-form-section',
-      el('h2','费用凭证'),field('添加照片、PDF 或 Word 原件',files),fileList),
+      el('h2','费用凭证'),field('添加照片、PDF、Word 或 Excel 原件',files),fileList),
       box('claim-form-section',box('panel-head',el('h2','费用明细'),plus),table));
     if (data) form.append(field('补充说明（选填）',note));
     form.append(error,box('claim-form-foot',total,submit));form.addEventListener('input',dirty);
@@ -185,7 +185,17 @@ const Reimbursements = (() => {
         el('small',h.person+' · '+Team.roles[h.role],'muted'));
       if(h.note) li.append(el('p',h.note));
       if(h.rule) li.append(fold('所据规则 · '+h.rule.name+' · R'+h.rule.revision,el('p',h.rule.basis)));
-      if(h.line_no) li.append(link('查看费用 '+h.line_no,href(r,'/'+data.id+'?v='+h.version+'&row='+h.line_no)));
+      if(h.line_no) {
+        const query=new URLSearchParams({v:h.version,row:h.line_no});
+        let label='查看费用 '+h.line_no;
+        if(h.source) {
+          query.set('source',h.source.document);query.set('sheet',h.source.sheet);query.set('cell',h.source.cell);
+          label+=' · '+h.source.sheet_name+'!'+h.source.cell;
+          li.append(fold('签收时的单元格',el('strong',h.source.name),ClaimWorkbook.reading(h.source.reading),
+            el('small',h.source.sha256,'claim-digest')));
+        }
+        li.append(link(label,href(r,'/'+data.id+'?'+query)));
+      }
       if (['submit','resubmit'].includes(h.action)) li.append(link('查看第 '+h.version+' 次提交',href(r,'/'+data.id+'?v='+h.version)));
       items.append(li);
     }
@@ -201,7 +211,11 @@ const Reimbursements = (() => {
       meta.append(box('',el('dt',k),el('dd',v)));
     const draft=box('panel claim-reading'),tabs=el('div','','claim-line-tabs');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','费用明细');
     const selected=box('claim-line-body');draft.append(el('h2','费用明细'),tabs,selected);
-    function choose(index,focus=false,source=null) {
+    let cited=null;
+    const target=el('select'),citation=box('claim-citation');
+    function clearCitation() {cited=null;citation.hidden=true;citation.replaceChildren();}
+    clearCitation();
+    function choose(index,focus=false,source=null,locator={}) {
       closePreview();
       const row=data.lines[index];
       [...tabs.children].forEach((btn,i)=>{btn.setAttribute('aria-selected',String(i===index));btn.tabIndex=i===index?0:-1;});
@@ -219,13 +233,20 @@ const Reimbursements = (() => {
           const preview=action('预览',()=>{
             closePreview();
             previewButtons.forEach(b=>b.setAttribute('aria-pressed',String(b===preview)));
-            releasePreview=ClaimOriginals.open(viewer,doc,url);
+            if(doc.workbook) {
+              const cite=data.can_decide && data.stage==='submitted'?(point,label)=>{
+                cited=point;target.value=String(index+1);citation.hidden=false;
+                citation.replaceChildren(el('strong',label),action('移除引用',()=>clearCitation(),'plain'));
+              }:null;
+              releasePreview=ClaimWorkbook.open(viewer,doc,url,ref===source?locator:{},cite);
+            } else releasePreview=ClaimOriginals.open(viewer,doc,url);
           },'plain');
           preview.dataset.ref=ref;preview.setAttribute('aria-pressed','false');previewButtons.push(preview);item.insertBefore(preview,a);
         }
         originals.append(item,fold('原件摘要',el('code',doc.sha256)));
       }
-      if (!mine && previewButtons.length) (previewButtons.find(btn=>btn.dataset.ref===source) || previewButtons[0]).click();
+      const requested=previewButtons.find(btn=>btn.dataset.ref===source);
+      if(requested || (!mine && previewButtons.length)) (requested || previewButtons[0]).click();
     }
     data.lines.forEach((row,i)=>{
       const tab=action('费用 '+(i+1),()=>choose(i));tab.setAttribute('role','tab');
@@ -234,8 +255,9 @@ const Reimbursements = (() => {
         if(Object.hasOwn(moves,e.key)) {e.preventDefault();choose(moves[e.key],true);}
       });tabs.append(tab);
     });
-    const requested=Number(Team.route().params.get('row'));
-    choose(Number.isInteger(requested) && requested>=1 && requested<=data.lines.length?requested-1:0,false,Team.route().params.get('source'));
+    const params=Team.route().params,requested=Number(params.get('row'));
+    choose(Number.isInteger(requested) && requested>=1 && requested<=data.lines.length?requested-1:0,false,params.get('source'),
+      {sheet:params.get('sheet'),cell:params.get('cell')});
     const side=box('claim-side');
     if (!mine && data.checks) {
       const checks=data.checks, panel=box('panel claim-checks',el('h2','凭证比对'));
@@ -261,7 +283,8 @@ const Reimbursements = (() => {
     if(current && mine && data.stage==='returned') {
       const latest=data.history.filter(h=>h.action==='return').at(-1);
       const notice=box('panel claim-return-notice',el('h2','财务退回意见'),el('p',latest?.note || ''));
-      if (latest?.line_no) notice.append(action('定位费用 '+latest.line_no,()=>choose(latest.line_no-1,true),'plain'));
+      if (latest?.line_no) notice.append(action('定位费用 '+latest.line_no+(latest.source?' · '+latest.source.sheet_name+'!'+latest.source.cell:''),
+        ()=>choose(latest.line_no-1,true,latest.source?.document,latest.source),'plain'));
       notice.append(link('补件重提',href(r,'/'+data.id+'/edit'),'button primary'));side.append(notice);
     }
     if(data.can_decide && ['submitted','approved'].includes(data.stage)) {
@@ -269,7 +292,7 @@ const Reimbursements = (() => {
       const paying=data.stage==='approved';const note=el('textarea');note.name='note';note.rows=3;note.maxLength=1500;
       const error=el('p','','claim-error');error.setAttribute('role','alert');
       const controls=box('claim-actions');
-      const target=el('select');target.name='line';target.add(new Option('整单',''));
+      target.name='line';target.add(new Option('整单',''));target.onchange=clearCitation;
       data.lines.forEach((line,i)=>target.add(new Option('费用 '+(i+1)+' · '+line.description,String(i+1))));
       const rules=data.available_rules || [],rule=el('select');rule.name='rule';rule.add(new Option('选择规则',''));
       for(const entry of rules) rule.add(new Option(entry.name+' · R'+entry.revision,entry.id));
@@ -278,7 +301,10 @@ const Reimbursements = (() => {
       }
       let attemptKey=crypto.randomUUID(), lastPayload='';
       form.append(el('h2',paying?'付款登记':'财务审核'),field(paying?'付款凭据号或备注':'审核意见（退回时必填）',note),error,controls);
-      if(!paying && data.lines.length>1) form.insertBefore(field('退回位置',target),error);
+      if(!paying) {
+        if(data.lines.length>1) form.insertBefore(field('退回位置',target),error);
+        form.insertBefore(citation,error);
+      }
       if(rules.length) {
         const copy=el('p','','small');rule.onchange=()=>{copy.textContent=rules.find(r=>r.id===rule.value)?.basis || '';};
         form.insertBefore(fold('引用企业人工规则',field('适用规则',rule),copy),error);
@@ -288,6 +314,7 @@ const Reimbursements = (() => {
         if(action!=='approve' && !note.value.trim()) {error.textContent=paying?'请填写付款凭据号或备注。':'请填写员工需要补充的内容。';note.focus();return;}
         const payload={action,version:data.version,note:note.value.trim()};
         if(action==='return' && target.value) payload.line=Number(target.value);
+        if(action==='return' && cited) payload.source=cited;
         if(!paying && data.checks) payload.check_signature=data.checks.signature;
         const applied=rules.find(r=>r.id===rule.value);
         if(applied) payload.rule={id:applied.id,revision:applied.revision};

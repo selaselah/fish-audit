@@ -51,11 +51,12 @@ def verified_download(path, expected, name, mimetype, *, attachment):
         raise
 
 
-def save_original(folder, doc, name, stream, remaining):
+def save_original(folder, doc, name, stream, remaining, *, extra_formats=()):
     name = text_field((name or "").replace("\\", "/").split("/")[-1], "文件名", 200)
     ext = Path(name).suffix.lower()
-    if ext not in FORMATS:
-        raise CaseError(f"不支持 {ext or '无后缀'} 文件，请使用 PDF、Word 或图片。", 415)
+    if ext not in FORMATS and ext not in extra_formats:
+        accepted = "、".join(["PDF", "Word", "图片", *sorted(extra_formats)])
+        raise CaseError(f"不支持 {ext or '无后缀'} 文件。可上传 {accepted}。", 415)
     target = folder / doc
     target.mkdir()
     hasher, size = hashlib.sha256(), 0

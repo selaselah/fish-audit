@@ -134,3 +134,31 @@ a.claim-row:hover,a.claim-row:focus-visible {background:#f4f7fe}
 .claim-reader-dialog {width:min(94vw,1250px);max-width:96vw;max-height:94dvh;padding:14px}
 .claim-reader-dialog .claim-reader-frame {max-height:calc(90dvh - 90px)}
 .claim-reader-toolbar button {font-size:.78rem}
+.claim-citation:not([hidden]),.sheet-reading-head,.sheet-controls,.sheet-pages,.sheet-jump {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.claim-citation {font-size:.82rem;color:#254b88;overflow-wrap:anywhere}
+.claim-digest {display:block;color:#536277;overflow-wrap:anywhere}
+.sheet-reader {min-width:0}
+.sheet-controls {justify-content:space-between;margin:9px 0}
+.sheet-controls select {width:auto;max-width:100%;min-width:7rem}
+.sheet-jump input {width:6rem;text-transform:uppercase;font-variant-numeric:tabular-nums}
+.sheet-jump button,.sheet-pages button {min-height:32px;padding:3px 9px;font-size:.8rem}
+.sheet-frame {max-width:100%;max-height:clamp(235px,43vh,510px);overflow:auto;overscroll-behavior:contain}
+.sheet-grid {width:max-content;min-width:100%;border-collapse:separate;border-spacing:0;font-size:.83rem;font-variant-numeric:tabular-nums}
+.sheet-grid th,.sheet-grid td {height:32px;padding:0;border:solid #dfe5ef;border-width:0 1px 1px 0;text-align:left}
+.sheet-grid th,.sheet-grid thead td {background:#eff3f8;color:#445977;text-align:center;font-size:.73rem}
+.sheet-grid thead {position:sticky;top:0;z-index:1}
+.sheet-grid tbody th {position:sticky;left:0;min-width:2.5rem}
+.sheet-grid tbody td {min-width:5rem;max-width:12rem}
+.sheet-grid .sheet-selected {background:#eaf1ff;box-shadow:inset 0 0 0 1px #567dca}
+.sheet-grid .sheet-cell {display:block;width:100%;max-width:12rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;border-radius:0;background:white;color:inherit;text-align:left;padding:4px 9px;min-height:32px;font:inherit}
+.sheet-grid .sheet-cell:is(:hover,:focus-visible,[aria-pressed=true]) {background:#eaf1ff;color:#174889;box-shadow:inset 0 0 0 1px #567dca}
+.sheet-pages {margin:8px 0}
+.sheet-pages[hidden] {display:none}
+.sheet-range {font-size:.75rem;color:#536277;margin-right:auto}
+.sheet-details {padding:10px 12px;border-left:3px solid #7b98c7;background:#f4f7fc;font-size:.82rem;overflow-wrap:anywhere}
+.sheet-details:empty,.sheet-frame:empty {display:none}
+.sheet-reading-head {justify-content:space-between}
+.sheet-reading-values {display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:8px 0 0}
+.sheet-reading-values dt {font-size:.77rem;color:#536277}
+.sheet-reading-values dd {margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.claim-reader-dialog .sheet-frame {max-height:60dvh}

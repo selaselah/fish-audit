@@ -1,5 +1,18 @@
 // Render verified physical pages in order and release all blob URLs when the reader is replaced.
 const ClaimOriginals = (() => {
+  function fullscreen(host,root,label) {
+    const dialog=el('dialog','','claim-reader-dialog');dialog.setAttribute('aria-label',label);
+    let active=true;
+    const button=action('全屏',()=>{
+      if(dialog.open) {dialog.close();return;}
+      document.body.append(dialog);dialog.append(root);dialog.showModal();button.textContent='收起';
+    });
+    dialog.addEventListener('close',()=>{
+      if(active && host.isConnected) {host.append(root);button.textContent='全屏';button.focus();}
+      dialog.remove();
+    });
+    return {button,close(){active=false;if(dialog.open) dialog.close();dialog.remove();}};
+  }
   function open(host,doc,url) {
     const controller=new AbortController(), urls=[];
     const title=el('strong',doc.name),status=el('span','','claim-reader-position');
@@ -33,17 +46,9 @@ const ClaimOriginals = (() => {
     }
     const turn=action('旋转',()=>{angle=(angle+90)%360;for(const paper of pages.querySelectorAll('.claim-page-paper')) orient(paper);});
     turn.setAttribute('aria-label','顺时针旋转原件');
-    const dialog=el('dialog','','claim-reader-dialog');dialog.setAttribute('aria-label','凭证原件大图');
-    const expand=action('全屏',()=>{
-      if(dialog.open) {dialog.close();return;}
-      document.body.append(dialog);dialog.append(root);dialog.showModal();expand.textContent='收起';
-    });
-    dialog.addEventListener('close',()=>{
-      if(!closed && host.isConnected) {host.append(root);expand.textContent='全屏';expand.focus();}
-      dialog.remove();
-    });
+    const expand=fullscreen(host,root,'凭证原件大图');
     const full=link('打开原件',url+'?view=1');full.target='_blank';full.rel='noopener';
-    toolbar.append(status,minus,percent,plus,turn,expand,full);
+    toolbar.append(status,minus,percent,plus,turn,expand.button,full);
     const retry=action('重试',()=>load(),'plain');retry.hidden=true;
     root.append(box('claim-reader-head',title,toolbar),frame,message,retry);host.replaceChildren(root);
     async function load() {
@@ -72,9 +77,9 @@ const ClaimOriginals = (() => {
     load();
     return ()=>{
       closed=true;controller.abort();nextPage.disconnect();onVisible.disconnect();
-      if(dialog.open) dialog.close();dialog.remove();
+      expand.close();
       for(const item of urls) URL.revokeObjectURL(item);
     };
   }
-  return {open};
+  return {open,fullscreen};
 })();

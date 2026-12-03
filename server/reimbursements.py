@@ -18,6 +18,7 @@ from original_files import save_original, text_field, verified_download, verifie
 from payment_request import amount
 from storage import authorize_write, encode, stamp
 from workbench import page_info, page_number
+import workbook_original
 
 
 def install(db):
@@ -47,6 +48,8 @@ def install(db):
         db.execute("ALTER TABLE reimbursement_events ADD COLUMN checks TEXT")
     if "rule_snapshot" not in columns:
         db.execute("ALTER TABLE reimbursement_events ADD COLUMN rule_snapshot TEXT")
+    if "source_snapshot" not in columns:
+        db.execute("ALTER TABLE reimbursement_events ADD COLUMN source_snapshot TEXT")
 
 
 SUMMARY = """SELECT c.id,c.applicant,c.created,c.updated,c.stage,c.version,v.title,v.department,v.total
@@ -89,11 +92,11 @@ def repeat(db, actor, key, fingerprint):
     return saved and saved["claim"]
 
 
-def log(db, claim, version, action, actor, note, now, key, fingerprint, line_no=None, checks=None, rule=None):
+def log(db, claim, version, action, actor, note, now, key, fingerprint, line_no=None, checks=None, rule=None, source=None):
     db.execute("""INSERT INTO reimbursement_events(claim,version,action,actor,person,role,note,at,workspace,request_key,
-                  fingerprint,line_no,checks,rule_snapshot) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                  fingerprint,line_no,checks,rule_snapshot,source_snapshot) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                (claim,version,action,*actor,note,now,g.workspace,key,fingerprint,line_no,
-                encode(checks) if checks else None,encode(rule) if rule else None))
+                encode(checks) if checks else None,encode(rule) if rule else None,encode(source) if source else None))
 
 
 def normalized_lines(raw):
@@ -121,7 +124,8 @@ def normalized_lines(raw):
 
 
 def documents(db, claim, version):
-    return [dict(row, ref=row["batch"]+"/"+row["id"], preview=row["ext"] in PREVIEW_TYPES) for row in db.execute(
+    return [dict(row, ref=row["batch"]+"/"+row["id"], preview=row["ext"] in PREVIEW_TYPES or row["ext"] in workbook_original.FORMATS,
+                 workbook=row["ext"] in workbook_original.FORMATS) for row in db.execute(
         """SELECT f.*,v.version FROM reimbursement_versions v JOIN reimbursement_files f ON f.batch=v.batch
            WHERE v.claim=? AND v.version<=? ORDER BY v.version,f.id""", (claim,version))]
 
@@ -213,12 +217,13 @@ def register_reimbursements(business, store, json_body):
             owner = db.execute("SELECT owner FROM reimbursements WHERE id=?", (claim,)).fetchone()[0]
             data["can_decide"] = portal=="review" and who!=owner and version==data["version"]
             data["history"] = [dict(row) for row in db.execute(
-                "SELECT version,action,person,role,note,at,line_no,rule_snapshot FROM reimbursement_events WHERE claim=? ORDER BY seq",(claim,))]
+                "SELECT version,action,person,role,note,at,line_no,rule_snapshot,source_snapshot FROM reimbursement_events WHERE claim=? ORDER BY seq",(claim,))]
             stage_after = {"submit":"submitted","resubmit":"submitted",**{k:v[1] for k,v in ACTIONS.items()}}
             for entry in data["history"]:
-                stored = entry.pop("rule_snapshot")
-                if stored:
-                    entry["rule"] = json.loads(stored)
+                for label in ("rule","source"):
+                    stored = entry.pop(label+"_snapshot")
+                    if stored:
+                        entry[label] = json.loads(stored)
                 if entry["version"]==version:
                     data["view_stage"] = stage_after[entry["action"]]
             if portal=="review":
@@ -249,6 +254,15 @@ def register_reimbursements(business, store, json_body):
     def reimbursement_page(portal,claim,batch,doc,number):
         source,path = original(portal,claim,batch,doc)
         return pdf_page(source,path,number)
+
+    @business.get("/reimbursements/<portal>/<claim>/documents/<batch>/<doc>/workbook")
+    def reimbursement_workbook(portal,claim,batch,doc):
+        source,path = original(portal,claim,batch,doc)
+        sheet = request.args.get("sheet", "1")
+        if not re.fullmatch(r"[1-9][0-9]{0,3}", sheet):
+            raise CaseError("工作表编号无效。",400)
+        result = workbook_original.read_original(source,path,int(sheet),request.args.get("cell","A1"))
+        return jsonify(result)
 
     @business.get("/reimbursements/<portal>/<claim>/documents/<batch>/<doc>")
     def reimbursement_original(portal,claim,batch,doc):
@@ -283,7 +297,8 @@ def register_reimbursements(business, store, json_body):
         try:
             docs, size = [], 0
             for i,file in enumerate(files,1):
-                doc = save_original(folder,f"d{i:02}",file.filename,file.stream,MAX_CASE_BYTES-size)
+                doc = save_original(folder,f"d{i:02}",file.filename,file.stream,MAX_CASE_BYTES-size,
+                                    extra_formats=workbook_original.FORMATS)
                 docs.append(doc)
                 size += doc["size"]
             fingerprint = digest(encode([claim,base,title,dept,lines,note,docs]).encode())
@@ -332,13 +347,20 @@ def register_reimbursements(business, store, json_body):
         key, data = request_key(),json_body()
         action, version = data.get("action"),data.get("version")
         if (not isinstance(action,str) or action not in ACTIONS or type(version) is not int or version<1
-                or set(data)-{"action","version","note","line","check_signature","rule"}):
+                or set(data)-{"action","version","note","line","check_signature","rule","source"}):
             raise CaseError("请选择有效的报销操作和提交版本。",400)
         line_no,signature = data.get("line"),data.get("check_signature")
         if line_no is not None and (action!="return" or type(line_no) is not int or line_no<1):
             raise CaseError("请选择退回意见对应的费用行。",400)
         if signature is not None and (not isinstance(signature,str) or not re.fullmatch(r"[a-f0-9]{64}",signature)):
             raise CaseError("凭证比对摘要无效。",400)
+        source = data.get("source")
+        if source is not None:
+            if (action!="return" or not line_no or not isinstance(source,dict) or set(source)!={"document","sheet","cell"}
+                    or not isinstance(source["document"],str) or not re.fullmatch(r"[a-f0-9]{32}/d[0-9]{2}",source["document"])
+                    or type(source["sheet"]) is not int or not 1<=source["sheet"]<=1024):
+                raise CaseError("请选择退回费用行所据的工作表及单元格。",400)
+            workbook_original.coordinate(source["cell"])
         rule = data.get("rule")
         if rule is not None and (action=="pay" or not isinstance(rule,dict) or set(rule)!={"id","revision"}
                 or not isinstance(rule.get("id"),str) or not re.fullmatch(r"manual-[a-f0-9]{32}",rule["id"])
@@ -354,7 +376,33 @@ def register_reimbursements(business, store, json_body):
             identity.extend([line_no,signature])
         if rule is not None:
             identity.append(rule)
+        if source is not None:
+            identity.append(source)
         fingerprint = digest(encode(identity).encode())
+        source_snapshot = None
+        if source is not None:
+            # Workbook parsing can take seconds. Keep the SQLite writer available to other claims.
+            with store.connect() as db:
+                db.execute("BEGIN")
+                row = lookup(db,claim,"review",actor[0])
+                if repeat(db,actor[0],key,fingerprint):
+                    if g.workspace!="local":
+                        authorize_write(db,g.workspace,actor[0],review=True)
+                    return jsonify(id=claim)
+                if row["version"]!=version or row["stage"]!="submitted":
+                    raise CaseError("报销状态或版本已更新，请刷新核对。",409)
+                doc = db.execute("""SELECT f.* FROM reimbursement_versions v JOIN json_each(v.lines,?) ref
+                    JOIN reimbursement_files f ON f.batch=? AND f.id=?
+                    WHERE v.claim=? AND v.version=? AND ref.value=?""",
+                    (f"$[{line_no-1}].evidence",*source["document"].split("/"),claim,version,source["document"])).fetchone()
+                if not doc:
+                    raise CaseError("所选原件未关联这条费用行。",400)
+            source_path = root/doc["batch"]/doc["id"]/("original"+doc["ext"])
+            book = workbook_original.read_original(doc,source_path,source["sheet"],source["cell"])
+            if not book["focus"]:
+                raise CaseError("请选择工作表内有记录的单元格。",400)
+            source_snapshot = {**source,"name":doc["name"],"sha256":doc["sha256"],
+                               "sheet_name":book["sheets"][source["sheet"]-1]["name"],"reading":book["focus"]}
         with store.connect(write=True) as db:
             if g.workspace!="local":
                 authorize_write(db,g.workspace,actor[0],review=True)
@@ -382,6 +430,9 @@ def register_reimbursements(business, store, json_body):
                 checks = evidence_checks(db,g.workspace,claim,lines,docs,now)
                 if signature and signature!=checks["signature"]:
                     raise CaseError("其他报销单的审核状态已变化，请刷新凭证比对后再处理。",409)
+                if source_snapshot:
+                    with verified_stream(source_path,source_snapshot["sha256"]):
+                        pass
             if action=="approve":
                 selected = {ref for line in lines for ref in line["evidence"]}
                 for doc in docs:
@@ -389,5 +440,5 @@ def register_reimbursements(business, store, json_body):
                         with verified_stream(root/doc["batch"]/doc["id"]/("original"+doc["ext"]),doc["sha256"]):
                             pass
             db.execute("UPDATE reimbursements SET stage=?,updated=? WHERE id=?",(stage,now,claim))
-            log(db,claim,version,action,actor,note,now,key,fingerprint,line_no,checks,rule_snapshot)
+            log(db,claim,version,action,actor,note,now,key,fingerprint,line_no,checks,rule_snapshot,source_snapshot)
         return jsonify(id=claim)
