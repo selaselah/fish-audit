@@ -50,7 +50,8 @@ export async function checkReceiptPhoto(ctx,{id,base,employee,finance,shot}) {
   await wait(q(savedNote)+'?.getClientRects().length','saved feedback exposes an address for this box');
   const revisit=await evaluate(q(savedNote)+'.href');
   await call('Page.navigate',{url:revisit});
-  await wait(q(paper)+'?.dataset.region==='+JSON.stringify(region),'product feedback returns to the same submitted fee and area');
+  await wait('!'+q('.claim-reader-dialog')+' && !'+q('#walk-dialog')+'?.open && '+q('.claim-line-info')+'?.textContent.includes("耗材") && '+
+    q(paper)+'?.dataset.region==='+JSON.stringify(region),'product feedback returns to the same submitted fee and area');
   assert.match(await evaluate(q('.claim-line-info')+'.textContent'),/耗材/);
   await evaluate(q('#claim-decision [name=note]')+'.value="正在写的补件说明"');
   await click('.claim-line-tabs button:first-child');

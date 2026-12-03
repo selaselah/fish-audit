@@ -146,6 +146,8 @@ function capturePosition(owner, element, pagePoint) {
       if(source && visual?.source===source) {
         context.page=visual.page;context.page_sha256=visual.pageSha256;
         if(visual.region) context.region=visual.region;
+        if(visual.officeKind) context.office_kind=visual.officeKind;
+        if(visual.slideVisibility) context.slide_visibility=visual.slideVisibility;
       }
       if (route.params.has('stage')) context.stage=route.params.get('stage');
     }
@@ -443,7 +445,9 @@ export function describeContext(c) {
   const expense=c.expense?'费用 '+c.expense.split('/').at(-1):c.screen==='reimbursements' && c.row && '费用 '+c.row;
   const cell=c.sheet && c.cell && '工作表 '+c.sheet+' · '+c.cell;
   const member=c.part && '附件 #'+c.part+(c.body_line?' · 正文第 '+c.body_line+' 行':'');
-  const visual=c.screen==='reimbursements' && c.page && '凭证第 '+c.page+' 页'+(c.region?' · 框选票据':'');
+  const officePage=c.office_kind==='slides'?'第 '+c.page+' 张幻灯片':c.office_kind==='word'?'Word 排版 · 第 '+c.page+' 页':'凭证第 '+c.page+' 页';
+  const visual=c.screen==='reimbursements' && c.page && [officePage,c.slide_visibility==='hidden' && '隐藏幻灯片',
+    c.region && (c.office_kind?'框选原文':'框选票据')].filter(Boolean).join(' · ');
   return [screen, deskQueues[c.queue], c.example || sections[c.section], edition, paymentRow, expense, c.expense_rule, member, cell, visual, caseTabs[c.tab], board, receipt, signing, limits, dialogs[c.dialog],
     c.doc && (c.doc+' · 第 '+c.page+' 页'), c.line && '第 '+c.line+' 行', c.target, c.page_point && pointLabel(c.page_point)].filter(Boolean).join(' › ');
 }

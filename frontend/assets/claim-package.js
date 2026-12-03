@@ -1,6 +1,6 @@
 // Each breadcrumb identifies an ordinal in the original MIME message or ZIP directory.
 const ClaimPackage=(()=>{
-  const names={mail:'邮件',zip:'压缩包',pdf:'PDF',image:'图片',workbook:'工作簿',body:'正文',file:'附件'};
+  const names={mail:'邮件',zip:'压缩包',pdf:'PDF',image:'图片',workbook:'工作簿',word:'Word 文档',slides:'演示文稿',body:'正文',file:'附件'};
   const labels={from:'发件人',to:'收件人',cc:'抄送',date:'发送时间',subject:'主题'};
 
   function open(host,doc,url,initial={},onCite=null) {
@@ -89,7 +89,7 @@ const ClaimPackage=(()=>{
       if(onCite && meta.kind!=='body') actions.append(action('引用此附件',()=>onCite({document:doc.ref,part},meta.name+' · #'+part),'plain'));
       content.append(actions);
       if(data.body) {bodyView(data);return;}
-      if(meta.kind==='workbook' || meta.kind==='image' || meta.kind==='pdf') {
+      if(['workbook','image','pdf','word','slides'].includes(meta.kind)) {
         const frame=box('package-inline-reader'),file={...meta,ref:doc.ref};content.append(frame);
         const cite=onCite?(point,label)=>onCite({...point,part},label):null;
         releaseChild=meta.kind==='workbook'?ClaimWorkbook.open(frame,file,address,options,cite,true):ClaimOriginals.open(frame,file,address,options,cite,true);

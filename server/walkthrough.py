@@ -59,6 +59,7 @@ def check_context(value):
                         sheet=r"[1-9][0-9]{0,3}",cell=r"[A-Z]{1,3}[1-9][0-9]{0,6}",
                         part=r"[1-9][0-9]{0,2}(?:\.[1-9][0-9]{0,2}){0,2}",body_line=r"[1-9][0-9]{0,4}",
                         page=r"[1-9][0-9]{0,6}",page_sha256=r"[a-f0-9]{64}",region=r"[0-9]{1,5}(?:,[0-9]{1,5}){3}",
+                        office_kind=r"word|slides",slide_visibility=r"shown|hidden|unknown",
                         stage=r"submitted|returned|approved|paid")
         if value.get("portal") not in ("mine","review"):
             raise CaseError("请选择意见所指的报销入口。",400)
@@ -68,7 +69,7 @@ def check_context(value):
             raise CaseError("请选择工作簿所在的报销版本、费用行和单元格。",400)
         if {"part","body_line"}.intersection(value) and not {"claim_id","version","row","source","part"}<=value.keys():
             raise CaseError("请选择邮件或压缩包所在的提交版本和费用行。",400)
-        if {"page","page_sha256","region"}.intersection(value) and not {"claim_id","version","row","source","page","page_sha256"}<=value.keys():
+        if {"page","page_sha256","region","office_kind","slide_visibility"}.intersection(value) and not {"claim_id","version","row","source","page","page_sha256"}<=value.keys():
             raise CaseError("请选择费用行所在的提交版本、原页与页图摘要。",400)
     if screen in {"desk", "apply"}:
         patterns["intake"] = r"contract|purchase|travel|payment"
@@ -531,7 +532,13 @@ def save_note(store, workspace, author, role, data, *, local_claim_owner=None):
                         if "region" in context:
                             point["region"]=[int(i) for i in context["region"].split(",")]
                         archived=archived_page(db,batch,doc,point.get("part"),point["page"],point["page_sha256"],file["sha256"]) if "page" in point else None
-                        snapshot(file,path,point,archived=archived)
+                        source=snapshot(file,path,point,archived=archived)
+                        office=source.get("visual",{}).get("office",{})
+                        for key,attribute in (("office_kind","kind"),("slide_visibility","visibility")):
+                            if key in context and context[key]!=office.get(attribute):
+                                raise CaseError("走查位置与所选原件的排版记录不符。",409)
+                            if attribute in office:
+                                context[key]=office[attribute]
     if role=="legal" and "case_id" in context:
         raise CaseError("法务账号无法访问付款底稿。",403)
     if "contract_id" in context:

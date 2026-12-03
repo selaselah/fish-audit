@@ -2002,3 +2002,15 @@ PYTHONPATH=server server/.venv/bin/python -m unittest discover -s server/tests -
 ```
 
 附件测试逐字节比对转发邮件、两份同名 ZIP 条目和解码后的 PDF。覆盖跨层下载、PDF 物理页、Excel 单元格、GB18030 正文、长邮件行号、文件损坏后的拒签、历史版本和费用行归属。HTML 走查验证邮件中的远程图片没有产生网络请求。
+
+### 员工补交安装复验凭证
+
+合成安装纪要第 2 页写明“第二条　安装未通过，整改后复验。”，并在另一段留有批注。三页会议演示文稿的第 2 张是隐藏的“通过”草稿，第 3 张记录复验未通过。费用行的浏览器验收经过两次退回，最后由员工把双方签收的复验 PDF 关联到第 2 条费用，财务打开后再通过并登记付款。全程使用临时企业或本机测试身份与临时数据库。
+
+```sh
+PYTHONPATH=server server/.venv/bin/python -m unittest discover -s server/tests -p test_reimbursement_office.py
+AUDIT_PYTHON=server/.venv/bin/python node frontend/tests/workspace.mjs --company-local
+AUDIT_PYTHON=server/.venv/bin/python node frontend/tests/workspace.mjs --company-team
+```
+
+四份原件位于 `server/tests/fixtures`，包括真正的 Office 97 二进制 Word、PowerPoint，以及 DOCX、PPTX。测试重排幻灯片清单，核对渲染后的中文页序、隐藏标记和备注页排除情况。从邮件内的 ZIP 引用隐藏页后，校验员工身份、费用行、版本、逐级文件摘要及归档页图。在禁用转换器的测试中，仍可读取签收时的 Word 原文与幻灯片。

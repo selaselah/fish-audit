@@ -2,7 +2,7 @@
 const Reimbursements = (() => {
   const stages={submitted:'待审核',returned:'待补件',approved:'待付款',paid:'已报销'};
   const actions={submit:'提交报销',resubmit:'补件重提',return:'退回补件',approve:'审核通过',pay:'登记已报销'};
-  const accept='.pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.heic,.heif,.tif,.tiff,.xlsx,.xlsm,.xls,.eml,.zip';
+  const accept='.pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.heic,.heif,.tif,.tiff,.xlsx,.xlsm,.xls,.eml,.zip';
   function money(value) {
     const [yuan,fen='']=String(value).split('.');
     return '¥'+BigInt(yuan).toLocaleString('zh-CN')+'.'+fen.padEnd(2,'0');
@@ -159,7 +159,7 @@ const Reimbursements = (() => {
     const submit=el('button',data?'提交补件':'提交报销','primary');submit.type='submit';
     const plus=action('添加费用行',()=>{if(lines.length<100) addLine().focus();dirty();},'button');
     form.append(box('claim-form-top',field('报销事由',title),field('提单部门',dept)),box('claim-form-section',
-      el('h2','费用凭证'),field('添加照片、文档、Excel、邮件（EML）或 ZIP',files),fileList),
+      el('h2','费用凭证'),field('添加照片、PDF、Word、Excel、PowerPoint、邮件或 ZIP',files),fileList),
       box('claim-form-section',box('panel-head',el('h2','费用明细'),plus),table));
     if (data) form.append(field('补充说明（选填）',note));
     form.append(error,box('claim-form-foot',total,submit));form.addEventListener('input',dirty);
@@ -186,7 +186,11 @@ const Reimbursements = (() => {
     const name=s.members?.at(-1)?.name;
     if(s.cell) return [name,s.sheet_name+'!'+s.cell].filter(Boolean).join(' · ');
     if(s.body_line) return name+' · 第 '+s.body_line+' 行';
-    if(s.page) return (name || s.name)+' · 第 '+s.page+' 页'+(s.region?' · 框选票据':'');
+    if(s.page) {
+      const office=s.visual?.office;
+      const selection=s.visual?.printed_text?'已定位原文':s.region?(office?'框选原文':'框选票据'):'';
+      return [name || s.name,ClaimOriginals.pageLabel(s.page,office),ClaimOriginals.officeNote(office),selection].filter(Boolean).join(' · ');
+    }
     return name+' · #'+s.part;
   }
   function historyPanel(r,data) {
@@ -210,9 +214,12 @@ const Reimbursements = (() => {
           for(const member of s.members || []) proof.push(el('strong','#'+member.part+' '+member.name),el('small',member.sha256,'claim-digest'));
           if(s.reading) proof.push(ClaimWorkbook.reading(s.reading));
           if(s.visual) {
-            proof.push(el('strong','第 '+s.page+' 页 · '+s.visual.width+' × '+s.visual.height+' 像素'),
+            const office=s.visual.office;
+            proof.push(el('strong',ClaimOriginals.pageLabel(s.page,office)+' · '+s.visual.width+' × '+s.visual.height+' 像素'),
               el('small','页图 SHA-256'),el('small',s.page_sha256,'claim-digest'));
-            if(s.region) proof.push(el('small','票据选区 · 左上至右下像素 '+s.visual.pixel_box.join('，')),
+            if(office && ClaimOriginals.officeNote(office)) proof.push(el('small',ClaimOriginals.officeNote(office)));
+            if(s.visual.printed_text) proof.push(el('blockquote',s.visual.printed_text));
+            if(s.region) proof.push(el('small',(office?'原文':'票据')+'选区 · 左上至右下像素 '+s.visual.pixel_box.join('，')),
               el('small','选区 RGB 像素 SHA-256'),el('small',s.visual.region_rgb_sha256,'claim-digest'));
           }
           if(s.body) proof.push(el('small',(s.body.html?'HTML 正文转文字':'邮件正文')+' · 第 '+s.body_line+' 行'),el('blockquote',s.body.quote));

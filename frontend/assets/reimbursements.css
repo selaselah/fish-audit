@@ -51,8 +51,10 @@ a.claim-row:hover,a.claim-row:focus-visible {background:#f4f7fe}
 .claim-event-head,.claim-actions {flex-wrap:wrap}
 .claim-actions {justify-content:flex-end;margin-top:12px}
 .claim-decision textarea,.claim-form textarea {width:100%;box-sizing:border-box}
-.claim-return-notice {border-color:#e4c7ad}
+.claim-return-notice {display:grid;justify-items:start;gap:8px;border-color:#e4c7ad}
+.claim-return-notice h2,.claim-return-notice p {margin:0}
 .claim-return-notice p {white-space:pre-wrap}
+.claim-return-notice button,.claim-return-notice a {max-width:100%;text-align:start;overflow-wrap:anywhere}
 .claim-line-tabs {border-bottom:1px solid #dce1ea;padding-bottom:8px}
 .claim-line-info,.claim-original {display:flex;align-items:center;gap:12px;padding:14px 0}
 .claim-line-info strong:first-child,.claim-original .claim-name {flex:1;overflow-wrap:anywhere}
@@ -117,6 +119,15 @@ a.claim-row:hover,a.claim-row:focus-visible {background:#f4f7fe}
 .claim-reader-head {justify-content:space-between;margin-bottom:6px;font-size:.82rem}
 .claim-reader-toolbar button {min-width:30px;min-height:30px;padding:2px 7px}
 .claim-reader-position {color:#586579;font-variant-numeric:tabular-nums}
+.claim-office-note {color:#824900;background:#fff2d8;border-radius:4px;padding:2px 6px;font-size:.73rem}
+.claim-office-lines {margin:2px 0 8px;padding:6px 10px;background:#fff;border:1px solid #d9dfe8;border-radius:6px;font-size:.8rem}
+.claim-office-lines summary {cursor:pointer;color:#334e77;width:fit-content}
+.claim-office-lines ul {list-style:none;margin:4px 0 0;padding:0}
+.claim-office-lines li+li {border-top:1px solid #e5e9ef}
+.claim-office-lines li>* {display:block;text-align:start;padding:6px;max-width:100%;overflow-wrap:anywhere}
+.claim-office-excerpt {margin:6px 0 8px;padding:7px 11px;border-inline-start:3px solid #4968bd;background:#f2f5fc;color:#24334e}
+.claim-office-excerpt small,.claim-office-excerpt span {display:block}
+.claim-office-excerpt small {font-size:.72rem;color:#536177}
 .claim-reader-frame {max-height:clamp(275px,50vh,570px);min-height:90px;overflow:auto;overscroll-behavior:contain;border:1px solid #dae0ea;border-radius:6px;background:#eff2f7}
 .claim-reader-pages {width:100%;min-width:0}
 .claim-reader-pages figure {margin:0 auto 4px;padding:5px 5px 0;text-align:center}

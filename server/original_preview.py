@@ -1,12 +1,14 @@
 """Render physical pages from the verified bytes of submitted documents and photographs."""
 
 import hashlib
+import json
 import math
 import re
 import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
+from contextlib import closing
 from functools import cached_property
 from io import BytesIO
 from pathlib import Path
@@ -16,9 +18,10 @@ from flask import Response, send_file
 from PIL import Image, ImageOps
 
 from config import CaseError
-from documents import HEIF_BRANDS, IMAGE_FORMATS
+from documents import HEIF_BRANDS, IMAGE_FORMATS, clause_text_only, layer_type, text_geometry
 from original_files import verified_stream
 from pdf_execution import PDFIUM_LOCK
+import reimbursement_office
 
 
 PREVIEW_TYPES = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg",
@@ -45,6 +48,7 @@ def parse_region(value):
 class VisualPage:
     data: bytes
     count: int
+    office: dict | None = None
 
     @cached_property
     def sha256(self):
@@ -55,8 +59,17 @@ class VisualPage:
             raise CaseError("这张页图与所选凭证的摘要不符，请重新核对原件。",409)
 
     def response(self, source_hash):
-        return Response(self.data, mimetype="image/jpeg", headers={"X-Document-Pages":str(self.count),
-                        "X-Original-SHA256":source_hash,"X-Page-SHA256":self.sha256,"Cache-Control":"private, no-store"})
+        headers={"X-Document-Pages":str(self.count),"X-Original-SHA256":source_hash,
+                 "X-Page-SHA256":self.sha256,"Cache-Control":"private, no-store"}
+        if self.office:
+            headers["X-Office-Page"]=json.dumps(self.office_reference,ensure_ascii=True)
+        return Response(self.data,mimetype="image/jpeg",headers=headers)
+
+    @cached_property
+    def office_reference(self):
+        lines=json.dumps(self.office["lines"],ensure_ascii=False,separators=(",",":"),sort_keys=True)
+        return {**{k:v for k,v in self.office.items() if k!="lines"},"line_count":len(self.office["lines"]),
+                "text_map_sha256":hashlib.sha256(lines.encode()).hexdigest()}
 
     def crop(self,region):
         with Image.open(BytesIO(self.data)) as page:
@@ -72,6 +85,11 @@ class VisualPage:
             box,pixels=self.crop(region)
             with pixels:
                 values.update(pixel_box=list(box),region_rgb_sha256=hashlib.sha256(pixels.tobytes()).hexdigest())
+        if self.office:
+            values["office"]=self.office_reference
+            quotes=[line["text"] for line in self.office["lines"] if line["region"]==region]
+            if len(quotes)==1:
+                values["printed_text"]=quotes[0]
         return values
 
     def download_region(self, region, number, source_hash):
@@ -96,6 +114,24 @@ def jpeg(picture, count):
 def check_number(number,count):
     if not 1<=number<=count:
         raise CaseError("原件没有这一页。",404)
+
+
+def printed_lines(page,bitmap):
+    if layer_type(page)!="text" or not clause_text_only(page):
+        return []
+    with closing(page.get_textpage()) as native:
+        if native.count_chars()>16000:
+            return []
+        text="\n".join(native.get_text_bounded().splitlines()[:120])
+        parts=text.splitlines()
+        lines=[]
+        for index,rects in text_geometry(native,text,bitmap,page).items():
+            if len(rects)!=1:
+                continue
+            region=[round(c*SCALE) for c in rects[0]]
+            if valid_region(region):
+                lines.append({"text":parts[int(index)-1].strip(),"region":region})
+        return lines
 
 
 def heic_page(stream):
@@ -125,8 +161,9 @@ def heic_page(stream):
 
 def read_page(stream, ext, number):
     try:
-        if ext==".pdf":
-            with PDFIUM_LOCK, pdfium.PdfDocument(stream) as pdf:
+        if ext==".pdf" or ext in reimbursement_office.FORMATS:
+            layout=reimbursement_office.layout(stream.read(),ext) if ext!=".pdf" else None
+            with PDFIUM_LOCK, pdfium.PdfDocument(layout.pdf if layout else stream) as pdf:
                 check_number(number,len(pdf))
                 page = pdf[number-1]
                 try:
@@ -135,7 +172,10 @@ def read_page(stream, ext, number):
                         raise CaseError("原页尺寸无效，请下载原件核对。")
                     bitmap = page.render(scale=min(2,1500/max(w,h)))
                     try:
-                        return jpeg(bitmap.to_pil(),len(pdf))
+                        visual=jpeg(bitmap.to_pil(),len(pdf))
+                        if layout:
+                            visual.office={**layout.page_info(number),"lines":printed_lines(page,bitmap)}
+                        return visual
                     finally:
                         bitmap.close()
                 finally:

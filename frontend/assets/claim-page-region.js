@@ -16,14 +16,15 @@ const ClaimPageRegion=(()=>{
   }
   function bounds(a,b) {return [Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])];}
   const bounded=n=>Math.max(0,Math.min(extent,Math.round(n)));
-  function attach(surface,caption,{page,initial,cite,onChange,rotation,download}) {
+  function attach(surface,caption,{page,initial,cite,onChange,rotation,download,office=false}) {
     let region=initial,selecting=false,first=null,pointer=null,press=null,cursor=[5000,5000];
     const mark=el('span','','claim-region-mark'),cross=el('span','','claim-region-cursor');
+    const subject=office?'原文':'票据';
     mark.hidden=true;cross.hidden=true;
-    mark.setAttribute('role','img');mark.setAttribute('aria-label','审核标记的票据位置');
+    mark.setAttribute('role','img');mark.setAttribute('aria-label','审核标记的'+subject+'位置');
     surface.append(mark,cross);
     const message=el('span','','claim-region-hint');message.setAttribute('role','status');
-    const select=action('框选票据',()=>selecting?stop():start(),'plain');
+    const select=action('框选'+subject,()=>selecting?stop():start(),'plain');
     const apply=action('',()=>cite(region),'plain');
     select.dataset.selectRegion=String(page);apply.dataset.citePage=String(page);
     const clear=action('清除',()=>{stop();region=null;draw();onChange(region);},'plain');
@@ -46,12 +47,12 @@ const ClaimPageRegion=(()=>{
       clear.hidden=!region || selecting;
       cut.hidden=!region || selecting;if(region) cut.href=download(region);
       apply.disabled=selecting;apply.textContent=region?'引用选区':'引用本页';apply.classList.toggle('claim-use-region',!!region);
-      select.textContent=selecting?'取消框选':region?'重新框选':'框选票据';select.setAttribute('aria-pressed',String(selecting));
+      select.textContent=selecting?'取消框选':region?'重新框选':'框选'+subject;select.setAttribute('aria-pressed',String(selecting));
       if (region) surface.dataset.region=region.join(',');else delete surface.dataset.region;
     }
     function start() {
       selecting=true;first=pointer=press=null;cursor=[5000,5000];surface.classList.add('select-region');
-      surface.tabIndex=0;surface.setAttribute('aria-label','第 '+page+' 页票据选区。方向键移动，回车选定两个对角，Esc 取消。');
+      surface.tabIndex=0;surface.setAttribute('aria-label','第 '+page+' 页'+subject+'选区。方向键移动，回车选定两个对角，Esc 取消。');
       message.textContent='拖动或点两个对角';surface.focus({preventScroll:true});draw();
     }
     function stop() {
@@ -99,7 +100,7 @@ const ClaimPageRegion=(()=>{
       cursor=turn(pos.map((v,i)=>bounded(v+step*delta[i])),(360-rotation())%360);draw();
     });
     draw();
-    return {draw};
+    return {draw,choose(box){region=parse(box);stop();onChange(region);apply.focus({preventScroll:true});}};
   }
   return {parse,attach};
 })();

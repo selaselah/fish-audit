@@ -1,5 +1,6 @@
 """Resolve expense review and walkthrough locations against one immutable source."""
 
+import json
 import re
 from io import BytesIO
 
@@ -34,12 +35,23 @@ def validate(point):
 
 
 def archived_page(db,batch,doc,part,page,expected,original_hash):
-    row=db.execute("""SELECT jpeg,pages,original_sha256 FROM reimbursement_page_proofs
+    row=db.execute("""SELECT jpeg,pages,original_sha256,office_layout FROM reimbursement_page_proofs
         WHERE batch=? AND doc=? AND part=? AND page=? AND sha256=?""",(batch,doc,part or "",page,expected)).fetchone()
     if row:
         if row["original_sha256"]!=original_hash:
             raise CaseError("已归档页图与该原件的摘要不符。",409)
-        visual=VisualPage(row["jpeg"],row["pages"])
+        try:
+            office=json.loads(row["office_layout"]) if row["office_layout"] is not None else None
+            if office is not None and (not isinstance(office,dict) or office.get("kind") not in ("word","slides")
+                    or office["kind"]=="slides" and office.get("visibility") not in ("shown","hidden","unknown")
+                    or office["kind"]=="word" and office.get("reviews") not in ("none","comments","changes","both","unknown")
+                    or not isinstance(office.get("lines"),list)
+                    or any(not isinstance(line,dict) or not isinstance(line.get("text"),str) or not valid_region(line.get("region"))
+                           for line in office["lines"])):
+                raise ValueError
+        except (TypeError,ValueError) as exc:
+            raise CaseError("已归档的 Office 排版记录无效。",409) from exc
+        visual=VisualPage(row["jpeg"],row["pages"],office)
         visual.check(expected)
         return visual
 

@@ -22,6 +22,7 @@ from storage import authorize_write, encode, stamp
 from workbench import page_info, page_number
 import workbook_original
 import package_original
+import reimbursement_office
 import claim_sources
 
 
@@ -42,8 +43,10 @@ def install(db):
     db.execute("CREATE INDEX IF NOT EXISTS reimbursement_file_digest ON reimbursement_files(sha256)")
     db.execute("""CREATE TABLE IF NOT EXISTS reimbursement_page_proofs(
         batch TEXT NOT NULL, doc TEXT NOT NULL, part TEXT NOT NULL, page INTEGER NOT NULL,
-        sha256 TEXT NOT NULL, original_sha256 TEXT NOT NULL, pages INTEGER NOT NULL, jpeg BLOB NOT NULL,
+        sha256 TEXT NOT NULL, original_sha256 TEXT NOT NULL, pages INTEGER NOT NULL, jpeg BLOB NOT NULL, office_layout TEXT,
         PRIMARY KEY(batch,doc,part,page,sha256), FOREIGN KEY(batch,doc) REFERENCES reimbursement_files(batch,id))""")
+    if "office_layout" not in {r["name"] for r in db.execute("PRAGMA table_info(reimbursement_page_proofs)")}:
+        db.execute("ALTER TABLE reimbursement_page_proofs ADD COLUMN office_layout TEXT")
     db.execute("""CREATE TABLE IF NOT EXISTS reimbursement_events(
         seq INTEGER PRIMARY KEY, claim TEXT NOT NULL REFERENCES reimbursements(id), version INTEGER NOT NULL,
         action TEXT NOT NULL, actor TEXT NOT NULL, person TEXT NOT NULL, role TEXT NOT NULL, note TEXT NOT NULL,
@@ -272,6 +275,9 @@ def register_reimbursements(business, store, json_body):
         crop=request.args.get("crop")
         if crop is not None and (crop!="1" or not region or not expected):
             raise CaseError("下载票据选区需要页图摘要和边界。",400)
+        text_map=request.args.get("text")
+        if text_map is not None and (text_map!="1" or not expected or crop):
+            raise CaseError("查看排版文字需要选定原页的摘要。",400)
         receipt=request.args.get("receipt")
         if receipt is not None or "row" in request.args:
             if (not expected or not re.fullmatch(r"[1-9][0-9]{0,6}",receipt or "")
@@ -310,6 +316,13 @@ def register_reimbursements(business, store, json_body):
                 raise CaseError("所选区域的像素与财务签收凭证不符。",409)
             if crop:
                 return visual.download_region(region,number,source["sha256"])
+            if text_map:
+                if not visual.office:
+                    raise CaseError("此原页没有 Office 排版文字。",400)
+                response=jsonify(original_sha256=source["sha256"],page_sha256=visual.sha256,
+                                 office=visual.office_reference,lines=visual.office["lines"])
+                response.headers["Cache-Control"]="private, no-store"
+                return response
             return visual.response(source["sha256"])
 
     @business.get("/reimbursements/<portal>/<claim>/documents/<batch>/<doc>/workbook")
@@ -380,7 +393,7 @@ def register_reimbursements(business, store, json_body):
             docs, size = [], 0
             for i,file in enumerate(files,1):
                 doc = save_original(folder,f"d{i:02}",file.filename,file.stream,MAX_CASE_BYTES-size,
-                                    extra_formats=workbook_original.FORMATS | package_original.FORMATS)
+                                    extra_formats=workbook_original.FORMATS | package_original.FORMATS | reimbursement_office.SLIDES)
                 docs.append(doc)
                 size += doc["size"]
             fingerprint = digest(encode([claim,base,title,dept,lines,note,docs]).encode())
@@ -512,11 +525,12 @@ def register_reimbursements(business, store, json_body):
                     if visual:
                         page_key=(*source["document"].split("/"),source.get("part",""),source["page"],visual.sha256)
                         saved=claim_sources.archived_page(db,*page_key,source_snapshot["sha256"])
-                        if saved and saved.count!=visual.count:
-                            raise CaseError("已归档的原件页数与本次核对不符。",409)
+                        if saved and (saved.count!=visual.count or saved.office!=visual.office):
+                            raise CaseError("已归档的原件排版与本次核对不符。",409)
                         if not saved:
-                            db.execute("""INSERT INTO reimbursement_page_proofs(batch,doc,part,page,sha256,original_sha256,pages,jpeg)
-                                VALUES(?,?,?,?,?,?,?,?)""",(*page_key,source_snapshot["sha256"],visual.count,visual.data))
+                            db.execute("""INSERT INTO reimbursement_page_proofs(batch,doc,part,page,sha256,original_sha256,pages,jpeg,office_layout)
+                                VALUES(?,?,?,?,?,?,?,?,?)""",(*page_key,source_snapshot["sha256"],visual.count,visual.data,
+                                                              encode(visual.office) if visual.office else None))
             if action=="approve":
                 selected = {ref for line in lines for ref in line["evidence"]}
                 for doc in docs:

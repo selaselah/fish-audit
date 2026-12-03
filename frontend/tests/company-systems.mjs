@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import {join} from 'node:path';
-import {writeFile} from 'node:fs/promises';
+import {readFile,writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {browserInput,openFeedback,openPageTools,size} from './review-screen.mjs';
 import {checkReceiptPhoto} from './claim-photo.mjs';
+import {checkOfficeOriginals} from './claim-office.mjs';
 
 export async function checkCompanySystems(ctx,enterprise) {
   const {root,call,evaluate,wait}=ctx, q=selector=>'document.querySelector('+JSON.stringify(selector)+')';
@@ -19,6 +20,9 @@ export async function checkCompanySystems(ctx,enterprise) {
     return (await call('Page.printToPDF',{preferCSSPageSize:true})).data;
   }
   const ticket=await receipt('去程车票','52.50',1),material=await receipt('现场耗材','18.02',2);
+  const signed=await receipt('双方签收 · 整改后安装复验通过','18.02',1);
+  const fixture=name=>readFile(new URL('../../server/tests/fixtures/'+name,import.meta.url),'base64');
+  const [word,slides]=await Promise.all([fixture('acceptance-minutes.docx'),fixture('acceptance-slides.pptx')]);
   const workbook=execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',['server/tests/workbook_fixture.py'],{encoding:'utf8'}).trim();
   const mail=execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',['server/tests/package_fixture.py'],{encoding:'utf8'}).trim();
   const scan=execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',['server/tests/receipt_photo_fixture.py'],{encoding:'utf8'}).trim();
@@ -77,6 +81,8 @@ export async function checkCompanySystems(ctx,enterprise) {
     transfer.items.add(new File([pdf(${JSON.stringify(workbook)})],'现场账簿.xlsx'));
     transfer.items.add(new File([pdf(${JSON.stringify(mail)})],'结算往来.eml',{type:'message/rfc822'}));
     transfer.items.add(new File([pdf(${JSON.stringify(scan)})],'双票合拍.tiff',{type:'image/tiff'}));
+    transfer.items.add(new File([pdf(${JSON.stringify(word)})],'验收纪要.docx'));
+    transfer.items.add(new File([pdf(${JSON.stringify(slides)})],'复验会议.pptx'));
     files.files=transfer.files;files.dispatchEvent(new Event('change',{bubbles:true}));
     form.elements.title.value='现场验收差旅';form.elements.department.value='实施组';
     [...form.querySelectorAll('button')].find(b=>b.textContent==='添加费用行').click();
@@ -86,7 +92,7 @@ export async function checkCompanySystems(ctx,enterprise) {
       const amount=rows[i].querySelector('[name=amount]');amount.value=['52.50','18.02'][i];amount.dispatchEvent(new Event('input',{bubbles:true}));
       rows[i].querySelectorAll('input[type=checkbox]')[i].click();
       rows[i].querySelectorAll('input[type=checkbox]')[4].click();
-      if(i===1) for(const n of [2,3]) rows[i].querySelectorAll('input[type=checkbox]')[n].click();
+      if(i===1) for(const n of [2,3,5,6]) rows[i].querySelectorAll('input[type=checkbox]')[n].click();
     }
     return form.reportValidity();
   })()`).then(valid=>assert.equal(valid,true));
@@ -224,8 +230,10 @@ export async function checkCompanySystems(ctx,enterprise) {
   await wait(q('#reimbursements .claim-status')+'?.textContent==="待审核"','third submission received');
   if(enterprise) await login('company-finance');else await localRole('auditor');
   await navigate(base('reimbursement-review/'+id));await wait(q('#claim-decision [value=approve]')+'?.getClientRects().length','new version ready');
-  await checkReceiptPhoto(ctx,{id,base,shot,employee:()=>enterprise?login('company-staff'):localRole('employee'),
-    finance:()=>enterprise?login('company-finance'):localRole('auditor')});
+  const people={id,base,shot,employee:()=>enterprise?login('company-staff'):localRole('employee'),
+    finance:()=>enterprise?login('company-finance'):localRole('auditor')};
+  await checkReceiptPhoto(ctx,people);
+  await checkOfficeOriginals(ctx,{...people,signed});
   await click('#claim-decision [value=approve]');
   await wait(q('#reimbursements .claim-status')+'?.textContent==="待付款"','approve remains payable');
   await evaluate(q('#claim-decision [name=note]')+'.value="合成回执 001"');
@@ -260,6 +268,6 @@ export async function checkCompanySystems(ctx,enterprise) {
   await wait(q('.claim-row[href]')+'?.textContent.includes("已报销")','employee sees final paid status');
   await click('.claim-row[href]');await wait(q('.claim-history a[href*="receipt=3"]')+'?.getClientRects().length','paid claim still links to the earlier marked expense');
   await click('.claim-history a[href*="receipt=3"]');
-  await wait(q('#reimbursements')+'.dataset.version==="3" && '+q('.visual-reader')+'?.dataset.region && '+q('.visual-reader')+'.dataset.page==="2"','R4 payment retains the exact R3 returned ticket');
+  await wait(q('#reimbursements')+'.dataset.version==="3" && '+q('.visual-reader')+'?.dataset.region && '+q('.visual-reader')+'.dataset.page==="2"','payment retains the exact R3 returned ticket');
   console.log(enterprise?'Enterprise company roles and complete reimbursement verified':'Local identities and complete reimbursement verified');
 }

@@ -11,3 +11,9 @@ Microsoft 的 WordprocessingML 示例把批注正文放在主文档所关联的 
 三个测试文件通过 python-docx 对已经写入的“合格”文字添加标准批注。模型处理三案实际打印出的页图。程序另从原始 DOCX 读取正文选区，回到本案文字层核对行号，再将结果与该行字段绑定。解析器对扩展批注、修订痕迹和无法可靠定位的文字保留人工复核入口。[python-docx 批注接口](https://python-docx.readthedocs.io/en/latest/user/comments.html) · [合成资料生成](../docs/samples/word_acceptance.py) · [解析与复算](../server/acceptance_comments.py)
 
 DataSnipper 的 Text Snip 用选区连接工作表数据和原件。这里借鉴“从所选字段打开实际来源”的操作，分别提供原件行、Word 审阅意见及引用这条意见的期款。在本项目的规则目录中，键盘可以切换目录项目、逐条翻阅出处。批注卡的选项卡支持左右方向键及 Home、End。[DataSnipper 官方交互说明](https://knowledge.datasnipper.com/en/articles/694306-how-to-add-a-text-snip-to-a-document) · [W3C 选项卡交互](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/) · [本项目交互实拍](../docs/interaction-design/README.md#验收批注与关联款项)
+
+## 报销凭证中的验收演示文稿
+
+PowerPoint 的幻灯片顺序取自主文档的幻灯片清单。清单中的关系 ID 指向对应的幻灯片部件，文件名中的数字不代表放映顺序。单张幻灯片的 `show` 属性记录是否放映。实现保留隐藏页的原始位置和标记，财务可以引用一张隐藏草稿说明两份材料有冲突。[微软对幻灯片清单的说明](https://learn.microsoft.com/en-us/office/open-xml/presentation/working-with-presentation-slides) · [微软对幻灯片属性的说明](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.presentation.slide?view=openxml-3.0.1)
+
+本机 LibreOffice 导出审阅页时显式启用 `ExportHiddenSlides`，关闭演讲者备注页导出。合成验收测试覆盖隐藏的“通过”草稿、正式页的“整改后复验”及另存于备注中的内部排练文字。[LibreOffice PDF 导出参数](https://help.libreoffice.org/latest/en-US/text/shared/guide/pdf_params.html)

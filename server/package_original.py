@@ -22,12 +22,16 @@ from config import CaseError, MAX_FILE_BYTES
 from original_files import verified_stream
 from original_preview import PHOTO_FORMATS
 import workbook_original
+import reimbursement_office
 
 
 FORMATS = frozenset({".eml", ".zip"})
 DEPTH, ENTRY_LIMIT, BODY_ROWS = 3, 400, 40
 PART = re.compile(r"[1-9][0-9]{0,2}(?:\.[1-9][0-9]{0,2}){0,2}")
 MIME_EXT = {"message/rfc822":".eml", "application/pdf":".pdf", "application/zip":".zip",
+            "application/msword":".doc", "application/vnd.ms-powerpoint":".ppt",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document":".docx",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation":".pptx",
             "image/png":".png", "image/jpeg":".jpg", "image/webp":".webp", "image/tiff":".tiff",
             "image/heic":".heic", "image/heif":".heif", "application/vnd.ms-excel":".xls",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":".xlsx",
@@ -47,6 +51,8 @@ def file_kind(ext):
         return "mail" if ext==".eml" else "zip"
     if ext in workbook_original.FORMATS:
         return "workbook"
+    if ext in reimbursement_office.FORMATS:
+        return "word" if ext in reimbursement_office.WORD else "slides"
     if ext==".pdf" or ext in PHOTO_FORMATS:
         return "pdf" if ext==".pdf" else "image"
     return "file"

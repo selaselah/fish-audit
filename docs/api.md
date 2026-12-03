@@ -1128,9 +1128,17 @@ H04/H05 继续返回原有的 `warranty_check` 和逐单期间状态。v3、v4 �
 | `/package?part=1&line=42` | 第 1 项正文中第 42 行所在的段落、转文字方式、行数和文字摘要 |
 | `/package?part=3.2` | 根原件摘要、所选条目及逐级名称、序号、大小、字节摘要 |
 | `/members/3.2` | 所选文件的解码或解压字节。响应头为 `X-Original-SHA256` 和 `X-Container-SHA256` |
-| `/members/3.2/pages/2` | 阅读 PDF 或多页扫描附件的物理第 2 页，返回页图和附件摘要 |
+| `/members/3.2/pages/2` | 阅读 PDF、多页扫描、Word 或 PowerPoint 附件第 2 页，返回页图和附件摘要 |
 | `/members/3.3/workbook?sheet=2&cell=C7` | 若条目是 Excel，返回附件所载工作表、单元格、原公式与保存值 |
 
 退回意见可引用整份附件 `{"document":"<批次>/d04","part":"3.2"}`、邮件正文行 `{"document":"<批次>/d04","part":"1","body_line":2}`，或包内工作簿 `{"document":"<批次>/d04","part":"3.3","sheet":2,"cell":"C7"}`。财务签收时服务端重新核对原始字节，保留所引条目链及当时的引文或单元格读数。旧版退回意见按各自签收时保存的字段展示。
 
 在线目录支持最多 400 个条目，按需读取最多三级成员，单项上限 16 MiB。ZIP 的存储和 Deflate 条目可直接读取，加密条目及特殊压缩方式在目录内标明。纯文本正文按原字符集解码，HTML 正文以文字和行号展示，原始正文可下载。分段边界和邮件传输编码按 MIME 处理，转发邮件保留其内部信头折行和终止字节。[MIME 分段规范](https://www.rfc-editor.org/rfc/rfc2046.html#section-5.1.1)
+
+#### 报销单中的 Word 条款与 PowerPoint 原页
+
+报销单接受 DOC、DOCX、PPT 和 PPTX。对已授权的原件或邮件、ZIP 成员调用 `GET …/pages/<page>`，服务端使用本机 LibreOffice 排版。响应主体是所选页的 JPEG。`X-Original-SHA256` 对应上传文件或所选附件的原始字节，`X-Page-SHA256` 对应返回的页图。
+
+`X-Office-Page` 为 JSON，`kind` 取 `word` 或 `slides`。Word 的 `reviews` 可标明原件含批注、正文含修订或两者兼有。幻灯片的 `visibility` 取 `shown`、`hidden` 或 `unknown`。旧版二进制格式用 `unknown` 表示需要核对原件。PPTX 按源文件的幻灯片清单排序，页数含隐藏页。备注页不计入页数。Word 页码以本机排版为准。单份 Office 原件最多预览 500 页。[格式依据与导出参数](../3rd/word-acceptance-review.md#报销凭证中的验收演示文稿)
+
+带 `?basis=<页图摘要>&text=1` 可取回页内原文及在正向页图上的万分比坐标。响应同时给出文件、页图与文字定位的摘要。文字定位仅列出排版文字层中能在简单页面上唯一定位到单个文本框的原行。其余内容可以在页图上手动框选。财务沿用 `document`、可选的 `part`、`page`、`page_sha256` 和可选的 `region` 签收。服务端自行生成落在该唯一选区的 `visual.printed_text` 及 `visual.office`。员工可在同一费用行的 `receipt` 版次取回已归档的页图、选区和文字定位，即使本机随后更换字体或排版组件。
