@@ -32,6 +32,7 @@ from controls import CATALOG, VERSION
 from contract_reviews import register_contract_reviews
 from payment_chat import register_payment_chat
 import payment_review_log
+import payment_inspection_report
 import payment_review_sources
 from original_files import save_original, text_field, verified_download, verified_stream
 from documents import digest
@@ -299,6 +300,21 @@ def create_app(store, worker):
             if len(request.args.getlist("rev"))!=1 or len(request.args.getlist("payrow"))!=1 or not re.fullmatch(payment_rows.ROW_KEY,row):
                 raise CaseError("请选择有效的底稿版次和付款行。",400)
             args["payrow"] = row
+        if {"quality_tab","quality_fee"}.intersection(request.args):
+            fee=EXPENSE_ID.fullmatch(request.args.get("quality_fee",""))
+            if (set(request.args)-{"rev","payrow","quality_tab","quality_fee"} or "rev" not in args
+                    or request.args.get("quality_tab") not in ("attention","rules","guidance")
+                    or any(len(request.args.getlist(k))!=1 for k in request.args)
+                    or "quality_fee" in request.args and (not fee or fee[1]!=args.get("payrow"))):
+                raise CaseError("请选择同一版付款底稿的质检范围。",400)
+            args.update(request.args.to_dict())
+        if {"quality_report","report_section"}.intersection(request.args):
+            if ("rev" not in args or not re.fullmatch(r"[a-f0-9]{64}",request.args.get("quality_report",""))
+                    or "report_section" in request.args and request.args["report_section"] not in payment_inspection_report.SECTIONS
+                    or set(request.args)-{"rev","quality_report","report_section"}
+                    or any(len(request.args.getlist(k))!=1 for k in request.args)):
+                raise CaseError("请选择固定底稿的付款审核报告与章节。",400)
+            args.update(request.args.to_dict())
         if "review_ref" in request.args or "review_finding" in request.args:
             if (set(request.args)-{"payrow"}!={"rev","review_finding","review_ref"} or any(len(request.args.getlist(k))!=1 for k in request.args)
                     or not payment_review_sources.FINDING.fullmatch(request.args["review_finding"])
@@ -332,7 +348,7 @@ def create_app(store, worker):
             args["fact"] = ref
         if "finding" in request.args:
             ref = request.args["finding"]
-            if not re.fullmatch(r"[A-Z][0-9]{2}-[1-9][0-9]*", ref) or "rev" not in args or "fact" in args:
+            if not payment_review_sources.FINDING.fullmatch(ref) or "rev" not in args or "fact" in args:
                 raise CaseError("请选择有效的底稿版本和程序发现。", 400)
             args["finding"] = ref
             if request.args.get("walktab") == "report":
@@ -601,6 +617,10 @@ def create_app(store, worker):
                 bundle["review_log"]=payment_review_log.snapshot(db,case_id,*payment_review_log.source(bundle))
         rows=payment_rows.locations(bundle["report"])
         return jsonify(**bundle,payment_rows=rows,expense_review=payment_expenses.hierarchy(bundle["report"],rows))
+
+    @business.get("/cases/<case_id>/reports/<int:rev>/inspection-report")
+    def inspection_report(case_id,rev):
+        return payment_inspection_report.response(store,case_id,rev)
 
     def source_finding(case_id,bundle):
         finding=request.args.get("finding","")

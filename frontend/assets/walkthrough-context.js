@@ -55,6 +55,14 @@ function knownParams(search, keys) {
 export function captureContext(owner, element, pagePoint) {
   const context=capturePosition(owner,element,pagePoint);
   const inspection=document.getElementById('chat-inspection');
+  const reportDialog=element?.closest('#quality-report-dialog[open]') || owner?.closest('#quality-report-dialog[open]');
+  const report=reportDialog?.querySelector('article[data-payment-report]');
+  if(context.screen==='case' && report && report.dataset.version===String(context.rev) && report.dataset.paymentReport===state.bundle?.sha256) {
+    const top=reportDialog.querySelector('.quality-report-reader').getBoundingClientRect().top;
+    const section=element?.closest('section') || [...report.querySelectorAll('section')].find(s=>s.getBoundingClientRect().bottom>top+25);
+    return {screen:'case',case_id:context.case_id,rev:context.rev,quality_report:report.dataset.paymentReport,
+      report_section:section?.id || 'report-outcome',target:'付款审核报告 · '+(section?.querySelector('h2')?.textContent || '整单结论')};
+  }
   if (context.screen==='case' && context.rev && inspection && !inspection.hidden) {
     const expanded=inspection.querySelectorAll('[data-chat-finding][open]');
     const selected=(!element?.closest('.finding-body') && element?.closest('#chat-inspection [data-chat-finding]')) ||
@@ -62,6 +70,17 @@ export function captureContext(owner, element, pagePoint) {
     const finding=selected && state.bundle?.report.findings.find(f=>f.id===selected.dataset.chatFinding);
     if (finding) return {screen:'case',case_id:context.case_id,rev:context.rev,tab:'report',
       anchor:'qc-'+finding.id,target:fileLabel(finding.id+' · '+finding.title)};
+    const tab=inspection.querySelector('[data-quality-tab][aria-selected=true]');
+    if(tab && !inspection.querySelector('.inspection-source') &&
+       (element?.closest('.quality-tabs,.quality-content,.quality-scope') || !element &&
+        (owner?.id==='payment-chat-drawer' || !owner && Team.route().params.has('quality_tab')))) {
+      const picker=inspection.querySelector('.quality-scope select'),key=picker?.value || '',row=PaymentRows.scope()?.key;
+      const location={screen:'case',case_id:context.case_id,rev:context.rev,quality_tab:tab.dataset.qualityTab,
+        target:fileLabel((picker?.selectedOptions[0]?.textContent || '整笔付款')+' · '+tab.querySelector('span').textContent)};
+      if(row) location.payrow=row;
+      if(key.startsWith('payment/expense/')) location.quality_fee=key;
+      return location;
+    }
   }
   const rowDialog=element?.closest('#payment-row-dialog[open]') || owner?.closest('#payment-row-dialog[open]');
   if (rowDialog && context.screen==='case' && context.rev && rowDialog.dataset.caseId===context.case_id &&
@@ -494,6 +513,7 @@ export function returnUrl(c, workspace) {
   const query = new URLSearchParams(knownParams(new URLSearchParams(c.params), [...caseKeys,'preview']));
   if (c.rev) query.set('rev', c.rev);
   if (c.rev && c.payrow) query.set('payrow',c.payrow);
+  for(const key of ['quality_tab','quality_fee','quality_report','report_section']) if(c[key]) query.set(key,c[key]);
   if (c.expense) query.set('expense',c.expense);
   if (c.expense_rule) query.set('expense_rule',c.expense_rule);
   if (c.tab) query.set('walktab', c.tab);

@@ -244,6 +244,7 @@ try {
   let walkthroughCase,pointWorkspace,manyRows,itemizedCase;
   if (itemized || itemizedTeam) {
     const args=['frontend/tests/itemized-fixture.py',join(scratch,'data')];
+    if(process.argv.includes('--inspection')) args.push('--inspection');
     if (itemizedTeam) args.push('--team');
     itemizedCase=JSON.parse(execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',args,
       {encoding:'utf8',env:{...process.env,AUDIT_ACCESS_MODE:itemizedTeam?'saas':'local',AUDIT_PUBLIC_ORIGIN:''}}));
@@ -333,7 +334,10 @@ try {
       assert.ok(verified.includes(itemizedCase.case));
       console.log('PASS · 网页下载的签收证据包通过离线原件核验与规则复算');
     }
-    await checkPaymentExpenses({root,call,evaluate,wait,checkArchive},itemizedCase.case,itemizedCase.workspace);
+    if(process.argv.includes('--inspection')) {
+      const {checkInspection}=await import('./payment-inspection.mjs');
+      await checkInspection({root,call,evaluate,wait,scratch},itemizedCase.case,itemizedCase.workspace);
+    } else await checkPaymentExpenses({root,call,evaluate,wait,checkArchive},itemizedCase.case,itemizedCase.workspace);
   } else if (pointCase) {
     await checkPagePoints({root,call,evaluate,wait},pointCase);
   } else if (isolatedEntry) {

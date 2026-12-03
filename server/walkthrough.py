@@ -90,7 +90,8 @@ def check_context(value):
             raise CaseError("请选择走查所指的合同。",400)
     if screen == "case":
         patterns.update(case_id=r"[a-f0-9]{32}", tab=r"report|evidence|graph|activity|reviewlog", doc=r"d[0-9]{2,8}", payrow=payment_rows.ROW_KEY,
-                        expense=EXPENSE_ID, expense_rule=EXPENSE_RULE,
+                        expense=EXPENSE_ID, expense_rule=EXPENSE_RULE,quality_tab=r"attention|rules|guidance",quality_fee=EXPENSE_ID,
+                        quality_report=r"[a-f0-9]{64}",report_section=r"report-(?:outcome|fees|rules|originals)",
                         raw_ref=r"(?:expense-item|inspection-use|payment-approval|payment-clock|contract-approver|approval-change|installment-count|measurement-note|contract-signing-form|measurement-number|inspection-line|inspection-report-line|execution|signer-date|joint-clock)/d[0-9]{2,8}/p[1-9][0-9]{0,7}/l[1-9][0-9]{0,7}")
         if "case_id" not in value:
             raise CaseError("走查底稿编号缺失。", 400)
@@ -128,6 +129,13 @@ def check_context(value):
             raise CaseError("请选择本版附件预览中的原页或字段。",400)
     if "payrow" in result and not result.get("rev"):
         raise CaseError("请选择付款行所在的底稿版本。",400)
+    if {"quality_tab","quality_fee","quality_report","report_section"}.intersection(result):
+        report="quality_report" in result
+        fields={"quality_report","report_section"} if report else {"quality_tab","quality_fee","payrow"}
+        if (not result.get("rev") or set(result)-fields-{"screen","case_id","rev","target"} or
+                (not report and "quality_tab" not in result) or
+                ("quality_fee" in result and result["quality_fee"].split("/")[2]!=result.get("payrow"))):
+            raise CaseError("请选择一版付款的质检范围或报告章节。",400)
     if result.get("raw_ref","").startswith("expense-item/") or "expense" in result or "expense_rule" in result:
         fee = result.get("expense","").split("/")
         if (len(fee)!=4 or fee[2]!=result.get("payrow") or not result.get("raw_ref","").startswith("expense-item/")
@@ -549,6 +557,15 @@ def save_note(store, workspace, author, role, data, *, local_claim_owner=None):
         store.require_case(context["case_id"], workspace, author if role == "employee" else None)
         if "rev" in context and role == "employee":
             raise CaseError("查看底稿版本需要审计权限。", 403)
+        if "quality_tab" in context or "quality_report" in context:
+            issued=store.report(context["case_id"],context["rev"])
+            payment=issued["report"]["graph"].get("payment_request")
+            if not payment or "quality_report" in context and context["quality_report"]!=issued["sha256"]:
+                raise CaseError("走查位置与付款底稿的版本或摘要不符。",409)
+            if fee:=context.get("quality_fee"):
+                row,number=map(int,fee.split("/")[2:])
+                if row>len(payment["recipients"]) or number>len(payment["recipients"][row-1].get("expenses",[])):
+                    raise CaseError("这版付款没有所选费用。",404)
     args = (workspace, author, ident)
     packed = encode(context)
     with store.connect(write=True) as db:

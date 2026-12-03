@@ -31,6 +31,31 @@ body:has(#case:not([hidden]) .combined) .header-inner { padding-inline:0; }
 .chat-views button { min-height:42px; padding:4px 1px; border:0; border-radius:0; background:transparent; color:var(--secondary); }
 .chat-views button[aria-pressed=true] { color:var(--accent); box-shadow:inset 0 -2px currentColor; font-weight:650; }
 #chat-inspection .inspection-card { padding:0; background:transparent; border:0; box-shadow:none; }
+.quality-scope {display:flex;align-items:center;gap:8px;margin:9px 1px}
+.quality-scope small {flex:none;color:var(--secondary);font-size:.75rem}
+.quality-verdict-head {display:flex;align-items:center;justify-content:space-between;gap:5px}
+.quality-verdict-head button {min-height:28px;padding:1px 4px;font-size:.78rem}
+.quality-scope select {min-width:0;max-width:100%;width:100%;height:34px;margin:0;font-size:.81rem;font-weight:600}
+.quality-tabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--line);gap:2px}
+.quality-tabs button {display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;min-height:40px;padding:4px 1px;
+  border:0;border-radius:0;background:transparent;color:var(--secondary);font-size:.81rem}
+.quality-tabs button[aria-selected=true] {color:var(--accent);box-shadow:inset 0 -2px currentColor}
+.quality-tabs strong {font-variant-numeric:tabular-nums;font-size:.72rem;font-weight:600}
+.quality-content {min-width:0;padding-top:7px}
+.quality-guidance {margin-block:3px 8px}
+.quality-guide {border-bottom:1px solid var(--line)}
+.quality-guide summary {display:flex;align-items:center;gap:6px;min-height:44px;cursor:pointer}
+.quality-guide summary::marker {content:""}
+.quality-guide summary strong {flex:1;overflow-wrap:anywhere;font-size:.85rem}
+.quality-guide summary small,.quality-guide-body small {color:var(--secondary);font-size:.75rem}
+.quality-guide[open] summary i {transform:rotate(180deg)}
+.quality-guide-body {padding:0 0 8px 9px;border-inline-start:2px solid var(--line)}
+.quality-guide-body p {margin:4px 0;color:var(--ink);font-size:.82rem;line-height:1.5}
+.quality-guide-body button {display:block;text-align:start;max-width:100%;overflow-wrap:anywhere}
+.quality-guide-body > .expense-difference {display:block;margin:8px 0 4px;font-size:.86rem;font-variant-numeric:tabular-nums}
+.quality-guide-proof {margin:6px 0;padding:5px 8px;border-inline-start:2px solid var(--line);overflow-wrap:anywhere}
+.quality-guide-proof blockquote {margin:0;color:var(--ink);font-size:.83rem;white-space:pre-wrap}
+@media(max-width:620px) {.quality-tabs button,.quality-scope select,.quality-guide-body button,.quality-verdict-head button {min-height:44px}}
 .inspection-verdict { display:grid; gap:2px; padding:11px 14px; border:1px solid var(--line); border-radius:8px; background:var(--surface); }
 .inspection-verdict small,.inspection-verdict .small { color:var(--secondary); font-size:.75rem; }
 .inspection-verdict strong { font-size:1.18rem; line-height:1.5; }

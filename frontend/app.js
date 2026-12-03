@@ -1885,7 +1885,7 @@ async function refresh() {
         const source=PaymentExpenses.fromRoute(state.bundle,route.params);
         if (source && state.openedCitation!==location.hash) {
           state.openedCitation=location.hash;
-          PaymentChat.openExpense(source.expense);
+          PaymentChat.openExpense(source.expense,false);
           OriginalReader.open(source.doc,source.page,{lineHint:source.rawLine,rawRef:source.ref,printedSource:source});
         } else if (!source) {
           const message=$('#payment-sheet .payment-row-message');

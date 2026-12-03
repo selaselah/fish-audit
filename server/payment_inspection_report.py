@@ -1,0 +1,137 @@
+"""Human-readable views of an issued payment report, using only its archived findings and sources."""
+
+import hashlib
+import re
+from datetime import datetime
+from decimal import Decimal
+from html import escape
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
+
+from flask import Response, g, render_template, request, url_for
+
+from config import CaseError
+import payment_expenses
+import payment_rows
+from payment_review_sources import Originals
+
+
+STATUS={"ok":"相符","issue":"问题","risk":"风险","missing":"待补证"}
+VERDICT={"pass":"建议通过","review":"建议人工校验","reject":"建议不通过"}
+LINE_VERDICT={"pass":"相符","review":"待核验","reject":"发现问题"}
+SECTIONS={"report-outcome","report-fees","report-rules","report-originals"}
+
+
+def issue(bundle, paper):
+    report=bundle["report"]
+    request_data=report["graph"].get("payment_request")
+    if not request_data:
+        raise CaseError("该版底稿没有付款申请。",404)
+    rev=bundle["rev"]
+    def link(**params):
+        return paper+"?"+urlencode({"rev":rev,**params})
+    findings={f["id"]:f for f in report["findings"]}
+    originals=Originals(report,payment_rows.locations(report))
+    hierarchy=payment_expenses.hierarchy(report,originals.locations)
+    owners={}
+    groups=[]
+    for i,recipient in enumerate(request_data["recipients"],1):
+        row=str(i)
+        group=next((group for group in (hierarchy or {}).get("groups",[]) if group["row"]==row),None)
+        fees=[]
+        for fee in group["lines"] if group else []:
+            for fid in fee["checks"]:
+                owners[fid]=(row,fee)
+            fees.append({"name":fee["description"],"amount":format(Decimal(fee["amount"]),",f"),"key":fee["key"],
+                         "verdict":LINE_VERDICT.get((fee.get("result") or {}).get("verdict"),"未出具费用行结论") if fee["checks"] else "未出具费用行结论",
+                         "url":link(payrow=row,quality_fee=fee["key"],quality_tab="rules")})
+        groups.append({"name":recipient["name"],"row":row,"amount":format(Decimal(recipient["amount"]),",f"),"fees":fees,"url":link(payrow=row,quality_tab="rules")})
+    checks=[]
+    for f in findings.values():
+        row,fee=owners.get(f["id"],(None,None))
+        sources=originals.expense(fee["key"],f) if fee else originals.choices(f).values()
+        pages_with_lines={(s["doc"],s["page"]) for s in sources if "line" in s}
+        refs=[]
+        for s in sources:
+            if s["kind"]=="page" and (s["doc"],s["page"]) in pages_with_lines:
+                continue
+            position=f'{s["name"]} · {s["page"]} 页'
+            if "line" in s:
+                position+=f' {s["line"]} 行'
+            if s.get("expense"):
+                label="费用原行" if s["kind"]=="expense_line" else "金额表头"
+                url=link(payrow=row,expense=fee["key"],expense_rule=f["id"],walktab="report",
+                         walkdoc=s["doc"],walkpage=s["page"],walkline=s["line"],walkraw=s["ref"])
+            else:
+                label=s.get("label","原页")
+                url=link(review_finding=f["id"],review_ref=s["ref"],**({"payrow":s["payrow"]} if s.get("payrow") else {}))
+            refs.append({"name":position+" · "+label,"quote":s.get("quote"),"url":url})
+        checks.append({"id":f["id"],"title":f["title"],"status":STATUS.get(f["status"],"状态待核"),"key":f["status"],
+                       "version":f.get("version"),"detail":f["detail"],"basis":f.get("basis"),"refs":refs,"fee":fee["key"] if fee else None,
+                       "url":link(walktab="report",finding=f["id"],**({"payrow":row} if row else {}))})
+    result=report["result"]
+    issued_at=datetime.fromisoformat(bundle["created"]).astimezone(ZoneInfo("Asia/Shanghai"))
+    return {"rev":rev,"sha256":bundle["sha256"],"created":bundle["created"],"issued_at":issued_at.strftime("%Y-%m-%d %H:%M:%S 北京时间"),"payer":request_data["payer"],
+            "total":format(Decimal(request_data["total"]),",f"),"currency":request_data["currency"],"groups":groups,"checks":checks,
+            "verdict":VERDICT.get(result.get("verdict"),"本版未留存建议"),
+            "human":{True:"需人工校验",False:"无专项待核项"}.get(result.get("human_required"),"人工校验要求待核"),
+            "version":report.get("policy",{}).get("version"),"docs":list(originals.docs.values()),
+            "counts":[(label,result.get("counts",{}).get(key,"未留存")) for key,label in STATUS.items()]}
+
+
+def literal(value):
+    # A supplier's text stays literal when the exported file is opened by a Markdown reader.
+    value=escape(str(value),quote=False).replace("\r\n","\n").replace("\r","\n")
+    value=re.sub(r"([\\`*_{}\[\]()|~$])",r"\\\1",value)
+    return re.sub(r"(?m)^(\s{0,3})([#>+-]|\d+[.)])(?=\s)",r"\1\\\2",value).replace("\n","  \n")
+
+
+def markdown(model):
+    m=model
+    output=["# 付款审核报告 · R"+str(m["rev"]),"",f'{literal(m["payer"])} · {literal(m["total"])} {literal(m["currency"])}',
+            "",f'出具时间 {literal(m["issued_at"])}',"","## 整单结论","",m["verdict"]+" · "+m["human"],"",
+            " · ".join(f"{label} {count}" for label,count in m["counts"]),"","## 收款与费用",""]
+    for group in m["groups"]:
+        output.extend([f'### 收款行 {group["row"]} · {literal(group["name"])}',"",
+                       f'{literal(group["amount"])} {literal(m["currency"])} · [本行检查]({group["url"]})',""])
+        for fee in group["fees"]:
+            output.append(f'- [{literal(fee["name"])}]({fee["url"]}) · {literal(fee["amount"])} {literal(m["currency"])} · {fee["verdict"]}')
+        if not group["fees"]:
+            output.append("原提单未拆分费用。")
+        output.append("")
+    output.extend(["## 规则与依据",""])
+    for f in m["checks"]:
+        output.extend([f'### {literal(f["id"])} · {literal(f["title"])} · {f["status"]}',"",literal(f["detail"]),"",
+                       "执行依据 · "+literal(f["basis"] or "本版未归档"),"",
+                       "规则版本 "+literal(f["version"] or "未留存")+f' · [查看检查与原件]({f["url"]})',""])
+        for ref in f["refs"]:
+            output.extend([f'[{literal(ref["name"])}]({ref["url"]})',""])
+            if ref["quote"]:
+                output.extend(["> "+literal(ref["quote"]).replace("\n","\n> "),""])
+    output.extend(["## 原件与版本","",f'底稿 SHA-256 `{m["sha256"]}`',"","规则版本 "+literal(m["version"] or "未留存"),""])
+    for d in m["docs"]:
+        output.extend([f'- {literal(d["name"])} · `{d["sha256"]}`',""])
+    return "\n".join(output)
+
+
+def response(store,case_id,rev):
+    basis=request.args.get("basis","")
+    fmt=request.args.get("format","html")
+    if (set(request.args)-{"basis","format"} or any(len(request.args.getlist(k))!=1 for k in request.args)
+            or not re.fullmatch(r"[a-f0-9]{64}",basis) or fmt not in {"html","md"}):
+        raise CaseError("查看报告需要本版底稿摘要及有效的阅读格式。",400)
+    bundle=store.report(case_id,rev)
+    if bundle["sha256"]!=basis:
+        raise CaseError("报告与所选底稿版本的摘要不一致。",409)
+    params={"case_id":case_id,"_external":True}
+    if g.workspace!="local":
+        params["wid"]=g.workspace
+    model=issue(bundle,url_for("workpaper",**params))
+    if fmt=="md":
+        result=Response(markdown(model),mimetype="text/markdown")
+        result.headers.set("Content-Disposition","attachment",filename=f"fish-audit-{case_id[:10]}-R{rev}.md")
+    else:
+        result=Response(render_template("payment-inspection-report.html",report=model),mimetype="text/html")
+    result.headers.update({"Cache-Control":"private, no-store","X-Workpaper-SHA256":basis,"X-Workpaper-Revision":str(rev),
+                           "X-Content-SHA256":hashlib.sha256(result.get_data()).hexdigest()})
+    return result

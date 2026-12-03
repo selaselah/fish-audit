@@ -2014,3 +2014,17 @@ AUDIT_PYTHON=server/.venv/bin/python node frontend/tests/workspace.mjs --company
 ```
 
 四份原件位于 `server/tests/fixtures`，包括真正的 Office 97 二进制 Word、PowerPoint，以及 DOCX、PPTX。测试重排幻灯片清单，核对渲染后的中文页序、隐藏标记和备注页排除情况。从邮件内的 ZIP 引用隐藏页后，校验员工身份、费用行、版本、逐级文件摘要及归档页图。在禁用转换器的测试中，仍可读取签收时的 Word 原文与幻灯片。
+
+## 同名费用的质检范围与报告回访
+
+在仓库根目录运行。浏览器演练使用临时数据库、合成 PDF 和固定的测试解析器。下列开发占位值仅让离线提单走正常入口。
+
+```sh
+PYTHONPATH=server server/.venv/bin/python -m unittest discover -s server/tests -p test_payment_inspection_report.py
+OPENAI_API_KEY=offline-regression AUDIT_PYTHON=server/.venv/bin/python node frontend/tests/workspace.mjs --itemized-payment --inspection
+OPENAI_API_KEY=offline-regression AUDIT_PYTHON=server/.venv/bin/python node frontend/tests/workspace.mjs --itemized-team --inspection
+```
+
+一笔 5,380 元付款包含两个收款人的三条费用。核对云桥安装费的 300 元差额、南桥同名费用的独立结果、合同盖章状态和验收整改原句。桌面与手机都应从提示进入原件并返回同一范围。
+
+在已有 R2 的情况下打开 R1，核对报告目录、原行、金额表头以及 Markdown 下载与复制的字节。尝试混用另一行的费用或另一版摘要应得到明确错误。报告弹窗内提交走查意见，可返回 R1 的「规则与依据」。独立报告覆盖 320、390、620、768、1024、1440 像素六种屏宽，并从合同检查打开对应签署栏。设置 `AUDIT_AXE_FILE` 指向本地 axe-core 脚本，可同时检查键盘语义、色彩对比及其他可自动检测的无障碍问题。企业版同时验证员工、法务和外部企业账号的访问边界。

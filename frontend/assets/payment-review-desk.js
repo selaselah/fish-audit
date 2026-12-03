@@ -68,7 +68,7 @@ const PaymentReviewDesk = (() => {
       frame.hidden=true;return;
     }
     let selectedFile;
-    function select(ref,fact=null,pin=false,fromScroll=false) {
+    function select(ref,fact=null,pin=false,fromScroll=false,invoice=null) {
       if (!options.has(ref) || fact && (ref!==fact.doc+'/p'+fact.page || scope && !scope.refs.has(fact.id))) return;
       const {doc,page}=options.get(ref), file=files.get(doc.id);
       if (selectedFile!==file) {
@@ -85,8 +85,8 @@ const PaymentReviewDesk = (() => {
       else delete panel.dataset.reviewFact;
       fields?.follow(doc.id,page,!!fact,fact);
       panel.dataset.reviewPage=ref;zoom.setAttribute('aria-label','放大原页 · '+doc.name+' 第 '+page+' 页');
-      message.hidden=!fact;message.textContent=fact?[fact.label || fact.field,line?.number?'原文第 '+line.number+' 行':'第 '+page+' 页',statusName(fact.status)].join(' · '):'';
-      if (!fromScroll) stream.show(ref,line?.rects);
+      message.hidden=!fact && !invoice;message.textContent=fact?[fact.label || fact.field,line?.number?'原文第 '+line.number+' 行':'第 '+page+' 页',statusName(fact.status)].join(' · '):invoice?.option || '';
+      if (!fromScroll) stream.show(ref,line?.rects || invoice?.rects);
       else stream.clearMark();
       if (pin && bundle) {
         PaymentRows.pinTab(state.tab,fact?.id || ref);
@@ -146,5 +146,9 @@ const PaymentReviewDesk = (() => {
     const ref=$('#attachment-preview')?.dataset.preview?.split('/').slice(0,2).join('/');
     if (ref && $('#payment-original')?.dataset.reviewPage!==ref) selectPage?.(ref);
   });
-  return {render,clear};
+  function followInspection(fact,invoice) {
+    if(fact) selectPage?.(fact.doc+'/p'+fact.page,fact);
+    else if(invoice) selectPage?.(invoice.doc.id+'/p'+invoice.page,null,false,false,invoice);
+  }
+  return {render,clear,followInspection};
 })();

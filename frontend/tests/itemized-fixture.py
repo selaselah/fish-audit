@@ -32,6 +32,10 @@ def extract(page):
 
 folder=Path(sys.argv[1])
 req,path=generate(folder.parent/"invoice")
+if "--inspection" in sys.argv:
+    req["recipients"].append({"name":"南桥演练维保公司","amount":"180.00","reference":"NT-WB-082","account":"0001800000002002",
+                              "expenses":[{"description":"安装费","amount":"180.00"}]})
+    req["total"]="5380.00"
 files=[(BytesIO(path.read_bytes()),path.name)]
 for _,title,items in (documents["d02"],documents["d03"]):
     pdf=BytesIO()
@@ -94,6 +98,7 @@ if team:
         expected=403 if wid==workspace else 404
         assert account.get(base+report_url).status_code==expected
         assert account.get(base+report_url+"/review-sources",query_string={"finding":fee["checks"][1]}).status_code==expected
+        assert account.get(base+report_url+"/inspection-report",query_string={"basis":result["sha256"],"format":"md"}).status_code==expected
         mark={"key":"restricted-source-review","sha256":result["sha256"],"finding":fee["checks"][1],"action":"note","expected":0,
               "note":"合成凭证","sources":[{"expense":fee["key"],"ref":context["raw_ref"]}]}
         assert account.post(base+report_url+"/review-log",headers=csrf,json=mark).status_code==expected

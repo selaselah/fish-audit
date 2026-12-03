@@ -1142,3 +1142,11 @@ H04/H05 继续返回原有的 `warranty_check` 和逐单期间状态。v3、v4 �
 `X-Office-Page` 为 JSON，`kind` 取 `word` 或 `slides`。Word 的 `reviews` 可标明原件含批注、正文含修订或两者兼有。幻灯片的 `visibility` 取 `shown`、`hidden` 或 `unknown`。旧版二进制格式用 `unknown` 表示需要核对原件。PPTX 按源文件的幻灯片清单排序，页数含隐藏页。备注页不计入页数。Word 页码以本机排版为准。单份 Office 原件最多预览 500 页。[格式依据与导出参数](../3rd/word-acceptance-review.md#报销凭证中的验收演示文稿)
 
 带 `?basis=<页图摘要>&text=1` 可取回页内原文及在正向页图上的万分比坐标。响应同时给出文件、页图与文字定位的摘要。文字定位仅列出排版文字层中能在简单页面上唯一定位到单个文本框的原行。其余内容可以在页图上手动框选。财务沿用 `document`、可选的 `part`、`page`、`page_sha256` 和可选的 `region` 签收。服务端自行生成落在该唯一选区的 `visual.printed_text` 及 `visual.office`。员工可在同一费用行的 `receipt` 版次取回已归档的页图、选区和文字定位，即使本机随后更换字体或排版组件。
+
+## 读取某一版付款审核报告
+
+`GET /api/cases/<case_id>/reports/<rev>/inspection-report?basis=<sha256>` 返回 HTML。企业版路径以 `/api/w/<wid>/cases/` 开头，同样校验工作区、单据和审核权限。摘要取自相同版次的底稿接口。传 `format=md` 可下载 UTF-8 Markdown。报告正文只使用出具时归档的付款申请、规则执行结果和来源引用。没有拆分费用的旧提单按原来的收款行呈现。
+
+响应头 `X-Workpaper-Revision` 和 `X-Workpaper-SHA256` 标明底稿版次与摘要，`X-Content-SHA256` 校验返回正文的字节。无效或重复参数返回 400，所给摘要与底稿不一致返回 409。费用检查单独引用已绑定的发票原行、金额表头。合同及验收检查可引用所用字段与页码，只有原页定位足以核实时才附原行摘录。
+
+质检链接使用 `/workpaper/<case_id>?rev=1&quality_tab=rules&payrow=2&quality_fee=payment%2Fexpense%2F2%2F1`。企业版在路径前加 `/w/<wid>`。`quality_tab` 支持 `attention`、`rules`、`guidance`，费用键必须属于同版同一收款行。报告章节链接单独使用 `rev`、`quality_report=<底稿摘要>` 和可选 `report_section`。章节名为 `report-outcome`、`report-fees`、`report-rules`、`report-originals`。走查记录沿用相同的质检范围或报告版本与章节。
