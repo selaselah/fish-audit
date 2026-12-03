@@ -92,7 +92,7 @@ const ClaimPackage=(()=>{
       if(meta.kind==='workbook' || meta.kind==='image' || meta.kind==='pdf') {
         const frame=box('package-inline-reader'),file={...meta,ref:doc.ref};content.append(frame);
         const cite=onCite?(point,label)=>onCite({...point,part},label):null;
-        releaseChild=meta.kind==='workbook'?ClaimWorkbook.open(frame,file,address,options,cite,true):ClaimOriginals.open(frame,file,address,true);
+        releaseChild=meta.kind==='workbook'?ClaimWorkbook.open(frame,file,address,options,cite,true):ClaimOriginals.open(frame,file,address,options,cite,true);
       }
     }
     async function show(part,options={}) {

@@ -131,6 +131,20 @@ a.claim-row:hover,a.claim-row:focus-visible {background:#f4f7fe}
 .claim-decision label+label {margin-top:10px}
 .claim-page-paper {width:100%;position:relative;overflow:hidden;background:white}
 .claim-reader-pages .claim-page-paper img {position:absolute;top:50%;left:50%;max-width:none}
+.visual-reader figcaption {display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:4px 10px;padding:4px 5px}
+.visual-reader figcaption > span:first-child {margin-inline-end:auto;font-variant-numeric:tabular-nums}
+.visual-reader figcaption button {min-height:32px;padding:2px 6px;font-size:.8rem}
+.visual-reader figcaption .claim-use-region {background:#2851c5;color:white;border-color:#2851c5}
+.visual-reader .claim-region-download {display:inline-flex;align-items:center;min-height:32px}
+.visual-reader figcaption small {color:#47556c}
+.claim-region-hint:not(:empty) {flex-basis:100%;text-align:end}
+.claim-page-paper.select-region {cursor:crosshair;touch-action:none;user-select:none;outline:2px solid var(--accent,#2851c5);outline-offset:-2px}
+.claim-region-mark,.claim-region-cursor {position:absolute;pointer-events:none}
+.claim-region-mark {border:2px solid #2851c5;background:rgb(52 99 200 / 9%);box-shadow:0 0 0 1px white inset}
+.claim-region-cursor {width:12px;height:12px;transform:translate(-50%,-50%);border:1px solid white;outline:1px solid #2851c5;border-radius:50%}
+@media(max-width:640px) {
+  .visual-reader figcaption button,.visual-reader .claim-reader-toolbar button,.visual-reader .claim-region-download {min-height:44px;min-width:36px}
+}
 .claim-reader-dialog {width:min(94vw,1250px);max-width:96vw;max-height:94dvh;padding:14px}
 .claim-reader-dialog .claim-reader-frame {max-height:calc(90dvh - 90px)}
 .claim-reader-toolbar button {font-size:.78rem}

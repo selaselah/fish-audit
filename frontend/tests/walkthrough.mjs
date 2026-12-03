@@ -282,7 +282,10 @@ export async function checkWalkthrough(ctx,caseId,scratch) {
     assert.equal(saved.case_id,caseId);assert.equal(saved.dialog,'case-preview');assert.equal(saved.screen,'desk');
     for (const [key,value] of new URLSearchParams(ledger.split('?')[1])) assert.equal(saved[key],value);
     await mouse('#case-preview [data-close]');
-    await open();await press('#walk-saved');await mouse('#walk-history li a');
+    await open();await press('#walk-saved');
+    const savedPreview='#walk-history li a[href*="peek='+caseId+'"]';
+    await wait(q(savedPreview)+'?.getClientRects().length','saved note has loaded its task preview');
+    await mouse(savedPreview);
     await wait(q('#case-preview')+'?.open && '+q('#case-preview')+'.dataset.caseId==='+JSON.stringify(caseId)+' && '+q('#preview-title')+'.textContent.includes("走查")','saved note reopens its task and filters');
     assert.equal(await evaluate(q('#desk-from')+'.value'),'2000-01-01');
     await size(ctx,1440);

@@ -58,6 +58,7 @@ def check_context(value):
                         version=r"[1-9][0-9]{0,6}",row=r"[1-9][0-9]?|100",source=r"[a-f0-9]{32}/d[0-9]{2}",
                         sheet=r"[1-9][0-9]{0,3}",cell=r"[A-Z]{1,3}[1-9][0-9]{0,6}",
                         part=r"[1-9][0-9]{0,2}(?:\.[1-9][0-9]{0,2}){0,2}",body_line=r"[1-9][0-9]{0,4}",
+                        page=r"[1-9][0-9]{0,6}",page_sha256=r"[a-f0-9]{64}",region=r"[0-9]{1,5}(?:,[0-9]{1,5}){3}",
                         stage=r"submitted|returned|approved|paid")
         if value.get("portal") not in ("mine","review"):
             raise CaseError("请选择意见所指的报销入口。",400)
@@ -67,6 +68,8 @@ def check_context(value):
             raise CaseError("请选择工作簿所在的报销版本、费用行和单元格。",400)
         if {"part","body_line"}.intersection(value) and not {"claim_id","version","row","source","part"}<=value.keys():
             raise CaseError("请选择邮件或压缩包所在的提交版本和费用行。",400)
+        if {"page","page_sha256","region"}.intersection(value) and not {"claim_id","version","row","source","page","page_sha256"}<=value.keys():
+            raise CaseError("请选择费用行所在的提交版本、原页与页图摘要。",400)
     if screen in {"desk", "apply"}:
         patterns["intake"] = r"contract|purchase|travel|payment"
     if screen == "desk":
@@ -113,7 +116,7 @@ def check_context(value):
             result[key] = item
         else:
             raise CaseError("走查位置无效。", 400)
-    if ("doc" in result) != ("page" in result) or ("line" in result and "page" not in result):
+    if screen=="case" and (("doc" in result) != ("page" in result) or ("line" in result and "page" not in result)):
         raise CaseError("走查原页位置不完整。", 400)
     params = result.get("params", {})
     if "preview" in params:
@@ -516,16 +519,19 @@ def save_note(store, workspace, author, role, data, *, local_claim_owner=None):
                         lines = [lines[line-1]]
                     if "source" in context and not any(context["source"] in row["evidence"] for row in lines):
                         raise CaseError("该原件不属于所选费用。",400)
-                    if "cell" in context or "part" in context:
-                        from claim_sources import snapshot
+                    if {"cell","part","page"}.intersection(context):
+                        from claim_sources import archived_page, snapshot
                         batch, doc = context["source"].split("/")
                         file = db.execute("SELECT name,ext,sha256 FROM reimbursement_files WHERE batch=? AND id=?", (batch,doc)).fetchone()
                         if not file:
                             raise CaseError("找不到意见所指的原件。",404)
                         path = store.root/"reimbursements"/batch/doc/("original"+file["ext"])
-                        point = {"document":context["source"],**{k:context[k] for k in ("part","cell") if k in context},
-                                 **{k:int(context[k]) for k in ("body_line","sheet") if k in context}}
-                        snapshot(file,path,point)
+                        point = {"document":context["source"],**{k:context[k] for k in ("part","cell","page_sha256") if k in context},
+                                 **{k:int(context[k]) for k in ("body_line","sheet","page") if k in context}}
+                        if "region" in context:
+                            point["region"]=[int(i) for i in context["region"].split(",")]
+                        archived=archived_page(db,batch,doc,point.get("part"),point["page"],point["page_sha256"],file["sha256"]) if "page" in point else None
+                        snapshot(file,path,point,archived=archived)
     if role=="legal" and "case_id" in context:
         raise CaseError("法务账号无法访问付款底稿。",403)
     if "contract_id" in context:

@@ -3,6 +3,7 @@ import {join} from 'node:path';
 import {writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {browserInput,openFeedback,openPageTools,size} from './review-screen.mjs';
+import {checkReceiptPhoto} from './claim-photo.mjs';
 
 export async function checkCompanySystems(ctx,enterprise) {
   const {root,call,evaluate,wait}=ctx, q=selector=>'document.querySelector('+JSON.stringify(selector)+')';
@@ -20,6 +21,7 @@ export async function checkCompanySystems(ctx,enterprise) {
   const ticket=await receipt('去程车票','52.50',1),material=await receipt('现场耗材','18.02',2);
   const workbook=execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',['server/tests/workbook_fixture.py'],{encoding:'utf8'}).trim();
   const mail=execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',['server/tests/package_fixture.py'],{encoding:'utf8'}).trim();
+  const scan=execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',['server/tests/receipt_photo_fixture.py'],{encoding:'utf8'}).trim();
   async function shot(name) {
     if (!process.env.AUDIT_COMPANY_SCREENSHOTS) return;
     const pic=await call('Page.captureScreenshot',{format:'png'});
@@ -74,6 +76,7 @@ export async function checkCompanySystems(ctx,enterprise) {
     transfer.items.add(new File([pdf(${JSON.stringify(material)})],'耗材.pdf',{type:'application/pdf'}));
     transfer.items.add(new File([pdf(${JSON.stringify(workbook)})],'现场账簿.xlsx'));
     transfer.items.add(new File([pdf(${JSON.stringify(mail)})],'结算往来.eml',{type:'message/rfc822'}));
+    transfer.items.add(new File([pdf(${JSON.stringify(scan)})],'双票合拍.tiff',{type:'image/tiff'}));
     files.files=transfer.files;files.dispatchEvent(new Event('change',{bubbles:true}));
     form.elements.title.value='现场验收差旅';form.elements.department.value='实施组';
     [...form.querySelectorAll('button')].find(b=>b.textContent==='添加费用行').click();
@@ -82,6 +85,7 @@ export async function checkCompanySystems(ctx,enterprise) {
       rows[i].querySelector('[name=description]').value=['车票','耗材'][i];rows[i].querySelector('[name=spent_on]').value='2026-12-02';
       const amount=rows[i].querySelector('[name=amount]');amount.value=['52.50','18.02'][i];amount.dispatchEvent(new Event('input',{bubbles:true}));
       rows[i].querySelectorAll('input[type=checkbox]')[i].click();
+      rows[i].querySelectorAll('input[type=checkbox]')[4].click();
       if(i===1) for(const n of [2,3]) rows[i].querySelectorAll('input[type=checkbox]')[n].click();
     }
     return form.reportValidity();
@@ -186,6 +190,11 @@ export async function checkCompanySystems(ctx,enterprise) {
   await wait(q('.package-inline-reader .claim-reader-pages img')+'?.naturalWidth>0 && '+q('.claim-reader-position')+'.textContent.includes("/ 2 页")','verified embedded PDF');
   await evaluate(q('.package-inline-reader .claim-reader-frame')+'.scrollTop=100000');
   await wait('document.querySelectorAll(".package-inline-reader figure").length===2','second page of email ZIP member');
+  await click('.package-inline-reader [data-cite-page="2"]');
+  assert.match(await evaluate(q('.claim-citation')+'.textContent'),/签收单.pdf · 第 2 页/);
+  await click('.package-inline-reader [data-select-region="2"]');
+  for(const key of ['Enter','ArrowRight','ArrowDown','Enter']) await browserInput(ctx).key(key);
+  await wait(q('.package-inline-reader figure[data-page="2"] .claim-page-paper')+'?.dataset.region==="5000,5000,5100,5100"','keyboard marks just this attachment page');
   await pickPart('3.3');await wait(q('.sheet-grid [data-cell=B2]')+'?.textContent==="18.02"','embedded original workbook');
   await evaluate('(()=>{const s=document.querySelector(".sheet-controls select");s.value="2";s.dispatchEvent(new Event("change"));})()');
   await wait(q('.sheet-grid [data-cell=C7]')+'?.isConnected','embedded formula cell');
@@ -215,6 +224,8 @@ export async function checkCompanySystems(ctx,enterprise) {
   await wait(q('#reimbursements .claim-status')+'?.textContent==="待审核"','third submission received');
   if(enterprise) await login('company-finance');else await localRole('auditor');
   await navigate(base('reimbursement-review/'+id));await wait(q('#claim-decision [value=approve]')+'?.getClientRects().length','new version ready');
+  await checkReceiptPhoto(ctx,{id,base,shot,employee:()=>enterprise?login('company-staff'):localRole('employee'),
+    finance:()=>enterprise?login('company-finance'):localRole('auditor')});
   await click('#claim-decision [value=approve]');
   await wait(q('#reimbursements .claim-status')+'?.textContent==="待付款"','approve remains payable');
   await evaluate(q('#claim-decision [name=note]')+'.value="合成回执 001"');
@@ -247,5 +258,8 @@ export async function checkCompanySystems(ctx,enterprise) {
   await wait(q('#contract-body h1')+'?.textContent==="合成服务协议" && '+q('#contract-body')+'.textContent.includes("登记时默认通过")','registered under default policy');
   if (enterprise) await login('company-staff'); else await localRole('employee');
   await wait(q('.claim-row[href]')+'?.textContent.includes("已报销")','employee sees final paid status');
+  await click('.claim-row[href]');await wait(q('.claim-history a[href*="receipt=3"]')+'?.getClientRects().length','paid claim still links to the earlier marked expense');
+  await click('.claim-history a[href*="receipt=3"]');
+  await wait(q('#reimbursements')+'.dataset.version==="3" && '+q('.visual-reader')+'?.dataset.region && '+q('.visual-reader')+'.dataset.page==="2"','R4 payment retains the exact R3 returned ticket');
   console.log(enterprise?'Enterprise company roles and complete reimbursement verified':'Local identities and complete reimbursement verified');
 }

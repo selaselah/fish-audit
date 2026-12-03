@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import os
@@ -6,12 +7,14 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import urlencode
 from unittest.mock import Mock, patch
 from PIL import Image
 
 from backup import restore, snapshot, verify_snapshot
 from identity import Directory
 from main import create_app
+from receipt_photo_fixture import receipt_scan
 from storage import Store
 
 
@@ -134,7 +137,8 @@ class ReimbursementFlow(unittest.TestCase):
         self.assertEqual(legal.get(review).status_code,403)
         self.assertEqual(outsider.get(review).status_code,404)
         self.assertEqual(outsider.get(review.replace(wid,w2)).status_code,404)
-        for path in ("/package?part=3.2","/members/3.2","/members/3.3/workbook?sheet=1&cell=B2"):
+        for path in ("/package?part=3.2","/members/3.2","/members/3.3/workbook?sheet=1&cell=B2",
+                     "/pages/1?row=1&receipt=1&basis="+"a"*64+"&region=0,0,2500,2500&crop=1"):
             target=review+"/documents/"+doc["ref"]+path
             self.assertEqual(staff.get(target).status_code,403)
             self.assertEqual(legal.get(target).status_code,403)
@@ -222,6 +226,72 @@ class ReimbursementFlow(unittest.TestCase):
             self.assertGreater(frame.width,frame.height)
         (self.store.root/"reimbursements"/source["ref"]/"original.pdf").write_bytes(b"changed")
         self.assertEqual(self.finance.get(self.base+"/review"+suffix).status_code,409)
+
+    def test_two_receipts_on_one_scan_keep_the_signed_pixels_and_fee(self):
+        rows=[{"description":name,"amount":amount,"spent_on":"2026-12-02","evidence":["new/d01"]}
+              for name,amount in (("车票","52.50"),("耗材","18.02"))]
+        raw=receipt_scan()
+        cid=self.submit(lines=json.dumps(rows),files=(io.BytesIO(raw),"同页双票.tif")).json["id"]
+        mine,review=(self.base+"/"+p+"/"+cid for p in ("mine","review"))
+        doc=self.staff.get(mine).json["documents"][0]
+        self.assertTrue(doc["preview"])
+        path="/documents/"+doc["ref"]+"/pages/"
+        page=self.finance.get(review+path+"2")
+        sha=hashlib.sha256(page.data).hexdigest()
+        self.assertEqual((page.headers["X-Page-SHA256"],page.headers["X-Document-Pages"]),(sha,"2"))
+        self.assertNotEqual(self.finance.get(review+path+"1").data,page.data)
+        self.assertEqual(self.staff.get(mine+path+"3").status_code,404)
+        area=[5200,600,9750,9250]
+        point={"document":doc["ref"],"page":2,"page_sha256":sha,"region":area}
+        headers={"Idempotency-Key":"return-photo-region-0001"}
+        def sign(source):
+            return self.finance.post(review+"/decision",json={"version":1,"line":2,"action":"return",
+                                     "note":"请补右侧耗材收据的项目用途。","source":source},headers=headers)
+        for wrong,status in (({"region":[300,0,300,75]},400),({"region":[0,False,9,10]},400),
+                             ({"region":[-1,0,99,66]},400),({"quote":"虚构金额"},400),({"page":True},400),
+                             ({"part":"3.2"},400),({"page":1},409),({"page_sha256":"0"*64},409)):
+            self.assertEqual(sign({**point,**wrong}).status_code,status,wrong)
+        result=sign(point)
+        self.assertEqual(result.status_code,200,result.json)
+        self.assertEqual(sign(point).status_code,200)
+        self.assertEqual(sign({**point,"region":[0,0,3000,3000]}).status_code,409)
+        record=self.staff.get(mine).json["history"][-1]
+        proof=record["source"]["visual"]
+        self.assertEqual((record["line_no"],proof["pages"],proof["width"],proof["height"]),(2,2,1000,600))
+        self.assertEqual(proof["pixel_box"],[520,36,975,555])
+        with Image.open(io.BytesIO(page.data)) as image:
+            expected=image.crop(tuple(proof["pixel_box"])).convert("RGB").tobytes()
+        self.assertEqual(hashlib.sha256(expected).hexdigest(),proof["region_rgb_sha256"])
+        query={"receipt":1,"row":2,"basis":sha,"region":",".join(map(str,area))}
+        def get(client,portal,**params):
+            return client.get(portal+path+"2?"+urlencode({**query,**params}))
+        with patch("reimbursements.read_page",side_effect=AssertionError("must use signed page")):
+            self.assertEqual(get(self.staff,mine).data,page.data)
+            crop=get(self.staff,mine,crop=1)
+            self.assertEqual(crop.headers["X-Region-RGB-SHA256"],proof["region_rgb_sha256"])
+            with Image.open(io.BytesIO(crop.data)) as img:
+                self.assertEqual(img.tobytes(),expected)
+        for altered in ({"receipt":2},{"row":1},{"region":"0,0,4000,5000"},{"basis":"0"*64}):
+            self.assertEqual(get(self.staff,mine,**altered).status_code,404)
+        self.assertEqual(get(self.app.test_client(),mine).status_code,404)
+        snapshot(self.store.root,self.root/"signed-backup")
+        restore(self.root/"signed-backup",self.root/"restored")
+        other=create_app(Store(self.root/"restored"),Mock()).test_client()
+        self.assertEqual(get(other,review,crop=1).data,crop.data)
+        source=self.store.root/"reimbursements"/doc["ref"]/"original.tif"
+        source.write_bytes(b"other scan")
+        self.assertEqual(get(self.staff,mine).status_code,409)
+        with self.store.connect(True) as db:
+            db.execute("UPDATE reimbursement_files SET sha256=? WHERE batch=? AND id=?",
+                       (hashlib.sha256(b"other scan").hexdigest(),*doc["ref"].split("/")))
+        self.assertEqual(get(self.staff,mine).status_code,409)
+        self.assertEqual(self.staff.get(mine+path+"2?basis="+sha).status_code,409)
+        with self.store.connect(True) as db:
+            db.execute("UPDATE reimbursement_files SET sha256=? WHERE batch=? AND id=?",(doc["sha256"],*doc["ref"].split("/")))
+        source.write_bytes(raw)
+        with self.store.connect(True) as db:
+            db.execute("UPDATE reimbursement_page_proofs SET jpeg=?",(b"wrong archived bytes",))
+        self.assertEqual(get(self.staff,mine,crop=1).status_code,409)
 
     def test_signed_manual_rule_keeps_its_exact_company_text(self):
         boss=self.app.test_client()

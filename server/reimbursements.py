@@ -14,7 +14,7 @@ from flask import g, jsonify, request, send_file
 from capacity import storage_bytes
 from company_roles import FINANCE, actor_for, local_finance_role
 from config import CaseError, MAX_CASE_BYTES, MAX_FILES
-from original_preview import PREVIEW_TYPES, pdf_page, pdf_stream_page
+from original_preview import PREVIEW_TYPES, parse_region, read_page
 from documents import digest
 from original_files import save_original, text_field, verified_download, verified_stream
 from payment_request import amount
@@ -40,6 +40,10 @@ def install(db):
         batch TEXT NOT NULL REFERENCES reimbursement_versions(batch), id TEXT NOT NULL, name TEXT NOT NULL,
         ext TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY(batch,id))""")
     db.execute("CREATE INDEX IF NOT EXISTS reimbursement_file_digest ON reimbursement_files(sha256)")
+    db.execute("""CREATE TABLE IF NOT EXISTS reimbursement_page_proofs(
+        batch TEXT NOT NULL, doc TEXT NOT NULL, part TEXT NOT NULL, page INTEGER NOT NULL,
+        sha256 TEXT NOT NULL, original_sha256 TEXT NOT NULL, pages INTEGER NOT NULL, jpeg BLOB NOT NULL,
+        PRIMARY KEY(batch,doc,part,page,sha256), FOREIGN KEY(batch,doc) REFERENCES reimbursement_files(batch,id))""")
     db.execute("""CREATE TABLE IF NOT EXISTS reimbursement_events(
         seq INTEGER PRIMARY KEY, claim TEXT NOT NULL REFERENCES reimbursements(id), version INTEGER NOT NULL,
         action TEXT NOT NULL, actor TEXT NOT NULL, person TEXT NOT NULL, role TEXT NOT NULL, note TEXT NOT NULL,
@@ -258,13 +262,55 @@ def register_reimbursements(business, store, json_body):
     @business.get("/reimbursements/<portal>/<claim>/documents/<batch>/<doc>/members/<part>/pages/<int:number>")
     def reimbursement_page(portal,claim,batch,doc,number,part=None):
         source,path = original(portal,claim,batch,doc)
+        original_hash=source["sha256"]
+        expected=request.args.get("basis")
+        if any(len(request.args.getlist(k))!=1 for k in request.args):
+            raise CaseError("原页定位参数重复。",400)
+        if expected is not None and not re.fullmatch(r"[a-f0-9]{64}",expected):
+            raise CaseError("页图摘要无效。",400)
+        region=parse_region(request.args["region"]) if "region" in request.args else None
+        crop=request.args.get("crop")
+        if crop is not None and (crop!="1" or not region or not expected):
+            raise CaseError("下载票据选区需要页图摘要和边界。",400)
+        receipt=request.args.get("receipt")
+        if receipt is not None or "row" in request.args:
+            if (not expected or not re.fullmatch(r"[1-9][0-9]{0,6}",receipt or "")
+                    or not re.fullmatch(r"[1-9][0-9]?|100",request.args.get("row",""))):
+                raise CaseError("签收凭证需要原提交版次和费用行。",400)
+            with store.connect() as db:
+                signed=db.execute("""SELECT source_snapshot FROM reimbursement_events
+                    WHERE claim=? AND version=? AND line_no=? AND action='return'""",
+                    (claim,int(receipt),int(request.args["row"]))).fetchone()
+            recorded=json.loads(signed[0]) if signed and signed[0] else {}
+            if (recorded.get("document"),recorded.get("part"),recorded.get("page"),recorded.get("page_sha256"),recorded.get("region"))!=(
+                    batch+"/"+doc,part,number,expected,region):
+                raise CaseError("这条费用的退回记录未引用所选原页或票据区域。",404)
+            if (recorded.get("sha256"),recorded.get("name"))!=(original_hash,source["name"]):
+                raise CaseError("原件与退回时留存的文件记录不一致。",409)
         if part is not None:
             item = package_original.resolve(source,path,part)
-            if item.meta["kind"]!="pdf":
-                raise CaseError("请选择 PDF 附件。",400)
-            with BytesIO(item.raw) as stream:
-                return pdf_stream_page(stream,item.meta["sha256"],number)
-        return pdf_page(source,path,number)
+            if receipt:
+                trail=recorded.get("members")
+                if (not isinstance(trail,list) or len(trail)!=len(item.chain) or any(not isinstance(old,dict)
+                        or (old.get("part"),old.get("sha256"))!=(entry["part"],entry["sha256"]) for old,entry in zip(trail,item.chain))):
+                    raise CaseError("所引附件与签收时的逐级摘要不一致。",409)
+            source,stream=item.meta,BytesIO(item.raw)
+        else:
+            stream=verified_stream(path,source["sha256"])
+        with stream:
+            saved=None
+            if expected:
+                with store.connect() as db:
+                    saved=claim_sources.archived_page(db,batch,doc,part,number,expected,original_hash)
+            if receipt and not saved:
+                raise CaseError("缺少签收时留存的凭证页图。",409)
+            visual=saved or read_page(stream,source["ext"],number)
+            visual.check(expected)
+            if receipt and visual.proof(region)!=recorded.get("visual"):
+                raise CaseError("所选区域的像素与财务签收凭证不符。",409)
+            if crop:
+                return visual.download_region(region,number,source["sha256"])
+            return visual.response(source["sha256"])
 
     @business.get("/reimbursements/<portal>/<claim>/documents/<batch>/<doc>/workbook")
     @business.get("/reimbursements/<portal>/<claim>/documents/<batch>/<doc>/members/<part>/workbook")
@@ -413,7 +459,7 @@ def register_reimbursements(business, store, json_body):
         if source is not None:
             identity.append(source)
         fingerprint = digest(encode(identity).encode())
-        source_snapshot = None
+        source_snapshot,visual = None,None
         if source is not None:
             # Read cited originals outside the writer lock, then verify the bytes again when signing.
             with store.connect() as db:
@@ -432,7 +478,7 @@ def register_reimbursements(business, store, json_body):
                 if not doc:
                     raise CaseError("所选原件未关联这条费用行。",400)
             source_path = root/doc["batch"]/doc["id"]/("original"+doc["ext"])
-            source_snapshot = claim_sources.snapshot(doc,source_path,source,signing=True)
+            source_snapshot,visual = claim_sources.resolve(doc,source_path,source,signing=True)
         with store.connect(write=True) as db:
             if g.workspace!="local":
                 authorize_write(db,g.workspace,actor[0],review=True)
@@ -463,6 +509,14 @@ def register_reimbursements(business, store, json_body):
                 if source_snapshot:
                     with verified_stream(source_path,source_snapshot["sha256"]):
                         pass
+                    if visual:
+                        page_key=(*source["document"].split("/"),source.get("part",""),source["page"],visual.sha256)
+                        saved=claim_sources.archived_page(db,*page_key,source_snapshot["sha256"])
+                        if saved and saved.count!=visual.count:
+                            raise CaseError("已归档的原件页数与本次核对不符。",409)
+                        if not saved:
+                            db.execute("""INSERT INTO reimbursement_page_proofs(batch,doc,part,page,sha256,original_sha256,pages,jpeg)
+                                VALUES(?,?,?,?,?,?,?,?)""",(*page_key,source_snapshot["sha256"],visual.count,visual.data))
             if action=="approve":
                 selected = {ref for line in lines for ref in line["evidence"]}
                 for doc in docs:

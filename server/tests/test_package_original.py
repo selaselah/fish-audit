@@ -2,6 +2,8 @@ import hashlib
 import io
 import json
 import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +15,7 @@ from PIL import Image
 from config import CaseError
 from claim_sources import snapshot
 from main import create_app
+from original_preview import read_page
 from package_fixture import package_files
 from package_original import describe, resolve
 from storage import Store
@@ -33,6 +36,42 @@ class PackageOriginals(unittest.TestCase):
         p = self.root/("fixture"+ext)
         p.write_bytes(raw)
         return {"name":"合成附件"+ext,"ext":ext,"sha256":digest(raw)},p
+
+    def test_nested_pdf_region_and_oriented_phone_photo(self):
+        doc,path=self.original(self.mail,".eml")
+        with io.BytesIO(self.pdf) as stream:
+            preview=read_page(stream,".pdf",2)
+        point={"document":"a"*32+"/d01","part":"3.2","page":2,"page_sha256":preview.sha256,"region":[0,0,5000,10000]}
+        sealed=snapshot(doc,path,point,signing=True)
+        self.assertEqual([m["sha256"] for m in sealed["members"]],[digest(self.zip),digest(self.pdf)])
+        self.assertEqual(sealed["visual"],preview.proof(point["region"]))
+        with self.assertRaises(CaseError):
+            snapshot(doc,path,{**point,"part":"3.3"})
+        photo=Image.new("RGB",(120,60),"white")
+        photo.paste((0,50,180),(0,0,60,60))
+        exif=photo.getexif();exif[274]=6
+        output=io.BytesIO();photo.save(output,"JPEG",exif=exif)
+        jpg,jpath=self.original(output.getvalue(),".jpg")
+        preview=read_page(io.BytesIO(output.getvalue()),".jpg",1)
+        full=snapshot(jpg,jpath,{"document":point["document"],"page":1,"page_sha256":preview.sha256})
+        self.assertEqual(full["visual"],{"format":"claim-visual-page/v1","width":60,"height":120,"pages":1})
+        box,pixels=preview.crop([0,0,10000,5000])
+        with pixels:
+            self.assertEqual(box,(0,0,60,60))
+            self.assertGreater(pixels.getpixel((30,30))[2],150)
+            self.assertLess(pixels.getpixel((30,30))[0],20)
+
+    @unittest.skipUnless(shutil.which("sips"),"Apple HEIC converter unavailable")
+    def test_heic_photo_renders_a_verifiable_page(self):
+        png,heic=self.root/"photo.png",self.root/"photo.heic"
+        Image.new("RGB",(96,72),"#a9c6d6").save(png)
+        subprocess.run(["sips","-s","format","heic",str(png),"--out",str(heic)],check=True,capture_output=True)
+        doc,path=self.original(heic.read_bytes(),".heic")
+        with path.open("rb") as stream:
+            view=read_page(stream,doc["ext"],1)
+        point={"document":"c"*32+"/d01","page":1,"page_sha256":view.sha256,"region":[2500,2500,7500,7500]}
+        proof=snapshot(doc,path,point,signing=True)["visual"]
+        self.assertEqual((proof["width"],proof["height"],proof["pixel_box"]),(96,72,[24,18,72,54]))
 
     def test_mail_headers_decoded_body_and_byte_exact_nested_originals(self):
         doc,p = self.original(self.mail,".eml")
@@ -169,4 +208,18 @@ class PackageOriginals(unittest.TestCase):
         self.assertEqual(other.post("/api/walkthrough",json=feedback).status_code,404)
         saved=staff.post("/api/walkthrough",json=feedback)
         self.assertEqual((saved.status_code,saved.json["note"]["context"]),(201,context))
+        resubmit=staff.post(mine+"/resubmit",data={"title":"原页复核","department":"实施","version":"2","lines":json.dumps(lines)},
+                            content_type="multipart/form-data")
+        self.assertEqual(resubmit.status_code,201,resubmit.json)
+        point={"document":doc["ref"],"part":"3.2","page":2,"page_sha256":digest(page.data)}
+        third=finance.post(review+"/decision",json={**result,"version":3,"source":point})
+        self.assertEqual(third.status_code,200,third.json)
+        sealed=staff.get(mine).json["history"][-1]["source"]
+        self.assertEqual([m["sha256"] for m in sealed["members"]],[digest(self.zip),digest(self.pdf)])
+        self.assertNotIn("region",sealed)
+        receipt=mine+path+"/members/3.2/pages/2?receipt=3&row=1&basis="+digest(page.data)
+        with patch("reimbursements.read_page",side_effect=AssertionError("must open the filed member page")):
+            self.assertEqual(staff.get(receipt).data,page.data)
+        self.assertEqual(staff.get(receipt+"&region=0,0,5000,5000&crop=1").status_code,404)
+        self.assertEqual(other.get(receipt).status_code,404)
         self.assertIsNone(store.claim())

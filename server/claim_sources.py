@@ -1,8 +1,11 @@
 """Resolve expense review and walkthrough locations against one immutable source."""
 
 import re
+from io import BytesIO
 
 from config import CaseError
+from original_files import verified_stream
+from original_preview import VisualPage, read_page, valid_region
 import package_original
 import workbook_original
 
@@ -11,7 +14,14 @@ def validate(point):
     if not isinstance(point,dict) or not isinstance(point.get("document"),str) or not re.fullmatch(r"[a-f0-9]{32}/d[0-9]{2}",point["document"]):
         raise CaseError("请选择该费用行关联的原件。",400)
     location = set(point)-{"document"}
-    if location not in ({"sheet","cell"},{"part"},{"part","body_line"},{"part","sheet","cell"}):
+    if "page" in location:
+        if location-{"part","region"}!={"page","page_sha256"} or type(point["page"]) is not int or not 1<=point["page"]<=9999999:
+            raise CaseError("请选择具体的原页。",400)
+        if not isinstance(point["page_sha256"],str) or not re.fullmatch(r"[a-f0-9]{64}",point["page_sha256"]):
+            raise CaseError("原页凭证缺少有效的页图摘要。",400)
+        if "region" in point and not valid_region(point["region"]):
+            raise CaseError("请选择原页内有面积的一处凭证。",400)
+    elif location not in ({"sheet","cell"},{"part"},{"part","body_line"},{"part","sheet","cell"}):
         raise CaseError("原件定位信息不完整。",400)
     if "part" in point and (not isinstance(point["part"],str) or not package_original.PART.fullmatch(point["part"])):
         raise CaseError("邮件或压缩包条目编号无效。",400)
@@ -23,13 +33,31 @@ def validate(point):
         workbook_original.coordinate(point["cell"])
 
 
-def snapshot(doc,path,point,*,signing=False):
+def archived_page(db,batch,doc,part,page,expected,original_hash):
+    row=db.execute("""SELECT jpeg,pages,original_sha256 FROM reimbursement_page_proofs
+        WHERE batch=? AND doc=? AND part=? AND page=? AND sha256=?""",(batch,doc,part or "",page,expected)).fetchone()
+    if row:
+        if row["original_sha256"]!=original_hash:
+            raise CaseError("已归档页图与该原件的摘要不符。",409)
+        visual=VisualPage(row["jpeg"],row["pages"])
+        visual.check(expected)
+        return visual
+
+
+def resolve(doc,path,point,*,signing=False,archived=None):
     validate(point)
     result = {**point,"name":doc["name"],"sha256":doc["sha256"]}
     item = None
+    visual = None
     if "part" in point:
         item = package_original.resolve(doc,path,point["part"])
         result.update(package_format="claim-package/v1",members=item.chain)
+    if "page" in point:
+        stream = BytesIO(item.raw) if item else verified_stream(path,doc["sha256"])
+        with stream:
+            visual = archived or read_page(stream,(item.meta if item else doc)["ext"],point["page"])
+        visual.check(point["page_sha256"])
+        result["visual"] = visual.proof(point.get("region"))
     if "body_line" in point:
         body = item.body(point["body_line"])
         if signing and body["quote"] is None:
@@ -41,4 +69,8 @@ def snapshot(doc,path,point,*,signing=False):
         if signing and not book["focus"]:
             raise CaseError("请选择工作表内有记录的单元格。",400)
         result.update(sheet_name=book["sheets"][point["sheet"]-1]["name"],reading=book["focus"])
-    return result
+    return result,visual
+
+
+def snapshot(doc,path,point,*,signing=False,archived=None):
+    return resolve(doc,path,point,signing=signing,archived=archived)[0]
