@@ -320,7 +320,8 @@ const PaymentChat = (() => {
   }
   function syncInspection(ctx,detail) {
     const host=$('#chat-inspection');
-    const fingerprint=ctx.bundle?JSON.stringify([detail.rev,detail.status,PaymentRows.scope()?.key,ctx.bundle.review_log?.states]):
+    const route=Team.route().params;
+    const fingerprint=ctx.bundle?JSON.stringify([detail.rev,detail.status,PaymentRows.scope()?.key,route.get('expense'),route.get('expense_rule'),ctx.bundle.review_log?.states]):
       JSON.stringify([detail.stage,detail.progress,detail.message,detail.error]);
     if (ctx.inspectionKey===fingerprint) return;
     ctx.inspectionKey=fingerprint;

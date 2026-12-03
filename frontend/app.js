@@ -607,6 +607,10 @@ function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,r
     section.dataset.gapLine = String(gap.line);
     if (raw) {
       section.dataset.sourceRef = raw.ref;
+      if (raw.quality==='payment_expense_line') {
+        section.dataset.expense=raw.expense;section.dataset.payrow=raw.payrow;
+        if (raw.expense_rule) section.dataset.expenseRule=raw.expense_rule;
+      }
       section.prepend(indexButton(raw.ref,heading+' · 第 '+gap.line+' 行',quote));
       if (boardRefs.includes(raw)) section.dataset.boardRef = raw.ref;
     }
@@ -1847,11 +1851,22 @@ async function refresh() {
         else target?.focus();
       }
       const target = route.params.get('fact');
-      if (target && state.openedCitation !== location.hash && state.bundle) {
+      const rawExpense=route.params.get('walkraw')?.startsWith('expense-item/') || route.params.has('expense') || route.params.has('expense_rule');
+      if (target && !rawExpense && state.openedCitation !== location.hash && state.bundle) {
         const fact = state.bundle.report.graph.facts.find(f => f.id === target);
         if (fact) { state.openedCitation = location.hash; openPage(fact.doc,fact.page,fact.id); }
       }
-      if (route.params.has('walkdoc') && !target && state.openedCitation!==location.hash) {
+      if (rawExpense) {
+        const source=PaymentExpenses.fromRoute(state.bundle,route.params);
+        if (source && state.openedCitation!==location.hash) {
+          state.openedCitation=location.hash;
+          PaymentChat.openExpense(source.expense);
+          OriginalReader.open(source.doc,source.page,{lineHint:source.rawLine,rawRef:source.ref,printedSource:source});
+        } else if (!source) {
+          const message=$('#payment-sheet .payment-row-message');
+          if (message) {message.textContent='这版费用行未引用所选票面原文。';message.hidden=false;}
+        }
+      } else if (route.params.has('walkdoc') && !target && state.openedCitation!==location.hash) {
         const graph=state.bundle?.report.graph;
         const doc=(graph?.documents || data.documents).find(item=>item.id===route.params.get('walkdoc'));
         const page=Number(route.params.get('walkpage')), line=Number(route.params.get('walkline'));

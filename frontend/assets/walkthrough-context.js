@@ -18,6 +18,10 @@ function fileLabel(name) {
 }
 export function originalLine(context, bundle) {
   const ref=context.params?.fact || context.params?.preview, report=bundle?.report;
+  if (context.expense && report?.case_id===context.case_id && bundle.rev===context.rev) {
+    const source=PaymentExpenses.locate(bundle,context);
+    return source?{file:source.doc.name,text:source.quote,expense:source.description}:null;
+  }
   if (context.raw_ref?.startsWith('inspection-report-line/') && report?.case_id===context.case_id && bundle.rev===context.rev) {
     const source=SignaturePurposes.reportLines(report,context.doc,context.page).find(s=>s.ref===context.raw_ref && s.rawLine===context.line);
     return source?{file:graphIndex(report.graph).documents.get(context.doc).name,text:source.quote}:null;
@@ -38,7 +42,7 @@ export function originalLine(context, bundle) {
 }
 function printedRef(context, ref) {
   const address=context.doc+'/p'+context.page+'/l'+context.line;
-  return context.rev && ['inspection-use/','payment-approval/','payment-clock/','contract-approver/','approval-change/','installment-count/','measurement-note/','contract-signing-form/','measurement-number/','inspection-line/','inspection-report-line/','execution/','signer-date/','joint-clock/'].some(prefix=>ref===prefix+address);
+  return context.rev && ['expense-item/','inspection-use/','payment-approval/','payment-clock/','contract-approver/','approval-change/','installment-count/','measurement-note/','contract-signing-form/','measurement-number/','inspection-line/','inspection-report-line/','execution/','signer-date/','joint-clock/'].some(prefix=>ref===prefix+address);
 }
 function knownParams(search, keys) {
   const out = {};
@@ -278,6 +282,10 @@ function capturePosition(owner, element, pagePoint) {
             context.line=+row.dataset.gapLine;
             const raw=row.dataset.sourceRef;
             if (printedRef(context,raw) && (!/^(signer-date|joint-clock)\//u.test(raw) || SignerEvidence.citedRow(state.bundle.report,raw))) context.raw_ref=raw;
+            if (context.raw_ref?.startsWith('expense-item/')) {
+              context.payrow=row.dataset.payrow;context.expense=row.dataset.expense;
+              if (row.dataset.expenseRule) context.expense_rule=row.dataset.expenseRule;
+            }
           }
         }
       }
@@ -369,6 +377,10 @@ function capturePosition(owner, element, pagePoint) {
       doc:selected.fact.doc,page:selected.fact.page,line:selected.line,params:{fact:selected.fact.id},target:fileLabel(selected.doc.name)};
   }
   if (Object.hasOwn(dialogs, owner?.id)) context.dialog = owner.id;
+  if (context.expense && context.dialog==='page-dialog') {
+    context.target=fileLabel(state.bundle.report.graph.documents.find(file=>file.id===context.doc)?.name);
+    return context;
+  }
   if (owner?.id==='checkpoint-dialog') { context.anchor='checkpoint-title'; delete context.params; }
   if (element) {
     const fieldLabel=element.labels?.[0]?.cloneNode(true);
@@ -423,10 +435,10 @@ export function describeContext(c) {
     c.anchor?.startsWith('quality-') && '验收款核对 '+c.params.stage);
   const limits=c.params?.view==='acceptance-limits' && '验收限值对照';
   const paymentRow=c.payrow && (/^[0-9]+$/.test(c.payrow)?'付款行 '+c.payrow:'付款凭证 '+c.payrow);
-  const expense=c.screen==='reimbursements' && c.row && '费用 '+c.row;
+  const expense=c.expense?'费用 '+c.expense.split('/').at(-1):c.screen==='reimbursements' && c.row && '费用 '+c.row;
   const cell=c.sheet && c.cell && '工作表 '+c.sheet+' · '+c.cell;
   const member=c.part && '附件 #'+c.part+(c.body_line?' · 正文第 '+c.body_line+' 行':'');
-  return [screen, deskQueues[c.queue], c.example || sections[c.section], edition, paymentRow, expense, member, cell, caseTabs[c.tab], board, receipt, signing, limits, dialogs[c.dialog],
+  return [screen, deskQueues[c.queue], c.example || sections[c.section], edition, paymentRow, expense, c.expense_rule, member, cell, caseTabs[c.tab], board, receipt, signing, limits, dialogs[c.dialog],
     c.doc && (c.doc+' · 第 '+c.page+' 页'), c.line && '第 '+c.line+' 行', c.target, c.page_point && pointLabel(c.page_point)].filter(Boolean).join(' › ');
 }
 export function returnUrl(c, workspace) {
@@ -471,6 +483,8 @@ export function returnUrl(c, workspace) {
   const query = new URLSearchParams(knownParams(new URLSearchParams(c.params), [...caseKeys,'preview']));
   if (c.rev) query.set('rev', c.rev);
   if (c.rev && c.payrow) query.set('payrow',c.payrow);
+  if (c.expense) query.set('expense',c.expense);
+  if (c.expense_rule) query.set('expense_rule',c.expense_rule);
   if (c.tab) query.set('walktab', c.tab);
   if (c.doc && !query.has('fact') && !query.has('preview')) {
     query.set('walkdoc', c.doc); query.set('walkpage', c.page);

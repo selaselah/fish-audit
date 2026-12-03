@@ -112,36 +112,60 @@ const PaymentExpenses = (() => {
     group.addEventListener('toggle',()=>{if (group.open && !group.lastElementChild.matches('.expense-rule-list')) group.append(ruleRows(ctx,available));});
     return group;
   }
-  function original(ctx,source) {
+  function locate(bundle,{expense,payrow,raw_ref,doc,page,line,expense_rule}) {
+    const report=bundle?.report;
+    if (report?.graph.payment_expense_sources?.format!=='invoice-expense-lines/1' ||
+        raw_ref!=='expense-item/'+doc+'/p'+page+'/l'+line) return null;
+    const group=bundle.expense_review?.groups.find(group=>group.row===payrow);
+    const fee=group?.lines.find(item=>item.key===expense);
+    if (!fee || (expense_rule!=null && !fee.checks.includes(expense_rule))) return null;
+    if (expense_rule && !report.findings.find(f=>f.id===expense_rule)?.evidence.includes(doc+'/p'+page)) return null;
+    const source=fee.sources.find(s=>s.doc===doc && s.page===page && (s.line===line || s.header_line===line));
+    const file=report.graph.documents.find(d=>d.id===doc);
+    if (!source || !file) return null;
+    const header=source.header_line===line, label=header?'金额表头':'费用项目原行';
+    const call=report.calls.pages.find(p=>p.doc===doc && p.page===page);
+    return {doc:file,page,rawLine:line,ref:raw_ref,quote:header?source.header_quote:source.quote,
+      rects:call?.payment_expense_rects?.[String(line)] || [],label,option:label+' · 第 '+line+' 行',
+      quality:'payment_expense_line',description:fee.description,expense,payrow,expense_rule};
+  }
+  function fromRoute(bundle,params) {
+    const keys=['rev','payrow','expense','expense_rule','walktab','walkdoc','walkpage','walkline','walkraw'];
+    if (!bundle || params.get('rev')!==String(bundle.rev) || params.has('walktab') && params.get('walktab')!=='report' ||
+        [...params.keys()].some(k=>!keys.includes(k) || params.getAll(k).length!==1)) return null;
+    const page=params.get('walkpage'), line=params.get('walkline'), positive=/^[1-9]\d{0,7}$/u;
+    if (!positive.test(page) || !positive.test(line)) return null;
+    return locate(bundle,{payrow:params.get('payrow'),expense:params.get('expense'),expense_rule:params.get('expense_rule'),
+      raw_ref:params.get('walkraw'),doc:params.get('walkdoc'),page:Number(page),line:Number(line)});
+  }
+  function original(ctx,source,group,fee,rule) {
     const doc=ctx.index.documents.get(source.doc);
-    const call=ctx.bundle.report.calls.pages.find(p=>p.doc===source.doc && p.page===source.page);
-    function jump(n,quote,label) {
-      const ref='expense-item/'+source.doc+'/p'+source.page+'/l'+n;
-      const rects=call?.payment_expense_rects?.[String(n)] || [];
-      const button=action(label+' · 第 '+source.page+' 页第 '+n+' 行',()=>{
-        if (state.bundle?.sha256!==ctx.bundle.sha256 || !doc) return;
-        const reading={doc,page:source.page,rawLine:n,ref,quote,rects,label,option:label+' · 第 '+n+' 行',quality:'payment_expense_line'};
-        OriginalReader.open(doc,source.page,{lineHint:n,rawRef:ref,printedSource:reading});
-      },'text-button');
+    function jump(n,label) {
+      const params=new URLSearchParams({rev:ctx.bundle.rev,payrow:group.row,expense:fee.key,walktab:'report',
+        walkdoc:source.doc,walkpage:source.page,walkline:n,walkraw:'expense-item/'+source.doc+'/p'+source.page+'/l'+n});
+      if (rule) params.set('expense_rule',rule);
+      const button=Team.paperLink(label+' · '+n+' 行',ctx.id,'text-button',params);
       button.dataset.expenseSource=source.doc+'/p'+source.page+'/l'+n;
-      button.setAttribute('aria-label',(doc?.name || '发票')+' · '+button.textContent);
+      button.setAttribute('aria-label',(doc?.name || '发票')+' · 第 '+source.page+' 页 · '+label+'第 '+n+' 行');
       button.setAttribute('aria-haspopup','dialog');return button;
     }
-    const proof=box('expense-original',el('blockquote',source.quote),jump(source.line,source.quote,'查看原文'));
-    if (source.header_quote) proof.append(jump(source.header_line,source.header_quote,'查看金额表头'));
-    return proof;
+    const links=box('expense-source-actions',jump(source.line,'发票原行'));
+    if (source.header_quote) links.append(jump(source.header_line,'金额表头'));
+    const file=el('small',(doc?.name || '发票')+' · 第 '+source.page+' 页','expense-source-file');
+    return box('expense-original',file,el('blockquote',source.quote),links);
   }
   function ruleSources(ctx,f) {
     if (!['F08','F09'].includes(f.rule)) return [];
     for (const group of ctx.bundle.expense_review?.groups || []) {
       const line=group.lines.find(item=>item.checks.includes(f.id));
-      if (line) return line.sources.map(source=>original(ctx,source));
+      if (line) return line.sources.filter(s=>f.evidence.includes(s.doc+'/p'+s.page)).map(source=>original(ctx,source,group,line,f.id));
     }
     return [];
   }
   function hierarchy(ctx,rowKey) {
     const review=ctx.bundle.expense_review;
     if (!review) return null;
+    const route=Team.route().params;
     const groupList=review.groups.filter(g=>!rowKey || g.row===rowKey);
     const count=feeCount(groupList), tree=el('section','','expense-tree');
     tree.setAttribute('aria-label','费用行与规则级结论');
@@ -166,9 +190,14 @@ const PaymentExpenses = (() => {
           rules.prepend(el('small','规则级结论 · '+line.checks.length+' 项','expense-rule-caption'));
           if (line.comparison) rules.append(el('small','本次填报 '+money(line.amount)+' · 票面该项 '+money(line.comparison.invoice_amount),'expense-invoice-number'));
           if (line.invoice_id) rules.append(el('small','填报发票号码 '+line.invoice_id,'expense-invoice-number'));
-          for (const source of line.sources) rules.append(original(ctx,source));
+          for (const source of line.sources) rules.append(original(ctx,source,group,line));
+          if (branch.dataset.selectedRule) rules.querySelector('[data-expense-rule="'+CSS.escape(branch.dataset.selectedRule)+'"]')?.setAttribute('aria-current','true');
           branch.append(rules);
         });
+        if (route.get('payrow')===group.row && route.get('expense')===line.key && route.get('rev')===String(ctx.bundle.rev)) {
+          branch.open=true;
+          if (line.checks.includes(route.get('expense_rule'))) branch.dataset.selectedRule=route.get('expense_rule');
+        }
         tree.append(branch);
       }
       const common=shared(ctx,'收款行 '+group.row+' 共用检查',group.checks);if (common) tree.append(common);
@@ -176,5 +205,5 @@ const PaymentExpenses = (() => {
     if (!rowKey) {const common=shared(ctx,'整单共用检查',review.common);if (common) tree.append(common);}
     return tree;
   }
-  return {editor,remove,refresh,read,sheet,hierarchy,ruleSources};
+  return {editor,remove,refresh,read,sheet,hierarchy,ruleSources,locate,fromRoute};
 })();

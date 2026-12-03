@@ -49,7 +49,7 @@ from report_comparison import compare as compare_reports
 import signature_purposes
 from rule_replay import RulesUnavailable, replay_from_git
 from storage import Store, authorize_write, encode, stamp
-from walkthrough import PREVIEW_REF, append_reply, list_notes, save_note
+from walkthrough import EXPENSE_ID, EXPENSE_RULE, PREVIEW_REF, append_reply, list_notes, save_note
 from workbench import inbox, search_evidence
 
 
@@ -298,6 +298,17 @@ def create_app(store, worker):
             if len(request.args.getlist("rev"))!=1 or len(request.args.getlist("payrow"))!=1 or not re.fullmatch(payment_rows.ROW_KEY,row):
                 raise CaseError("请选择有效的底稿版次和付款行。",400)
             args["payrow"] = row
+        if {"expense","expense_rule"}.intersection(request.args) or request.args.get("walkraw","").startswith("expense-item/"):
+            fee = EXPENSE_ID.fullmatch(request.args.get("expense",""))
+            raw = re.fullmatch(r"expense-item/(d[0-9]{2,8})/p([1-9][0-9]{0,7})/l([1-9][0-9]{0,7})",request.args.get("walkraw",""))
+            keys = {"rev","payrow","expense","walkdoc","walkpage","walkline","walkraw"}
+            if (not fee or fee[1]!=args.get("payrow") or not raw or not keys.issubset(request.args)
+                    or set(request.args)-keys-{"walktab","expense_rule"} or request.args.get("walktab","report")!="report"
+                    or any(len(request.args.getlist(k))!=1 for k in request.args)
+                    or raw.groups()!=tuple(request.args[k] for k in ("walkdoc","walkpage","walkline"))
+                    or "expense_rule" in request.args and not EXPENSE_RULE.fullmatch(request.args["expense_rule"])):
+                raise CaseError("请选择同版付款费用所引的发票页和行。",400)
+            args.update(request.args.to_dict())
         if "preview" in request.args:
             preview=request.args["preview"]
             ref=PREVIEW_REF.fullmatch(preview)

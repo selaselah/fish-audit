@@ -1,16 +1,19 @@
 """Personal product walkthrough notes, separate from signed audit workpapers."""
 
+import hashlib
 import json
 import re
 
 import payment_amendments
 import payment_execution
+import payment_expenses
 import payment_rows
 import signature_purposes
 import signer_clock
 import signer_timing
 from advance_guarantee import rectangles
 from config import CaseError, PROFILES
+from field_sources import check_cited_files
 from payment_quality import FORMAT as QUALITY_FORMAT, OPEN_FORMAT
 from storage import encode, stamp
 
@@ -19,6 +22,8 @@ SCREENS = {"home", "desk", "apply", "case", "rules", "library", "team", "account
 HOME_PARAMS = {"scene", "slip", "copy", "edition", "batch", "record", "pdf", "carrier", "term", "agreement"}
 CASE_PARAMS = {"view", "stage", "instrument", "receipt", "ticket", "call", "agreement", "acceptance", "finding", "fact", "prior", "entry", "filing", "part", "preview"}
 PREVIEW_REF = re.compile(r"(d[0-9]{2,8})/p([1-9][0-9]{0,7})(?:/([ft][1-9][0-9]{0,7}|h[a-f0-9]{12}))?")
+EXPENSE_ID = re.compile(r"payment/expense/([1-9][0-9]{0,2})/[1-9][0-9]{0,2}")
+EXPENSE_RULE = re.compile(r"F0[89]-[1-9][0-9]{0,7}")
 CHECK_PIN = re.compile(r"qc-([A-Z][0-9]{2}-(?:[1-9][0-9]{0,7}|invalid))")
 READING_LOCATION = r"reading-d[0-9]{2,8}-p[1-9][0-9]{0,7}-l[1-9][0-9]{0,7}"
 PURPOSE_PIN = re.compile(r"signature-purpose-(H0[1245]-[1-9][0-9]{0,7})-(d[0-9]{2,8})(?:-r([1-9][0-9]{0,7}))?")
@@ -83,7 +88,8 @@ def check_context(value):
             raise CaseError("请选择走查所指的合同。",400)
     if screen == "case":
         patterns.update(case_id=r"[a-f0-9]{32}", tab=r"report|evidence|graph|activity|reviewlog", doc=r"d[0-9]{2,8}", payrow=payment_rows.ROW_KEY,
-                        raw_ref=r"(?:inspection-use|payment-approval|payment-clock|contract-approver|approval-change|installment-count|measurement-note|contract-signing-form|measurement-number|inspection-line|inspection-report-line|execution|signer-date|joint-clock)/d[0-9]{2,8}/p[1-9][0-9]{0,7}/l[1-9][0-9]{0,7}")
+                        expense=EXPENSE_ID, expense_rule=EXPENSE_RULE,
+                        raw_ref=r"(?:expense-item|inspection-use|payment-approval|payment-clock|contract-approver|approval-change|installment-count|measurement-note|contract-signing-form|measurement-number|inspection-line|inspection-report-line|execution|signer-date|joint-clock)/d[0-9]{2,8}/p[1-9][0-9]{0,7}/l[1-9][0-9]{0,7}")
         if "case_id" not in value:
             raise CaseError("走查底稿编号缺失。", 400)
     result = {"screen": screen}
@@ -120,6 +126,11 @@ def check_context(value):
             raise CaseError("请选择本版附件预览中的原页或字段。",400)
     if "payrow" in result and not result.get("rev"):
         raise CaseError("请选择付款行所在的底稿版本。",400)
+    if result.get("raw_ref","").startswith("expense-item/") or "expense" in result or "expense_rule" in result:
+        fee = result.get("expense","").split("/")
+        if (len(fee)!=4 or fee[2]!=result.get("payrow") or not result.get("raw_ref","").startswith("expense-item/")
+                or result.get("dialog")!="page-dialog" or params or "anchor" in result):
+            raise CaseError("请选择该版付款行中具体费用所引的发票原行。",400)
     anchor = result.get("anchor", "")
     if anchor.startswith("qc-") and (not CHECK_PIN.fullmatch(anchor) or screen!="case" or not result.get("rev") or
             result.get("tab")!="report" or params or {"payrow","doc","dialog","raw_ref"}.intersection(result)):
@@ -361,6 +372,36 @@ def cited_mandate_date(paper, pin):
     return selected and (dates["signed_on"]==dates["granted_on"] if order["state"]=="same_day" else dates["signed_on"]<dates["granted_on"])
 
 
+def verify_expense_line(db, folder, paper, rows, context):
+    graph = paper["graph"]
+    doc, page, line = context["doc"], context["page"], context["line"]
+    ledger = graph.get(payment_expenses.SOURCE_KEY, {})
+    if ledger.get("format") != payment_expenses.FORMAT:
+        raise CaseError("该版底稿没有逐项归属的发票原行。",404)
+    review = payment_expenses.hierarchy(paper, rows)
+    fee = next((fee for group in (review or {}).get("groups", []) if group["row"]==context["payrow"]
+                for fee in group["lines"] if fee["key"]==context["expense"]), None)
+    rule = context.get("expense_rule")
+    if not fee:
+        raise CaseError("该版付款行没有所选费用。",404)
+    if rule and (rule not in fee["checks"] or not any(f["id"]==rule and f"{doc}/p{page}" in f["evidence"] for f in paper["findings"])):
+        raise CaseError("所选检查未归属该版费用行。",404)
+    quotes = {s[key] for s in fee["sources"] if (s["doc"],s["page"])==(doc,page)
+              for position,key in (("line","quote"),("header_line","header_quote")) if s.get(position)==line}
+    if not quotes:
+        raise CaseError("这条费用未引用所选发票原行或金额表头。",404)
+    original = db.execute("SELECT text FROM pages WHERE case_id=? AND doc=? AND number=?",
+        (context["case_id"],doc,page)).fetchone()
+    issued = next((p for p in ledger["pages"] if (p["doc"],p["page"])==(doc,page)), {})
+    node = next((n for n in graph["nodes"] if n["id"]==f"{doc}/p{page}"), {})
+    text = original["text"] if original else None
+    lines = text.splitlines() if isinstance(text,str) else []
+    if (not lines or not issued or node.get("text_sha256")!=hashlib.sha256(text.encode()).hexdigest()
+            or line>len(lines) or quotes!={lines[line-1]}):
+        raise CaseError("该费用所引原文与归档的发票或页文字不一致。",409)
+    check_cited_files(db,context["case_id"],folder,graph,[issued])
+
+
 def cited_inspection_line(source, context):
     paper = json.loads(source["content"])
     graph, line = paper["graph"], context["line"]
@@ -543,7 +584,8 @@ def save_note(store, workspace, author, role, data, *, local_claim_owner=None):
                 raise CaseError("原图标记与这版底稿的页图摘要不符。", 409)
         if row_key:=context.get("payrow"):
             paper=store.report(context["case_id"],context["rev"])["report"]
-            row=next((row for row in payment_rows.locations(paper) if row["key"]==row_key),None)
+            rows=payment_rows.locations(paper)
+            row=next((row for row in rows if row["key"]==row_key),None)
             if not row:
                 raise CaseError("该版底稿没有所选的付款行。",404)
             if (fact_ref and fact_ref not in row["facts"] or
@@ -615,7 +657,9 @@ def save_note(store, workspace, author, role, data, *, local_claim_owner=None):
         count_raw=context.get("raw_ref","").startswith("installment-count/")
         proof_pin = PAYMENT_PROOF_PIN.fullmatch(anchor)
         timing_pin = SIGNER_PIN.fullmatch(anchor)
-        if context["screen"]=="case" and (timing_pin or context.get("raw_ref","").startswith(("signer-date/","joint-clock/"))):
+        if context.get("expense"):
+            verify_expense_line(db,store.files/context["case_id"],paper,rows,context)
+        elif context["screen"]=="case" and (timing_pin or context.get("raw_ref","").startswith(("signer-date/","joint-clock/"))):
             ref = f"{timing_pin[2]}/{timing_pin[3]}/p{timing_pin[4]}/l{timing_pin[5]}" if timing_pin else context["raw_ref"]
             row = db.execute("SELECT content FROM reports WHERE case_id=? AND rev=?",(context["case_id"],context["rev"])).fetchone()
             if not row or not cited_timing_line(json.loads(row[0]),ref,timing_pin[1] if timing_pin else None):

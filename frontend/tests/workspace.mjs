@@ -81,7 +81,7 @@ const product = process.argv.includes('--product');
 const publicRelease=process.argv.includes('--public-release');
 const walkthroughLocal=process.argv.includes('--walkthrough-local');
 const companyLocal=process.argv.includes('--company-local'),companyTeam=process.argv.includes('--company-team');
-const itemized=process.argv.includes('--itemized-payment');
+const itemized=process.argv.includes('--itemized-payment'),itemizedTeam=process.argv.includes('--itemized-team');
 const walkthroughTeam=process.argv.includes('--walkthrough-team');
 const publicPurchase=process.argv.includes('--public-purchase-preview');
 const publicPeriod=process.argv.includes('--public-guarantee-period');
@@ -242,9 +242,11 @@ async function until(read, label, timeout = 15000) {
 let ws;
 try {
   let walkthroughCase,pointWorkspace,manyRows,itemizedCase;
-  if (itemized) {
-    itemizedCase=execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',['frontend/tests/itemized-fixture.py',join(scratch,'data')],
-      {encoding:'utf8',env:{...process.env,AUDIT_ACCESS_MODE:'local',AUDIT_PUBLIC_ORIGIN:''}}).trim();
+  if (itemized || itemizedTeam) {
+    const args=['frontend/tests/itemized-fixture.py',join(scratch,'data')];
+    if (itemizedTeam) args.push('--team');
+    itemizedCase=JSON.parse(execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',args,
+      {encoding:'utf8',env:{...process.env,AUDIT_ACCESS_MODE:itemizedTeam?'saas':'local',AUDIT_PUBLIC_ORIGIN:''}}));
   }
   if (walkthroughLocal || walkthroughTeam) {
     const args=['frontend/tests/walkthrough-fixture.py',join(scratch,'data')];
@@ -316,9 +318,14 @@ try {
     assert.ok(!seeded && !['8000','8010'].includes(new URL(root).port));
     const {checkCompanySystems}=await import('./company-systems.mjs');
     await checkCompanySystems({root,call,evaluate,wait},companyTeam);
-  } else if (itemized) {
+  } else if (itemized || itemizedTeam) {
+    assert.ok(!seeded && !['8000','8010'].includes(new URL(root).port));
+    if (itemizedTeam) {
+      const account=await evaluate(`fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({login:'expense-auditor',password:'synthetic-expenses-17'})}).then(r=>r.json())`);
+      assert.ok(account.workspaces.some(w=>w.id===itemizedCase.workspace && w.role==='auditor'));
+    }
     const {checkPaymentExpenses}=await import('./payment-expenses.mjs');
-    await checkPaymentExpenses({root,call,evaluate,wait},itemizedCase);
+    await checkPaymentExpenses({root,call,evaluate,wait},itemizedCase.case,itemizedCase.workspace);
   } else if (pointCase) {
     await checkPagePoints({root,call,evaluate,wait},pointCase);
   } else if (isolatedEntry) {

@@ -351,6 +351,8 @@ H05 还列有对应的成功回单、款项用途、交易状态及日期字段�
 
 ## 产品走查意见
 
+付款费用行从质检卡打开的发票原文使用固定版底稿链接。链接携带 `rev`、`payrow`、`expense`、`walkdoc`、`walkpage`、`walkline` 和 `walkraw`。例如 `expense=payment/expense/1/2` 表示第一收款行的第二项费用，`walkraw=expense-item/d01/p1/l9` 表示第一份文件物理页 1 的第 9 行。从具体质检规则进入时还携带 `expense_rule`。走查记录使用同一组归属和原文位置，提交时复查该费用引用的行、原件和页图 SHA-256。核验失败返回 409，未被该费用引用的原行返回 404。
+
 走查记录返回 `status` 和按写入顺序排列的 `replies`。状态为 `open`（待处理）、`needs_info`（待补充）或 `done`（已完成）。每条回复包含 `id`、`created`、`speaker`、`text` 和这次回复后的 `status`。历史意见初始为待处理。
 
 原作者向 `POST /api/walkthrough/{意见编号}/replies` 提交 `{"id":"<32位小写十六进制编号>","text":"补充信息"}`。企业入口使用 `/api/w/{企业编号}/walkthrough/{意见编号}/replies` 并携带现有 CSRF 凭据。补充以 `reviewer` 身份追加，状态回到待处理。新写入返回 201，相同编号和内容重试返回 200，冲突返回 409。响应中的 `note` 包含原文、原位置和全部往来。
