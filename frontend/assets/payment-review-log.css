@@ -8,6 +8,12 @@
 .review-entries p { margin:4px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
 #finding-review-dialog { width:min(460px,94vw); }
 #finding-review-sources:not([hidden]) { display:grid; gap:5px; min-width:0; }
+#finding-review-rule:not([hidden]) {display:grid;gap:4px;min-width:0}
+#finding-review-rule select {width:100%;margin:0}
+.finding-rule-basis,.review-rule-receipt blockquote {margin:4px 0;padding:4px 9px;border-inline-start:2px solid #b3c7e4;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}
+.review-rule-receipt {min-width:0;width:100%;margin-block:4px}
+.review-rule-receipt summary {cursor:pointer;color:var(--accent,#2851c5);font-size:.84rem;min-height:34px;align-content:center}
+.review-rule-receipt code {display:block;font-size:.75rem;overflow-wrap:anywhere}
 #finding-source-choice { width:100%; min-width:0; text-overflow:ellipsis; }
 .review-source-list { display:grid; gap:6px; max-height:28dvh; overflow:auto; }
 .review-source { display:grid; grid-template-columns:minmax(0,1fr) auto; position:relative; gap:2px 6px; padding:8px 10px;

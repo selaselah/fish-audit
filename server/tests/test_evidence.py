@@ -260,6 +260,77 @@ class LocalFlowTests(unittest.TestCase):
         Image.new("RGB", (60,60), "white").save(sample, format="JPEG")
         self.photo = sample.getvalue()
 
+    def test_payment_cites_a_company_rule_version_across_changes_and_signed_return(self):
+        import payment_review_log
+        instruction={"payer":"合成采购方","total":"2","currency":"CNY","recipients":[{"name":"合成运输方","amount":"2"}]}
+        sent=self.client.post("/api/payment-requests",headers={"Idempotency-Key":"company-rule-payment"},data={
+            "title":"规则版本演练","submitter_name":"合成提单人","submitter_department":"采购",
+            "payment_request":json.dumps(instruction),"files":(io.BytesIO(self.photo),"凭证.jpg")})
+        cid=sent.json["id"];self.worker.run(self.store.claim())
+        bundle=self.store.report(cid,1);item=next(f for f in bundle["report"]["findings"] if f["status"]!="ok")
+        boss=self.app.test_client();boss.post("/api/local/review-identity",json={"role":"admin"})
+        rule=boss.post("/api/rules",json={"name":"复验签认","basis":"保留双方签认的复验页。"}).json["rule"]
+        reference={"id":rule["id"],"revision":1}
+        command={"key":"company-rule-payment-1","sha256":bundle["sha256"],"finding":item["id"],"action":"note","expected":0,
+                 "note":"该项需核对企业要求。","reviewer":"合成财务","rule":reference}
+        log="/api/cases/"+cid+"/reports/1/review-log"
+        def submit(**changes):
+            return self.client.post(log,json={**command,**changes})
+        foreign="manual-"+"b"*32
+        with self.store.connect(write=True) as db:
+            db.execute("INSERT INTO workspace_rules VALUES(?,?,?,?,?)",("other",foreign,"其他公司的同名制度","外企原文",1))
+        self.assertEqual(submit(rule={"id":foreign,"revision":1}).status_code,409)
+        self.assertEqual(submit(rule={"id":"Z99","revision":1}).status_code,400)
+        for invalid in ({**reference,"basis":"用请求替换规则原文"},{**reference,"revision":True},reference["id"]):
+            self.assertEqual(submit(rule=invalid).status_code,400)
+        saved=submit()
+        self.assertEqual(saved.status_code,201,saved.json)
+        receipt=saved.json["entries"][0]["rule"]
+        self.assertEqual((receipt["workspace"],receipt["basis"],receipt["revision"]),("local",rule["basis"],1))
+        changed=boss.put("/api/rules/"+rule["id"],json={"revision":1,"name":rule["name"],"basis":"取得部门验收单。"})
+        self.assertEqual(changed.json["rule"]["revision"],2)
+        self.assertEqual(submit().status_code,200)
+        self.assertEqual(submit(key="fresh-entry-with-old-version").status_code,409)
+        self.assertEqual(submit(rule={**reference,"revision":2}).status_code,409)
+        self.assertEqual(boss.delete("/api/rules/"+rule["id"],json={"revision":2}).status_code,200)
+        procedure=boss.put("/api/rules/"+item["rule"],json={"revision":0,"name":"本企业的检查说明","basis":"核对签收原件。"})
+        self.assertEqual(procedure.status_code,200,procedure.json)
+        self.assertEqual(submit(key="company-rule-procedure",rule={"id":item["rule"],"revision":1}).status_code,201)
+        self.assertEqual(submit(key="whole-note-procedure",finding="",rule={"id":item["rule"],"revision":1}).status_code,400)
+        self.store.review(cid,1,"合成签收人","取得复验页再支付。","return")
+        self.assertEqual(submit().status_code,200)
+        with self.store.connect() as db:
+            archived=payment_review_log.archive(db,cid,1,bundle["sha256"])
+        self.assertEqual(archived["entries"][0]["rule"],receipt)
+        self.assertEqual(payment_review_log.verify_archive(archived,bundle["report"],1,bundle["sha256"],workspace="local"),[])
+        with self.assertRaises(ValueError):
+            payment_review_log.verify_archive(archived,bundle["report"],1,bundle["sha256"],workspace="other")
+        archived["entries"][0]["rule"]["basis"]="改写原文"
+        with self.assertRaises(ValueError):
+            payment_review_log.verify_archive(archived,bundle["report"],1,bundle["sha256"],workspace="local")
+
+        fields={k:v for k,v in receipt.items() if k!="sha256"}
+        fields["workspace"]="other"
+        with self.store.connect(write=True) as db:
+            db.execute("UPDATE payment_review_entries SET rule_snapshot=? WHERE case_id=? AND request_key=?",
+                       (json.dumps({**fields,"sha256":payment_review_log.rule_hash(fields)}),cid,command["key"]))
+        self.assertEqual(self.client.get(log).status_code,409)
+
+    def test_rule_snapshot_migration_preserves_old_signed_log_bytes(self):
+        import sqlite3
+        from payment_review_log import install,archive
+        from storage import encode
+        old_entry={"seq":1,"finding":"F03-4","action":"review","note":"按原件复核。","reviewer":"合成财务",
+                   "actor":None,"created":"2026-12-01T08:00:00+08:00"}
+        expected=encode({"case_id":"old","rev":1,"sha256":"a"*64,"entries":[old_entry]})
+        db=sqlite3.connect(":memory:");self.addCleanup(db.close);db.row_factory=sqlite3.Row
+        db.execute("""CREATE TABLE payment_review_entries(seq INTEGER PRIMARY KEY,case_id TEXT,rev INTEGER,report_hash TEXT,
+                      request_key TEXT,finding TEXT,action TEXT,note TEXT,reviewer TEXT,actor TEXT,created TEXT)""")
+        db.execute("INSERT INTO payment_review_entries VALUES(?,?,?,?,?,?,?,?,?,?,?)",(1,"old",1,"a"*64,"earlier-key",
+                   *(old_entry[key] for key in ("finding","action","note","reviewer","actor","created"))))
+        install(db);install(db)
+        self.assertEqual(encode(archive(db,"old",1,"a"*64)),expected)
+
     def test_review_log_competing_dispositions_paging_and_revision_ownership(self):
         import payment_review_log
         instruction={"payer":"演练采购方","currency":"CNY","total":"2","recipients":[{"name":"运输方","amount":"2"}]}

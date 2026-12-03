@@ -2040,3 +2040,12 @@ OPENAI_API_KEY=offline-regression AUDIT_PYTHON=server/.venv/bin/python node fron
 浏览器在独立数据目录中打开 R2，查看发票号码的原识别和核图理由。两项费用金额检查从待补证分别转为相符和问题。选择云桥安装费只见这条费用的检查，切回整笔付款还能看到设备款。南桥同名安装费没有使用这次更正。先从弹窗提交走查意见，再从记录返回同版同费用。
 
 在验收原页更正遗漏的否定词。重算期间可核对进度和仍在展示的 R2，R3 出具后在手机上检查原句与新读数。由财务签收退回，再分别打开 R1、R2、R3，核对各自的读数、规则检查与签收记录。服务端另测人工补录无前值、连续更正、失去发票关联的费用、旧版缺少凭证和日志冲突。
+
+## 付款签收依据保留企业规则原文
+
+```sh
+OPENAI_API_KEY=offline-regression AUDIT_PYTHON=server/.venv/bin/python node frontend/tests/workspace.mjs --itemized-payment --rule-citation
+OPENAI_API_KEY=offline-regression AUDIT_PYTHON=server/.venv/bin/python node frontend/tests/workspace.mjs --itemized-team --rule-citation
+```
+
+在临时企业发布一条人工复验规则及两项系统检查说明。普通财务在规则目录可查看 V1，在付款安装费 F09 中可选择人工规则或 F09 的企业说明。付款仍在编辑时，由负责人将所选规则从 V1 更新到 V2。核对旧版提交返回冲突、备注和发票引文还在、财务可以重新选择。随后保存 V2 的引用，删除目录中的规则，签收退回。手机的处理记录、下载的证据包与离线校验器应指向签收时的 V2 原文。企业演练同时验证普通财务的写入权限和另一家公司的同名规则。

@@ -340,6 +340,9 @@ try {
     if(fieldHistory) {
       const {checkFieldHistory}=await import('./payment-field-history.mjs');
       await checkFieldHistory({root,call,evaluate,wait,scratch},itemizedCase.case,itemizedCase.workspace);
+    } else if(process.argv.includes('--rule-citation')) {
+      const {checkRuleCitation}=await import('./payment-rule-citation.mjs');
+      await checkRuleCitation({root,call,evaluate,wait,checkArchive,scratch},itemizedCase.case,itemizedCase.workspace);
     } else if(process.argv.includes('--inspection')) {
       const {checkInspection}=await import('./payment-inspection.mjs');
       await checkInspection({root,call,evaluate,wait,scratch},itemizedCase.case,itemizedCase.workspace);

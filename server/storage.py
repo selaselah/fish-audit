@@ -1273,7 +1273,8 @@ class Store:
                 log=payment_review_log.archive(db,case_id,source_rev,row["hash"])
                 try:
                     paper=json.loads(row["content"])
-                    cited=payment_review_log.verify_archive(log,paper,source_rev,row["hash"],approved=signoff["decision"]=="approve")
+                    cited=payment_review_log.verify_archive(log,paper,source_rev,row["hash"],approved=signoff["decision"]=="approve",
+                                                            workspace=signoff["workspace"])
                     if cited:
                         payment_review_sources.verify_files(db,self.files/case_id,case_id,paper["graph"],cited)
                 except (ValueError,KeyError,TypeError) as exc:

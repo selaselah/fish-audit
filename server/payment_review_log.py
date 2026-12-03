@@ -11,23 +11,64 @@ from payment_expenses import DIRECT as EXPENSE_RULES
 import payment_review_sources as originals
 
 ACTIONS = ("review", "reopen", "note")
-PUBLIC = "seq, finding, action, note, reviewer, actor, created, sources"
+PUBLIC = "seq, finding, action, note, reviewer, actor, created, sources, rule_snapshot"
 PAGE_SIZE = 40
+RULE = re.compile(r"(?:manual-[a-f0-9]{32}|[A-Z][0-9]{2})")
 
 
 def install(db):
     db.execute("""CREATE TABLE IF NOT EXISTS payment_review_entries (
         seq INTEGER PRIMARY KEY, case_id TEXT NOT NULL, rev INTEGER NOT NULL, report_hash TEXT NOT NULL,
         request_key TEXT NOT NULL, finding TEXT NOT NULL, action TEXT NOT NULL CHECK(action IN ('review','reopen','note')),
-        note TEXT NOT NULL, reviewer TEXT NOT NULL, actor TEXT, created TEXT NOT NULL, sources TEXT,
+        note TEXT NOT NULL, reviewer TEXT NOT NULL, actor TEXT, created TEXT NOT NULL, sources TEXT, rule_snapshot TEXT,
         UNIQUE(case_id,rev,request_key), FOREIGN KEY(case_id,rev) REFERENCES reports(case_id,rev))""")
     db.execute("CREATE INDEX IF NOT EXISTS payment_review_finding ON payment_review_entries(case_id,rev,finding,seq)")
-    if "sources" not in {r[1] for r in db.execute("PRAGMA table_info(payment_review_entries)")}:
-        db.execute("ALTER TABLE payment_review_entries ADD COLUMN sources TEXT")
+    columns={r[1] for r in db.execute("PRAGMA table_info(payment_review_entries)")}
+    for column in ("sources","rule_snapshot"):
+        if column not in columns:
+            db.execute("ALTER TABLE payment_review_entries ADD COLUMN "+column+" TEXT")
 
 
-def public_entry(row):
+def rule_reference(value):
+    if value is None:
+        return None
+    if (not isinstance(value,dict) or set(value)!={"id","revision"}
+            or not isinstance(value["id"],str) or not RULE.fullmatch(value["id"])
+            or type(value["revision"]) is not int or not 1<=value["revision"]<2**53):
+        raise CaseError("请选择本企业的一版规则。",400)
+    return value
+
+
+def rule_hash(fields):
+    raw=json.dumps(fields,ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False)
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def verified_rule(value,workspace=None):
+    if not isinstance(value,dict) or set(value)!={"id","revision","name","basis","workspace","sha256"}:
+        raise ValueError("企业规则的归档字段不完整。")
+    key={k:value[k] for k in ("id","revision")}
+    try:
+        rule_reference(key)
+    except CaseError as exc:
+        raise ValueError("企业规则的编号或版本无效。") from exc
+    for k,limit in (("name",100),("basis",5000),("workspace",128)):
+        if not isinstance(value[k],str) or not value[k].strip() or len(value[k])>limit:
+            raise ValueError("企业规则的名称、原文或归属无效。")
+    if (workspace is not None and value["workspace"]!=workspace
+            or rule_hash({k:v for k,v in value.items() if k!="sha256"})!=value["sha256"]):
+        raise ValueError("复核所据企业规则的归属或摘要不符。")
+    return value
+
+
+def public_entry(row,workspace):
     entry = dict(row)
+    raw_rule=entry.pop("rule_snapshot")
+    if raw_rule is not None:
+        try:
+            entry["rule"]=verified_rule(json.loads(raw_rule),workspace)
+        except (ValueError,TypeError) as exc:
+            raise CaseError("复核所据企业规则的记录已损坏。",409) from exc
     raw = entry.pop("sources")
     if raw is not None:
         try:
@@ -39,6 +80,13 @@ def public_entry(row):
             raise CaseError("复核记录的原文引证已损坏。",409) from exc
         entry["sources"] = values
     return entry
+
+
+def public_entries(db,case_id,rows):
+    workspace=None
+    if any(r["rule_snapshot"] is not None for r in rows):
+        workspace=db.execute("SELECT workspace FROM cases WHERE id=?",(case_id,)).fetchone()["workspace"]
+    return [public_entry(row,workspace) for row in rows]
 
 
 def snapshot(db, case_id, rev, fingerprint, before=None, finding=None):
@@ -53,7 +101,7 @@ def snapshot(db, case_id, rev, fingerprint, before=None, finding=None):
     rows = db.execute("SELECT "+PUBLIC+" FROM payment_review_entries WHERE "+where+" AND seq<? ORDER BY seq DESC LIMIT ?",
                       (*scope,before or 2**63-1,PAGE_SIZE+1)).fetchall()
     return {"rev":rev,"sha256":fingerprint, "states":{r["finding"]:dict(r) for r in states},
-            "counts":dict(counts),"entries":[public_entry(r) for r in rows[:PAGE_SIZE]], "older":len(rows)>PAGE_SIZE}
+            "counts":dict(counts),"entries":public_entries(db,case_id,rows[:PAGE_SIZE]), "older":len(rows)>PAGE_SIZE}
 
 
 def source(bundle):
@@ -74,10 +122,11 @@ def save(store, case_id, rev, data, reviewer, actor):
         raise CaseError("请选择有效的检查和处置操作。",400)
     note=text_field(data.get("note"),"复核说明",2000)
     keys=originals.requested(data.get("sources",[]))
+    rule=rule_reference(data.get("rule"))
     if keys and not finding:
         raise CaseError("引用原文时请选择对应的检查。",400)
     with store.connect(True) as db:
-        authorize_case_write(db,case_id,actor)
+        workspace=authorize_case_write(db,case_id,actor)
         row=db.execute("""SELECT r.content,r.hash,c.rev AS latest,c.status FROM reports r JOIN cases c ON c.id=r.case_id
                           WHERE r.case_id=? AND r.rev=?""",(case_id,rev)).fetchone()
         if not row:
@@ -88,12 +137,14 @@ def save(store, case_id, rev, data, reviewer, actor):
         report=json.loads(row["content"])
         if not report["graph"].get("payment_request"):
             raise CaseError("这份资料没有结构化付款申请。",400)
-        old=db.execute("SELECT finding,action,note,reviewer,actor,sources FROM payment_review_entries WHERE case_id=? AND rev=? AND request_key=?",
+        old=db.execute("SELECT finding,action,note,reviewer,actor,sources,rule_snapshot FROM payment_review_entries WHERE case_id=? AND rev=? AND request_key=?",
                        (case_id,rev,key)).fetchone()
         if old:
-            saved=public_entry(old)
+            saved=public_entry(old,workspace)
             saved_keys=[originals.key(s) for s in saved.pop("sources",[])]
-            if saved!={"finding":finding,"action":action,"note":note,"reviewer":reviewer,"actor":actor} or saved_keys!=keys:
+            receipt=saved.pop("rule",None)
+            saved_rule={k:receipt[k] for k in ("id","revision")} if receipt else None
+            if saved!={"finding":finding,"action":action,"note":note,"reviewer":reviewer,"actor":actor} or saved_keys!=keys or saved_rule!=rule:
                 raise CaseError("此提交编号已经用于其他处理记录。",409)
             return snapshot(db,case_id,rev,fingerprint),200
         if row["latest"]!=rev or row["status"] not in ("ready","in_review"):
@@ -111,9 +162,19 @@ def save(store, case_id, rev, data, reviewer, actor):
         if keys:
             sources=originals.selected(originals.Originals(report).choices(item),keys)
             originals.verify_files(db,store.files/case_id,case_id,report["graph"],sources)
-        db.execute("""INSERT INTO payment_review_entries(case_id,rev,report_hash,request_key,finding,action,note,reviewer,actor,created,sources)
-                      VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(case_id,rev,fingerprint,key,finding,action,note,reviewer,actor,stamp(),
-                                                       encode(sources) if sources else None))
+        rule_snapshot=None
+        if rule:
+            if not rule["id"].startswith("manual-") and (not item or item["rule"]!=rule["id"]):
+                raise CaseError("所选企业版检查说明与当前检查项目不一致。",400)
+            saved=db.execute("SELECT workspace,id,revision,name,basis FROM workspace_rules WHERE workspace=? AND id=? AND revision=?",
+                             (workspace,rule["id"],rule["revision"])).fetchone()
+            if not saved:
+                raise CaseError("所选企业规则已变更，请重新选择并核对规则原文。",409)
+            fields=dict(saved)
+            rule_snapshot=encode({**fields,"sha256":rule_hash(fields)})
+        db.execute("""INSERT INTO payment_review_entries(case_id,rev,report_hash,request_key,finding,action,note,reviewer,actor,created,sources,rule_snapshot)
+                      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",(case_id,rev,fingerprint,key,finding,action,note,reviewer,actor,stamp(),
+                                                         encode(sources) if sources else None,rule_snapshot))
         return snapshot(db,case_id,rev,fingerprint),201
 
 
@@ -121,13 +182,13 @@ def archive(db, case_id, rev, fingerprint):
     rows=db.execute("SELECT "+PUBLIC+",report_hash FROM payment_review_entries WHERE case_id=? AND rev=? ORDER BY seq",(case_id,rev)).fetchall()
     if any(r["report_hash"]!=fingerprint for r in rows):
         raise CaseError("处理记录与归档底稿的摘要不一致。",409)
-    entries=[public_entry(r) for r in rows]
+    entries=public_entries(db,case_id,rows)
     for entry in entries:
         del entry["report_hash"]
     return {"case_id":case_id,"rev":rev,"sha256":fingerprint,"entries":entries}
 
 
-def verify_archive(log, report, rev, fingerprint, *, approved=False, read_text=None):
+def verify_archive(log, report, rev, fingerprint, *, approved=False, read_text=None, workspace=None):
     if (log["case_id"],log["rev"],log["sha256"])!=(report["case_id"],rev,fingerprint) or not isinstance(log["entries"],list):
         raise ValueError("处理记录不属于本版付款底稿。")
     items={f["id"]:f for f in report["findings"]}
@@ -142,6 +203,10 @@ def verify_archive(log, report, rev, fingerprint, *, approved=False, read_text=N
                 or not all(isinstance(entry[k],str) and entry[k].strip() for k in ("reviewer","note"))
                 or datetime.fromisoformat(entry["created"]).tzinfo is None):
             raise ValueError("处理记录中的检查、人员或时间无效。")
+        if "rule" in entry:
+            rule=verified_rule(entry["rule"],workspace)
+            if not rule["id"].startswith("manual-") and (not finding or items[finding]["rule"]!=rule["id"]):
+                raise ValueError("企业版检查说明与所引的付款检查不符。")
         if "sources" in entry:
             sources=entry["sources"]
             if (not finding or not isinstance(sources,list) or not sources or any(not isinstance(s,dict)

@@ -74,6 +74,53 @@ const PaymentReviewLog=(()=>{
     for (const s of sources) group.append(sourceCard(s,caseId,rev,finding));
     return group;
   }
+  function ruleReceipt(rule) {
+    const group=el('details','','review-rule-receipt');
+    group.append(el('summary','所据企业规则 · '+rule.name+' · V'+rule.revision),el('blockquote',rule.basis));
+    group.dataset.ruleReceipt=rule.id;
+    const proof=el('details');
+    proof.append(el('summary','规则编号与摘要'),el('code',rule.id),el('code','SHA-256 '+rule.sha256));group.append(proof);
+    return group;
+  }
+  function updateSave(edit) {
+    $('#finding-review-save').disabled=!!(edit.saving || edit.awaitingPin || edit.ruleStale);
+  }
+  async function loadRules(edit) {
+    const host=$('#finding-review-rule');
+    try {
+      const data=await api(Team.apiPath('/rules'));
+      if(draft!==edit || state.bundle!==edit.bundle) return;
+      const rules=data.rules.filter(r=>r.revision>0 && (r.manual || r.id===edit.procedure));
+      const selected=edit.rule;
+      edit.ruleStale=!!selected && !rules.some(r=>r.id===selected.id && r.revision===selected.revision);
+      const select=el('select');select.id='finding-rule-choice';
+      if(edit.ruleStale) {
+        const stale=new Option(selected.name+' · V'+selected.revision+' 已失效','stale',true,true);
+        stale.disabled=true;select.add(stale);
+      }
+      select.add(new Option('本次不引用企业规则',''));
+      for(const [manual,label] of [[false,'本项检查的企业说明'],[true,'企业人工规则']]) {
+        const group=el('optgroup');group.label=label;
+        for(const rule of rules.filter(r=>r.manual===manual)) group.append(new Option(rule.name+' · V'+rule.revision,rule.id));
+        if(group.children.length) select.append(group);
+      }
+      const title=el('label','引用企业规则（选填）');title.htmlFor=select.id;
+      const basis=el('blockquote',selected?.basis || '','finding-rule-basis');basis.hidden=!selected;
+      if(selected && !edit.ruleStale) select.value=selected.id;
+      select.onchange=()=>{
+        edit.rule=rules.find(r=>r.id===select.value) || null;edit.ruleStale=false;edit.key=crypto.randomUUID();
+        basis.textContent=edit.rule?.basis || '';basis.hidden=!edit.rule;updateSave(edit);
+        const message=$('#finding-review-error');
+        if(message.dataset.issue==='rule') {message.hidden=true;delete message.dataset.issue;}
+      };
+      host.replaceChildren(title,select,basis);host.hidden=!rules.length && !selected;
+      select.disabled=!!edit.saving;updateSave(edit);
+    } catch(error) {
+      if(draft!==edit || state.bundle!==edit.bundle) return;
+      host.hidden=false;host.querySelector('.rule-load-error')?.remove();
+      host.append(box('rule-load-error',el('small',error.message),action('重新读取企业规则',()=>loadRules(edit),'text-button')));
+    }
+  }
   function findingHistory(item,bundle,count) {
     const group=el('details','','finding-history'),list=el('ol','','review-entries'),info=el('small');
     group.dataset.handlingHistory=item.id;info.setAttribute('role','status');
@@ -84,6 +131,7 @@ const PaymentReviewLog=(()=>{
       for (const entry of entries) {
         const li=el('li'),when=el('time',time(entry.created));when.dateTime=entry.created;
         li.append(box('review-entry-title',el('strong',names[entry.action]+' · '+entry.reviewer),when),el('p',entry.note));
+        if (entry.rule) li.append(ruleReceipt(entry.rule));
         if (entry.sources?.length) li.append(receipts(entry.sources,bundle.report.case_id,bundle.review_log.rev,entry.finding));
         list.append(li);cursor=entry.seq;
       }
@@ -145,7 +193,7 @@ const PaymentReviewLog=(()=>{
         if (!cited) throw Error('当前检查未引用所选原文。');
         edit.selected.add(cited);edit.awaitingPin=false;
       }
-      $('#finding-review-save').disabled=!!edit.saving;
+      updateSave(edit);
       drawSelection(edit);
     } catch (error) {
       if (draft!==edit) return;
@@ -164,7 +212,7 @@ const PaymentReviewLog=(()=>{
     if (!writable(bundle)) return;
     const finding=item?.id || '';
     draft={bundle,finding,kind,expected:bundle.review_log.states[finding]?.seq || 0,key:crypto.randomUUID(),
-      selected:new Set(),awaitingPin:!!pin,saving:false,fromChat};
+      selected:new Set(),awaitingPin:!!pin,saving:false,fromChat,procedure:item?.rule,rule:null};
     const user=Team.current?Team.session.user:null;
     $('#finding-review-title').textContent=names[kind];
     $('#finding-review-context').textContent='R'+bundle.rev+' · '+(item?item.id+' '+item.title:'整笔付款');
@@ -175,35 +223,40 @@ const PaymentReviewLog=(()=>{
     $('#finding-review-error').hidden=true;
     $('#finding-review-save').disabled=!!pin;
     $('#finding-review-sources').hidden=true;
+    $('#finding-review-rule').hidden=true;$('#finding-review-rule').replaceChildren();
     if (finding) loadChoices(draft,pin);
+    loadRules(draft);
     $('#finding-review-dialog').showModal();
     $(user || $('#finding-reviewer').value?'#finding-note':'#finding-reviewer').focus();
   }
   async function save(event) {
     event.preventDefault();
     const edit=draft, submit=$('#finding-review-save'), message=$('#finding-review-error');
-    if (!edit || state.bundle!==edit.bundle || edit.awaitingPin || submit.disabled) return;
+    if (!edit || state.bundle!==edit.bundle || edit.awaitingPin || edit.ruleStale || submit.disabled) return;
     edit.saving=true;submit.disabled=true;message.hidden=true;
     $('#finding-note').readOnly=true;$('#finding-reviewer').readOnly=true;
+    if($('#finding-rule-choice')) $('#finding-rule-choice').disabled=true;
     if (edit.choices) drawSelection(edit);
     const payload={key:edit.key,sha256:edit.bundle.sha256,finding:edit.finding,action:edit.kind,expected:edit.expected,
       note:$('#finding-note').value.trim(),reviewer:$('#finding-reviewer').value.trim(),
       sources:[...edit.selected].map(s=>s.expense?{ref:s.ref,expense:s.expense}:{ref:s.ref})};
+    if(edit.rule) payload.rule={id:edit.rule.id,revision:edit.rule.revision};
     try {
       const log=await post(address(edit.bundle),payload);
       if (edit!==draft || state.bundle!==edit.bundle) return;
       edit.bundle.review_log=log;
       $('#finding-review-dialog').close();
       renderCase(true);
-      if (edit.fromChat && edit.selected.size) {
+      if (edit.fromChat && (edit.selected.size || edit.rule)) {
         PaymentChat.openInspection(edit.bundle.report.findings.find(f=>f.id===edit.finding));
         const history=$('#chat-inspection [data-handling-history="'+CSS.escape(edit.finding)+'"]');
         if (history) history.open=true;
       }
     } catch (error) {
       if (edit!==draft || state.bundle!==edit.bundle) return;
-      message.textContent=error.message;message.hidden=false;
+      message.textContent=error.message;message.hidden=false;delete message.dataset.issue;
       if (error.status===409) {
+        if(edit.rule) {await loadRules(edit);if(edit.ruleStale) message.dataset.issue='rule';}
         try {
           const updated=await api(address(edit.bundle));
           if (edit===draft && state.bundle===edit.bundle) {
@@ -214,6 +267,7 @@ const PaymentReviewLog=(()=>{
               $('#finding-review-title').textContent='添加备注';
               $('#finding-note-label').textContent='备注内容';
               message.textContent='这项检查刚被其他人处理。你可以把已填内容保存为备注。';
+              delete message.dataset.issue;
             }
             renderCase(true);
           }
@@ -221,7 +275,8 @@ const PaymentReviewLog=(()=>{
       }
     } finally {
       if (edit===draft) {
-        edit.saving=false;submit.disabled=false;$('#finding-note').readOnly=false;$('#finding-reviewer').readOnly=!!Team.current;
+        edit.saving=false;updateSave(edit);$('#finding-note').readOnly=false;$('#finding-reviewer').readOnly=!!Team.current;
+        if($('#finding-rule-choice')) $('#finding-rule-choice').disabled=false;
         if (edit.choices) drawSelection(edit);
       }
     }
@@ -277,6 +332,7 @@ const PaymentReviewLog=(()=>{
         if (entry.finding) li.dataset.reviewEntryFinding=entry.finding;
         li.append(box('review-entry-title',el('strong',entry.label),when),el('small',entry.reviewer));
         if (entry.note) li.append(el('p',entry.note));
+        if (entry.rule) li.append(ruleReceipt(entry.rule));
         if (entry.sources?.length) li.append(receipts(entry.sources,detail.id,log.rev,entry.finding));
         const finding=entries.get(entry.finding);
         if (finding) li.append(Team.paperLink(finding.title,detail.id,'text-button',new URLSearchParams({rev:log.rev,walktab:'report',finding:finding.id})));

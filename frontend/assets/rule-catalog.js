@@ -141,7 +141,7 @@ const RuleCatalog = (() => {
       }));
       form.append(action('取消',()=>{show();(detail.querySelector('.catalog-edit-rule') || create)?.focus();},'text-button'));
       detail.replaceChildren(el('h2',rule?'编辑规则':'新增人工规则'),form);
-      if (rule && !rule.manual) form.prepend(el('p','保存后更新本工作区的规则说明。','small'));
+      if (rule && !rule.manual) form.prepend(el('p','保存后，财务可在这项付款检查的人工复核中引用新版说明。','small'));
       name.focus();
     }
     function confirmDelete(rule) {
@@ -180,9 +180,10 @@ const RuleCatalog = (() => {
       }
       const rule=rules.get(row.key);
       const heading=el('h2',rule.name);heading.tabIndex=-1;
-      detail.append(box('catalog-rule-head',el('span',rule.manual?'人工规则':row.key,'catalog-rule-code'),heading),
+      const code=(rule.manual?'人工规则':row.key)+(rule.revision>0?' · 企业 V'+rule.revision:'');
+      detail.append(box('catalog-rule-head',el('span',code,'catalog-rule-code'),heading),
         el('p',rule.basis,'catalog-basis'));
-      if (rule.manual) detail.append(el('p','供人工复核时参考。','small'));
+      if (rule.manual) detail.append(el('p','可引用于付款复核、报销签收。','small'));
       if (canManage) {
         const controls=box('catalog-rule-actions',action('编辑',()=>edit(rule),'catalog-edit-rule'));
         if (rule.manual) controls.append(action('删除',()=>confirmDelete(rule),'catalog-delete-rule'));
