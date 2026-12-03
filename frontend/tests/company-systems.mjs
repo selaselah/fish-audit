@@ -19,6 +19,7 @@ export async function checkCompanySystems(ctx,enterprise) {
   }
   const ticket=await receipt('去程车票','52.50',1),material=await receipt('现场耗材','18.02',2);
   const workbook=execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',['server/tests/workbook_fixture.py'],{encoding:'utf8'}).trim();
+  const mail=execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',['server/tests/package_fixture.py'],{encoding:'utf8'}).trim();
   async function shot(name) {
     if (!process.env.AUDIT_COMPANY_SCREENSHOTS) return;
     const pic=await call('Page.captureScreenshot',{format:'png'});
@@ -72,6 +73,7 @@ export async function checkCompanySystems(ctx,enterprise) {
     transfer.items.add(new File([pdf(${JSON.stringify(ticket)})],'去程.pdf',{type:'application/pdf'}));
     transfer.items.add(new File([pdf(${JSON.stringify(material)})],'耗材.pdf',{type:'application/pdf'}));
     transfer.items.add(new File([pdf(${JSON.stringify(workbook)})],'现场账簿.xlsx'));
+    transfer.items.add(new File([pdf(${JSON.stringify(mail)})],'结算往来.eml',{type:'message/rfc822'}));
     files.files=transfer.files;files.dispatchEvent(new Event('change',{bubbles:true}));
     form.elements.title.value='现场验收差旅';form.elements.department.value='实施组';
     [...form.querySelectorAll('button')].find(b=>b.textContent==='添加费用行').click();
@@ -80,7 +82,7 @@ export async function checkCompanySystems(ctx,enterprise) {
       rows[i].querySelector('[name=description]').value=['车票','耗材'][i];rows[i].querySelector('[name=spent_on]').value='2026-12-02';
       const amount=rows[i].querySelector('[name=amount]');amount.value=['52.50','18.02'][i];amount.dispatchEvent(new Event('input',{bubbles:true}));
       rows[i].querySelectorAll('input[type=checkbox]')[i].click();
-      if(i===1) rows[i].querySelectorAll('input[type=checkbox]')[2].click();
+      if(i===1) for(const n of [2,3]) rows[i].querySelectorAll('input[type=checkbox]')[n].click();
     }
     return form.reportValidity();
   })()`).then(valid=>assert.equal(valid,true));
@@ -168,6 +170,51 @@ export async function checkCompanySystems(ctx,enterprise) {
   await wait(q('#reimbursements .claim-status')+'?.textContent==="待审核"','employee resubmitted');
   if (enterprise) await login('company-finance'); else await localRole('auditor');
   await navigate(base('reimbursement-review/'+id));await wait(q('#claim-decision [value=approve]')+'?.getClientRects().length','approval available');
+  await click('.claim-line-tabs button:nth-child(2)');await click('.claim-original button[data-ref$="/d04"]');
+  await wait(q('.package-reader')+'?.dataset.part==="1" && '+q('.package-headers')+'.textContent.includes("合成供应商")','message envelope and regular body');
+  async function pickPart(part) {
+    const selector='.package-entry[data-part="'+part+'"]';
+    await wait(q(selector)+'?.isConnected','member '+part);
+    if(await evaluate(q(selector)+'.getClientRects().length>0')) await click(selector);
+    else await evaluate('(()=>{const s=document.querySelector(".package-picker");s.value='+JSON.stringify(part)+';s.dispatchEvent(new Event("change"));})()');
+  }
+  await size(ctx,390);await pickPart('2');
+  await wait(q('.package-body-head')+'?.textContent.includes("HTML 正文转文字")','translated HTML body on mobile');
+  assert.ok(await evaluate('!document.querySelector(".package-content img") && !performance.getEntriesByType("resource").some(r=>r.name.includes("mail-image.example.invalid"))'));
+  await pickPart('3');await wait(q('.package-menu-title')+'?.textContent==="压缩包目录"','nested settlement ZIP');
+  await pickPart('3.2');
+  await wait(q('.package-inline-reader .claim-reader-pages img')+'?.naturalWidth>0 && '+q('.claim-reader-position')+'.textContent.includes("/ 2 页")','verified embedded PDF');
+  await evaluate(q('.package-inline-reader .claim-reader-frame')+'.scrollTop=100000');
+  await wait('document.querySelectorAll(".package-inline-reader figure").length===2','second page of email ZIP member');
+  await pickPart('3.3');await wait(q('.sheet-grid [data-cell=B2]')+'?.textContent==="18.02"','embedded original workbook');
+  await evaluate('(()=>{const s=document.querySelector(".sheet-controls select");s.value="2";s.dispatchEvent(new Event("change"));})()');
+  await wait(q('.sheet-grid [data-cell=C7]')+'?.isConnected','embedded formula cell');
+  await click('.sheet-grid [data-cell=C7]');
+  await wait(q('.sheet-details')+'?.textContent.includes("36.0400")','embedded formula and cache');
+  await openFeedback(ctx);await wait(q('#walk-dialog')+'?.open && '+q('#walk-location')+'.textContent.includes("附件 #3.3") && '+q('#walk-location')+'.textContent.includes("工作表 2 · C7") && !'+q('#walk-save')+'.disabled','feedback includes nesting and original cell');
+  await evaluate(q('#walk-text')+'.value="验收演练，邮件附件的公式定位"');await click('#walk-save');
+  await wait('!'+q('#walk-dialog')+'.open','saved member feedback');
+  for(const width of [320,390,768,820,1024,1440]) {
+    await size(ctx,width);assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'nested reader at '+width);
+  }
+  await click('.package-trail button');
+  await wait(q('.package-reader')+'?.dataset.part==="1" && !!'+q('.package-body-line[data-line="2"]'),'back at email body');
+  await click('.package-body-line[data-line="2"]');await click('.package-body-selection button');
+  assert.match(await evaluate(q('.claim-citation')+'.textContent'),/第 2 行/);
+  await evaluate(q('.package-reader')+'.scrollIntoView({block:"center",behavior:"instant"})');await shot('claim-mail');
+  await evaluate(q('#claim-decision [name=note]')+'.value="请补邮件正文所指的安装签收记录"');
+  await click('#claim-decision [value=return]');
+  await wait(q('#reimbursements .claim-status')+'?.textContent==="待补件"','return cites immutable email line');
+  if(enterprise) await login('company-staff');else await localRole('employee');
+  await wait(q('.claim-row[href]')+'?.textContent.includes("待补件")','employee sees second return');
+  await click('.claim-row[href]');await wait(q('.claim-return-notice button')+'?.textContent.includes("第 2 行")','return links to body');
+  await click('.claim-return-notice button');
+  await wait(q('.package-body-line[data-line="2"][aria-pressed=true]')+'?.textContent.includes("安装费待项目负责人签收后结算")','employee sees cited words');
+  await click('.claim-return-notice a');await wait(q('#claim-form [name=note]')+'?.isConnected','second resubmission');
+  await evaluate(q('#claim-form [name=note]')+'.value="补充安装签收说明"');await click('#claim-form [type=submit]');
+  await wait(q('#reimbursements .claim-status')+'?.textContent==="待审核"','third submission received');
+  if(enterprise) await login('company-finance');else await localRole('auditor');
+  await navigate(base('reimbursement-review/'+id));await wait(q('#claim-decision [value=approve]')+'?.getClientRects().length','new version ready');
   await click('#claim-decision [value=approve]');
   await wait(q('#reimbursements .claim-status')+'?.textContent==="待付款"','approve remains payable');
   await evaluate(q('#claim-decision [name=note]')+'.value="合成回执 001"');

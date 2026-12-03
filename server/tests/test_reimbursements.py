@@ -126,13 +126,19 @@ class ReimbursementFlow(unittest.TestCase):
         mine,review=base+"/mine/"+cid,base+"/review/"+cid
         doc=staff.get(mine).json["documents"][0]
         self.assertEqual(other.get(base+"/mine").json["total"],0)
-        for url in (mine,mine+"/documents/"+doc["ref"]):
+        for url in (mine,mine+"/documents/"+doc["ref"],mine+"/documents/"+doc["ref"]+"/package?part=1",
+                    mine+"/documents/"+doc["ref"]+"/members/1/pages/1"):
             self.assertEqual(other.get(url).status_code,404)
         self.assertEqual(staff.get(review).status_code,403)
         self.assertEqual(finance.get(mine).status_code,403)
         self.assertEqual(legal.get(review).status_code,403)
         self.assertEqual(outsider.get(review).status_code,404)
         self.assertEqual(outsider.get(review.replace(wid,w2)).status_code,404)
+        for path in ("/package?part=3.2","/members/3.2","/members/3.3/workbook?sheet=1&cell=B2"):
+            target=review+"/documents/"+doc["ref"]+path
+            self.assertEqual(staff.get(target).status_code,403)
+            self.assertEqual(legal.get(target).status_code,403)
+            self.assertEqual(outsider.get(target.replace(wid,w2)).status_code,404)
         feedback={"id":"c"*32,"text":"请保留费用行","context":{"screen":"reimbursements","portal":"mine","claim_id":cid,"version":"1"}}
         self.assertEqual(staff.post(f"/api/w/{wid}/walkthrough",json=feedback,headers=sh).status_code,201)
         self.assertEqual(other.post(f"/api/w/{wid}/walkthrough",json=feedback,headers=oh).status_code,404)

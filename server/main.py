@@ -200,7 +200,7 @@ def create_app(store, worker):
             store.require_case(case_id, g.workspace, owner)
         if g.role == "employee" and action not in {"cases","ledger","submit","detail","original","page_image","walkthrough_notes","walkthrough_reply",
                 "contracts_list","contract_create","contract_detail","contract_original","contract_page",
-                "reimbursement_list","reimbursement_detail","reimbursement_original","reimbursement_page","reimbursement_workbook","reimbursement_submit"}:
+                "reimbursement_list","reimbursement_detail","reimbursement_original","reimbursement_page","reimbursement_workbook","reimbursement_package","reimbursement_submit"}:
             raise CaseError("此操作需要财务或财务负责人权限。", 403)
 
     @business.route("/walkthrough", methods=["GET", "POST"])

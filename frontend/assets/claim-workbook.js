@@ -19,7 +19,7 @@ const ClaimWorkbook=(()=>{
     if(cell.format && cell.format!=='General') pair('数字格式',cell.format);
     return list;
   }
-  function open(host,doc,url,initial={},onCite=null) {
+  function open(host,doc,url,initial={},onCite=null,embedded=false) {
     const root=box('claim-reader sheet-reader'),bar=box('sheet-controls'),sheet=el('select'),coord=el('input');
     sheet.setAttribute('aria-label','工作表');coord.setAttribute('aria-label','单元格地址');
     coord.maxLength=10;coord.spellcheck=false;coord.autocomplete='off';
@@ -27,9 +27,9 @@ const ClaimWorkbook=(()=>{
     const jump=el('form','','sheet-jump');jump.append(coord,go);
     const status=el('p','','claim-reader-message');status.setAttribute('role','status');
     const frame=box('sheet-frame'),info=box('sheet-details'),nav=box('sheet-pages');
-    const expand=ClaimOriginals.fullscreen(host,root,'工作簿原件');
+    const expand=embedded?null:ClaimOriginals.fullscreen(host,root,'工作簿原件');
     const range=el('span','','sheet-range');
-    const head=box('claim-reader-head',el('strong',doc.name),box('claim-reader-toolbar',expand.button));
+    const head=box('claim-reader-head',el('strong',doc.name));if(expand) head.append(box('claim-reader-toolbar',expand.button));
     bar.append(sheet,jump);
     root.append(head,bar,status,frame,nav,info);host.replaceChildren(root);
     let pending,closed=false,data;
@@ -108,7 +108,7 @@ const ClaimWorkbook=(()=>{
     sheet.onchange=()=>load(sheet.value,'A1');
     jump.onsubmit=e=>{e.preventDefault();load(sheet.value || initial.sheet || 1,coord.value.trim().toUpperCase());};
     load(initial.sheet || 1,initial.cell || 'A1');
-    return ()=>{closed=true;pending?.abort();expand.close();};
+    return ()=>{closed=true;pending?.abort();expand?.close();};
   }
   return {open,reading};
 })();

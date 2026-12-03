@@ -131,6 +131,11 @@ function capturePosition(owner, element, pagePoint) {
       if (selected) context.row=String([...selected.parentElement.children].indexOf(selected)+1);
       const source=document.querySelector('.claim-original [aria-pressed=true]')?.dataset.ref;
       if (source) context.source=source;
+      const member=document.querySelector('.package-reader[data-part]')?.dataset;
+      if(source && member?.source===source) {
+        context.part=member.part;
+        if(member.bodyLine) context.body_line=member.bodyLine;
+      }
       const workbook=document.querySelector('.sheet-reader[data-sheet][data-cell]')?.dataset;
       if(source && workbook?.source===source) {context.sheet=workbook.sheet;context.cell=workbook.cell;}
       if (route.params.has('stage')) context.stage=route.params.get('stage');
@@ -420,7 +425,8 @@ export function describeContext(c) {
   const paymentRow=c.payrow && (/^[0-9]+$/.test(c.payrow)?'付款行 '+c.payrow:'付款凭证 '+c.payrow);
   const expense=c.screen==='reimbursements' && c.row && '费用 '+c.row;
   const cell=c.sheet && c.cell && '工作表 '+c.sheet+' · '+c.cell;
-  return [screen, deskQueues[c.queue], c.example || sections[c.section], edition, paymentRow, expense, cell, caseTabs[c.tab], board, receipt, signing, limits, dialogs[c.dialog],
+  const member=c.part && '附件 #'+c.part+(c.body_line?' · 正文第 '+c.body_line+' 行':'');
+  return [screen, deskQueues[c.queue], c.example || sections[c.section], edition, paymentRow, expense, member, cell, caseTabs[c.tab], board, receipt, signing, limits, dialogs[c.dialog],
     c.doc && (c.doc+' · 第 '+c.page+' 页'), c.line && '第 '+c.line+' 行', c.target, c.page_point && pointLabel(c.page_point)].filter(Boolean).join(' › ');
 }
 export function returnUrl(c, workspace) {
@@ -441,6 +447,8 @@ export function returnUrl(c, workspace) {
     if (c.version) params.set('v',c.version);
     if (c.row) params.set('row',c.row);
     if (c.source) params.set('source',c.source);
+    if (c.part) params.set('part',c.part);
+    if (c.body_line) params.set('body_line',c.body_line);
     if (c.sheet && c.cell) {params.set('sheet',c.sheet);params.set('cell',c.cell);}
     if (c.stage) params.set('stage',c.stage);
     return base+path+detail+(params.size?'?'+params:'');

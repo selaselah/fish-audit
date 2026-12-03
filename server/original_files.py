@@ -45,6 +45,7 @@ def verified_download(path, expected, name, mimetype, *, attachment):
         response = send_file(stream, download_name=name, mimetype=mimetype, as_attachment=attachment,
                              conditional=False, etag=expected)
         response.content_length = size
+        response.headers["X-Original-SHA256"] = expected
         return response.make_conditional(request, accept_ranges=True, complete_length=size)
     except BaseException:
         stream.close()

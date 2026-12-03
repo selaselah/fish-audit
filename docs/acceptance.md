@@ -1966,3 +1966,11 @@ PYTHONPATH=server server/.venv/bin/python -m unittest discover -s server/tests -
 ```
 
 合成 XLSX 包含前导零编号、日期、隐藏工作表、未存缓存的公式和保存为 `36.0400` 的公式结果。另一个由 LibreOffice 导出的合成 Excel 97 工作簿验证旧版二进制 XLS 的保存值。测试覆盖不属于费用行的引用、篡改原件、重试签收、补件后的历史读数和员工间的单据隔离。
+
+同一组企业和本机浏览器场景还会读取一封合成供应商邮件。财务在手机查看 HTML 正文，再打开所附 ZIP 中的第二页 PDF 和 Excel 的 `现场明细!C7`，从全局工具将意见记在该格。按邮件正文第 2 行退回后，员工点击意见可重新打开该行。员工补件、财务签收及登记付款均使用临时库。
+
+```sh
+PYTHONPATH=server server/.venv/bin/python -m unittest discover -s server/tests -p test_package_original.py
+```
+
+附件测试逐字节比对转发邮件、两份同名 ZIP 条目和解码后的 PDF。覆盖跨层下载、PDF 物理页、Excel 单元格、GB18030 正文、长邮件行号、文件损坏后的拒签、历史版本和费用行归属。HTML 走查验证邮件中的远程图片没有产生网络请求。

@@ -28,17 +28,21 @@ def coordinate(value):
 
 
 def read_original(doc, path, sheet, address):
+    with verified_stream(path, doc["sha256"]) as stream:
+        return read_workbook(doc,sheet,address,stdin=stream)
+
+
+def read_workbook(doc, sheet, address, **source):
     if doc["ext"] not in FORMATS:
         raise CaseError("请选择 Excel 工作簿。", 400)
     if type(sheet) is not int or not 1 <= sheet <= 1024:
         raise CaseError("工作表编号无效。", 400)
     coordinate(address)
-    with verified_stream(path, doc["sha256"]) as stream:
-        try:
-            run = subprocess.run([sys.executable, __file__, doc["ext"], str(sheet), address], stdin=stream,
-                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=12)
-        except subprocess.TimeoutExpired:
-            raise CaseError("工作表读取超时，可下载原件核对。") from None
+    try:
+        run = subprocess.run([sys.executable, __file__, doc["ext"], str(sheet), address], **source,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=12)
+    except subprocess.TimeoutExpired:
+        raise CaseError("工作表读取超时，可下载原件核对。") from None
     if run.returncode:
         raise CaseError("工作簿超出预览范围，可下载原件核对。")
     data = json.loads(run.stdout)

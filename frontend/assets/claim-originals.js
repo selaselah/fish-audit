@@ -13,7 +13,7 @@ const ClaimOriginals = (() => {
     });
     return {button,close(){active=false;if(dialog.open) dialog.close();dialog.remove();}};
   }
-  function open(host,doc,url) {
+  function open(host,doc,url,embedded=false) {
     const controller=new AbortController(), urls=[];
     const title=el('strong',doc.name),status=el('span','','claim-reader-position');
     const frame=el('div','','claim-reader-frame'),pages=el('div','','claim-reader-pages'),end=el('div','','claim-page-end');
@@ -46,9 +46,9 @@ const ClaimOriginals = (() => {
     }
     const turn=action('旋转',()=>{angle=(angle+90)%360;for(const paper of pages.querySelectorAll('.claim-page-paper')) orient(paper);});
     turn.setAttribute('aria-label','顺时针旋转原件');
-    const expand=fullscreen(host,root,'凭证原件大图');
+    const expand=embedded?null:fullscreen(host,root,'凭证原件大图');
     const full=link('打开原件',url+'?view=1');full.target='_blank';full.rel='noopener';
-    toolbar.append(status,minus,percent,plus,turn,expand.button,full);
+    toolbar.append(status,minus,percent,plus,turn,...(expand?[expand.button]:[]),full);
     const retry=action('重试',()=>load(),'plain');retry.hidden=true;
     root.append(box('claim-reader-head',title,toolbar),frame,message,retry);host.replaceChildren(root);
     async function load() {
@@ -58,7 +58,7 @@ const ClaimOriginals = (() => {
       try {
         const response=await fetch(url+(pdf?'/pages/'+page:'?view=1'),{signal:controller.signal,cache:'no-store'});
         if(!response.ok) throw new Error((await response.json()).error || '原件暂时无法读取。');
-        if(pdf && response.headers.get('X-Original-SHA256')!==doc.sha256) throw new Error('预览所据的原件摘要不符。');
+        if(response.headers.get('X-Original-SHA256')!==doc.sha256) throw new Error('预览所据的原件摘要不符。');
         const length=pdf?Number(response.headers.get('X-Document-Pages')):1;
         if(!Number.isSafeInteger(length) || length<page) throw new Error('无法读取原件页数。');
         const blob=await response.blob();
@@ -77,7 +77,7 @@ const ClaimOriginals = (() => {
     load();
     return ()=>{
       closed=true;controller.abort();nextPage.disconnect();onVisible.disconnect();
-      expand.close();
+      expand?.close();
       for(const item of urls) URL.revokeObjectURL(item);
     };
   }

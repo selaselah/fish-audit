@@ -2,7 +2,7 @@
 const Reimbursements = (() => {
   const stages={submitted:'待审核',returned:'待补件',approved:'待付款',paid:'已报销'};
   const actions={submit:'提交报销',resubmit:'补件重提',return:'退回补件',approve:'审核通过',pay:'登记已报销'};
-  const accept='.pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.heic,.heif,.tif,.tiff,.xlsx,.xlsm,.xls';
+  const accept='.pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.heic,.heif,.tif,.tiff,.xlsx,.xlsm,.xls,.eml,.zip';
   function money(value) {
     const [yuan,fen='']=String(value).split('.');
     return '¥'+BigInt(yuan).toLocaleString('zh-CN')+'.'+fen.padEnd(2,'0');
@@ -154,7 +154,7 @@ const Reimbursements = (() => {
     const submit=el('button',data?'提交补件':'提交报销','primary');submit.type='submit';
     const plus=action('添加费用行',()=>{if(lines.length<100) addLine().focus();dirty();},'button');
     form.append(box('claim-form-top',field('报销事由',title),field('提单部门',dept)),box('claim-form-section',
-      el('h2','费用凭证'),field('添加照片、PDF、Word 或 Excel 原件',files),fileList),
+      el('h2','费用凭证'),field('添加照片、文档、Excel、邮件（EML）或 ZIP',files),fileList),
       box('claim-form-section',box('panel-head',el('h2','费用明细'),plus),table));
     if (data) form.append(field('补充说明（选填）',note));
     form.append(error,box('claim-form-foot',total,submit));form.addEventListener('input',dirty);
@@ -177,6 +177,12 @@ const Reimbursements = (() => {
     };
     host.replaceChildren(back,sectionTitle(data?'补件重提':'新建报销单'),el('p','申请人 '+identity.name,'claim-applicant'),form);
   }
+  function sourceLabel(s) {
+    const name=s.members?.at(-1)?.name;
+    if(s.cell) return [name,s.sheet_name+'!'+s.cell].filter(Boolean).join(' · ');
+    if(s.body_line) return name+' · 第 '+s.body_line+' 行';
+    return name+' · #'+s.part;
+  }
   function historyPanel(r,data) {
     const items=el('ol','','claim-history');
     for(const h of [...data.history].reverse()) {
@@ -189,10 +195,15 @@ const Reimbursements = (() => {
         const query=new URLSearchParams({v:h.version,row:h.line_no});
         let label='查看费用 '+h.line_no;
         if(h.source) {
-          query.set('source',h.source.document);query.set('sheet',h.source.sheet);query.set('cell',h.source.cell);
-          label+=' · '+h.source.sheet_name+'!'+h.source.cell;
-          li.append(fold('签收时的单元格',el('strong',h.source.name),ClaimWorkbook.reading(h.source.reading),
-            el('small',h.source.sha256,'claim-digest')));
+          const s=h.source;query.set('source',s.document);
+          for(const key of ['part','body_line','sheet','cell']) if(s[key]) query.set(key,s[key]);
+          if(s.members?.length) query.set('member_sha',s.members.at(-1).sha256);
+          label+=' · '+sourceLabel(s);
+          const proof=[el('strong',s.name),el('small',s.sha256,'claim-digest')];
+          for(const member of s.members || []) proof.push(el('strong','#'+member.part+' '+member.name),el('small',member.sha256,'claim-digest'));
+          if(s.reading) proof.push(ClaimWorkbook.reading(s.reading));
+          if(s.body) proof.push(el('small',(s.body.html?'HTML 正文转文字':'邮件正文')+' · 第 '+s.body_line+' 行'),el('blockquote',s.body.quote));
+          li.append(fold(s.cell?'签收时的单元格':'签收时的附件依据',...proof));
         }
         li.append(link(label,href(r,'/'+data.id+'?'+query)));
       }
@@ -233,13 +244,14 @@ const Reimbursements = (() => {
           const preview=action('预览',()=>{
             closePreview();
             previewButtons.forEach(b=>b.setAttribute('aria-pressed',String(b===preview)));
-            if(doc.workbook) {
-              const cite=data.can_decide && data.stage==='submitted'?(point,label)=>{
-                cited=point;target.value=String(index+1);citation.hidden=false;
-                citation.replaceChildren(el('strong',label),action('移除引用',()=>clearCitation(),'plain'));
-              }:null;
-              releasePreview=ClaimWorkbook.open(viewer,doc,url,ref===source?locator:{},cite);
-            } else releasePreview=ClaimOriginals.open(viewer,doc,url);
+            const cite=data.can_decide && data.stage==='submitted'?(point,label)=>{
+              cited=point;target.value=String(index+1);citation.hidden=false;
+              citation.replaceChildren(el('strong',label),action('移除引用',()=>clearCitation(),'plain'));
+            }:null;
+            const location=ref===source?locator:{};
+            if(doc.package) releasePreview=ClaimPackage.open(viewer,doc,url,location,cite);
+            else if(doc.workbook) releasePreview=ClaimWorkbook.open(viewer,doc,url,location,cite);
+            else releasePreview=ClaimOriginals.open(viewer,doc,url);
           },'plain');
           preview.dataset.ref=ref;preview.setAttribute('aria-pressed','false');previewButtons.push(preview);item.insertBefore(preview,a);
         }
@@ -257,11 +269,13 @@ const Reimbursements = (() => {
     });
     const params=Team.route().params,requested=Number(params.get('row'));
     choose(Number.isInteger(requested) && requested>=1 && requested<=data.lines.length?requested-1:0,false,params.get('source'),
-      {sheet:params.get('sheet'),cell:params.get('cell')});
+      Object.fromEntries(['part','body_line','sheet','cell','member_sha'].map(key=>[key,params.get(key)])));
     const side=box('claim-side');
     if (!mine && data.checks) {
       const checks=data.checks, panel=box('panel claim-checks',el('h2','凭证比对'));
       panel.append(el('p',checks.line_count+' 条费用 · '+checks.original_count+' 份不同原件','small'));
+      const citedFiles=new Set(data.lines.flatMap(line=>line.evidence));
+      if(data.documents.some(d=>d.package && citedFiles.has(d.ref))) panel.append(el('small','邮件和压缩包按整份上传文件比对。','muted'));
       if (!checks.matches.length) panel.append(el('p','本单各行及本企业已通过的报销中，未找到相同文件。'));
       for (const match of checks.matches) {
         const item=box('claim-match',el('strong',match.name));
@@ -283,8 +297,8 @@ const Reimbursements = (() => {
     if(current && mine && data.stage==='returned') {
       const latest=data.history.filter(h=>h.action==='return').at(-1);
       const notice=box('panel claim-return-notice',el('h2','财务退回意见'),el('p',latest?.note || ''));
-      if (latest?.line_no) notice.append(action('定位费用 '+latest.line_no+(latest.source?' · '+latest.source.sheet_name+'!'+latest.source.cell:''),
-        ()=>choose(latest.line_no-1,true,latest.source?.document,latest.source),'plain'));
+      if (latest?.line_no) notice.append(action('定位费用 '+latest.line_no+(latest.source?' · '+sourceLabel(latest.source):''),
+        ()=>choose(latest.line_no-1,true,latest.source?.document,{...latest.source,member_sha:latest.source?.members?.at(-1)?.sha256}),'plain'));
       notice.append(link('补件重提',href(r,'/'+data.id+'/edit'),'button primary'));side.append(notice);
     }
     if(data.can_decide && ['submitted','approved'].includes(data.stage)) {

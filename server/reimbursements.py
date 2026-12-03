@@ -6,19 +6,23 @@ import shutil
 import uuid
 from datetime import date
 from decimal import Decimal
+from io import BytesIO
+from pathlib import PurePosixPath
 
-from flask import g, jsonify, request
+from flask import g, jsonify, request, send_file
 
 from capacity import storage_bytes
 from company_roles import FINANCE, actor_for, local_finance_role
 from config import CaseError, MAX_CASE_BYTES, MAX_FILES
-from original_preview import PREVIEW_TYPES, pdf_page
+from original_preview import PREVIEW_TYPES, pdf_page, pdf_stream_page
 from documents import digest
 from original_files import save_original, text_field, verified_download, verified_stream
 from payment_request import amount
 from storage import authorize_write, encode, stamp
 from workbench import page_info, page_number
 import workbook_original
+import package_original
+import claim_sources
 
 
 def install(db):
@@ -124,8 +128,8 @@ def normalized_lines(raw):
 
 
 def documents(db, claim, version):
-    return [dict(row, ref=row["batch"]+"/"+row["id"], preview=row["ext"] in PREVIEW_TYPES or row["ext"] in workbook_original.FORMATS,
-                 workbook=row["ext"] in workbook_original.FORMATS) for row in db.execute(
+    return [dict(row, ref=row["batch"]+"/"+row["id"], preview=package_original.file_kind(row["ext"])!="file",
+                 workbook=row["ext"] in workbook_original.FORMATS, package=row["ext"] in package_original.FORMATS) for row in db.execute(
         """SELECT f.*,v.version FROM reimbursement_versions v JOIN reimbursement_files f ON f.batch=v.batch
            WHERE v.claim=? AND v.version<=? ORDER BY v.version,f.id""", (claim,version))]
 
@@ -251,22 +255,54 @@ def register_reimbursements(business, store, json_body):
         return source, root/batch/doc/("original"+source["ext"])
 
     @business.get("/reimbursements/<portal>/<claim>/documents/<batch>/<doc>/pages/<int:number>")
-    def reimbursement_page(portal,claim,batch,doc,number):
+    @business.get("/reimbursements/<portal>/<claim>/documents/<batch>/<doc>/members/<part>/pages/<int:number>")
+    def reimbursement_page(portal,claim,batch,doc,number,part=None):
         source,path = original(portal,claim,batch,doc)
+        if part is not None:
+            item = package_original.resolve(source,path,part)
+            if item.meta["kind"]!="pdf":
+                raise CaseError("请选择 PDF 附件。",400)
+            with BytesIO(item.raw) as stream:
+                return pdf_stream_page(stream,item.meta["sha256"],number)
         return pdf_page(source,path,number)
 
     @business.get("/reimbursements/<portal>/<claim>/documents/<batch>/<doc>/workbook")
-    def reimbursement_workbook(portal,claim,batch,doc):
+    @business.get("/reimbursements/<portal>/<claim>/documents/<batch>/<doc>/members/<part>/workbook")
+    def reimbursement_workbook(portal,claim,batch,doc,part=None):
         source,path = original(portal,claim,batch,doc)
         sheet = request.args.get("sheet", "1")
         if not re.fullmatch(r"[1-9][0-9]{0,3}", sheet):
             raise CaseError("工作表编号无效。",400)
-        result = workbook_original.read_original(source,path,int(sheet),request.args.get("cell","A1"))
+        address = request.args.get("cell","A1")
+        if part is not None:
+            item = package_original.resolve(source,path,part)
+            return jsonify(workbook_original.read_workbook(item.meta,int(sheet),address,input=item.raw))
+        result = workbook_original.read_original(source,path,int(sheet),address)
         return jsonify(result)
 
-    @business.get("/reimbursements/<portal>/<claim>/documents/<batch>/<doc>")
-    def reimbursement_original(portal,claim,batch,doc):
+    @business.get("/reimbursements/<portal>/<claim>/documents/<batch>/<doc>/package")
+    def reimbursement_package(portal,claim,batch,doc):
         source,path = original(portal,claim,batch,doc)
+        line = request.args.get("line","1")
+        if not re.fullmatch(r"[1-9][0-9]{0,4}",line):
+            raise CaseError("正文行号无效。",400)
+        item = package_original.resolve(source,path,request.args.get("part",""))
+        return jsonify(package_original.describe(item,source["sha256"],int(line)))
+
+    @business.get("/reimbursements/<portal>/<claim>/documents/<batch>/<doc>")
+    @business.get("/reimbursements/<portal>/<claim>/documents/<batch>/<doc>/members/<part>")
+    def reimbursement_original(portal,claim,batch,doc,part=None):
+        source,path = original(portal,claim,batch,doc)
+        if part is not None:
+            item = package_original.resolve(source,path,part)
+            mime = PREVIEW_TYPES.get(item.meta["ext"]) if request.args.get("view")=="1" else None
+            name = PurePosixPath(item.meta["name"].replace("\\","/")).name
+            if not item.meta["named"]:
+                name += item.meta["ext"]
+            response = send_file(BytesIO(item.raw),download_name=name or "附件",mimetype=mime or "application/octet-stream",
+                                 as_attachment=not mime,etag=item.meta["sha256"])
+            response.headers.update({"X-Original-SHA256":item.meta["sha256"],"X-Container-SHA256":source["sha256"]})
+            return response
         mime = PREVIEW_TYPES.get(source["ext"]) if request.args.get("view")=="1" else None
         return verified_download(path,source["sha256"],source["name"],
                                  mime or "application/octet-stream",attachment=not mime)
@@ -298,7 +334,7 @@ def register_reimbursements(business, store, json_body):
             docs, size = [], 0
             for i,file in enumerate(files,1):
                 doc = save_original(folder,f"d{i:02}",file.filename,file.stream,MAX_CASE_BYTES-size,
-                                    extra_formats=workbook_original.FORMATS)
+                                    extra_formats=workbook_original.FORMATS | package_original.FORMATS)
                 docs.append(doc)
                 size += doc["size"]
             fingerprint = digest(encode([claim,base,title,dept,lines,note,docs]).encode())
@@ -356,11 +392,9 @@ def register_reimbursements(business, store, json_body):
             raise CaseError("凭证比对摘要无效。",400)
         source = data.get("source")
         if source is not None:
-            if (action!="return" or not line_no or not isinstance(source,dict) or set(source)!={"document","sheet","cell"}
-                    or not isinstance(source["document"],str) or not re.fullmatch(r"[a-f0-9]{32}/d[0-9]{2}",source["document"])
-                    or type(source["sheet"]) is not int or not 1<=source["sheet"]<=1024):
-                raise CaseError("请选择退回费用行所据的工作表及单元格。",400)
-            workbook_original.coordinate(source["cell"])
+            if action!="return" or not line_no:
+                raise CaseError("请选择退回意见对应的费用行及原件。",400)
+            claim_sources.validate(source)
         rule = data.get("rule")
         if rule is not None and (action=="pay" or not isinstance(rule,dict) or set(rule)!={"id","revision"}
                 or not isinstance(rule.get("id"),str) or not re.fullmatch(r"manual-[a-f0-9]{32}",rule["id"])
@@ -381,7 +415,7 @@ def register_reimbursements(business, store, json_body):
         fingerprint = digest(encode(identity).encode())
         source_snapshot = None
         if source is not None:
-            # Workbook parsing can take seconds. Keep the SQLite writer available to other claims.
+            # Read cited originals outside the writer lock, then verify the bytes again when signing.
             with store.connect() as db:
                 db.execute("BEGIN")
                 row = lookup(db,claim,"review",actor[0])
@@ -398,11 +432,7 @@ def register_reimbursements(business, store, json_body):
                 if not doc:
                     raise CaseError("所选原件未关联这条费用行。",400)
             source_path = root/doc["batch"]/doc["id"]/("original"+doc["ext"])
-            book = workbook_original.read_original(doc,source_path,source["sheet"],source["cell"])
-            if not book["focus"]:
-                raise CaseError("请选择工作表内有记录的单元格。",400)
-            source_snapshot = {**source,"name":doc["name"],"sha256":doc["sha256"],
-                               "sheet_name":book["sheets"][source["sheet"]-1]["name"],"reading":book["focus"]}
+            source_snapshot = claim_sources.snapshot(doc,source_path,source,signing=True)
         with store.connect(write=True) as db:
             if g.workspace!="local":
                 authorize_write(db,g.workspace,actor[0],review=True)
