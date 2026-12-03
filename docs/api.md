@@ -1150,3 +1150,13 @@ H04/H05 继续返回原有的 `warranty_check` 和逐单期间状态。v3、v4 �
 响应头 `X-Workpaper-Revision` 和 `X-Workpaper-SHA256` 标明底稿版次与摘要，`X-Content-SHA256` 校验返回正文的字节。无效或重复参数返回 400，所给摘要与底稿不一致返回 409。费用检查单独引用已绑定的发票原行、金额表头。合同及验收检查可引用所用字段与页码，只有原页定位足以核实时才附原行摘录。
 
 质检链接使用 `/workpaper/<case_id>?rev=1&quality_tab=rules&payrow=2&quality_fee=payment%2Fexpense%2F2%2F1`。企业版在路径前加 `/w/<wid>`。`quality_tab` 支持 `attention`、`rules`、`guidance`，费用键必须属于同版同一收款行。报告章节链接单独使用 `rev`、`quality_report=<底稿摘要>` 和可选 `report_section`。章节名为 `report-outcome`、`report-fees`、`report-rules`、`report-originals`。走查记录沿用相同的质检范围或报告版本与章节。
+
+## 核对付款字段的更正记录
+
+`GET /api/cases/<case_id>/reports/<rev>/field-history?basis=<底稿摘要>&fact=<字段引用>` 返回所选版次的字段读数。企业版沿用 `/api/w/<wid>/cases/` 和付款底稿的访问权限。可传 `scope=payment/expense/1/2` 查看第一个收款人的第二项费用，也可传 `payment/recipient/1` 查看该收款行。
+
+`kind=verified` 时，`change.before` 为财务核图时的版次，`change.after` 为首次纳入该更正的下一版。两者均返回底稿摘要。`older_reading` 和 `newer_reading` 保留引文，人工补录的前值为 null。有原页文字定位时，`line` 给出行号。只有能与归档模型调用中的同页同项逐字核对的读数才标为 `origin=model`。`receipt` 给出核图时的文件及页图摘要。
+
+`change.checks` 列出两版已出具的检查及各自的 `cites`。费用检查按同一份付款申请、同一费用键和规则配对。缺少唯一对应时保留单版引用。`signoff` 为所选版次另行留存的人工决定和理由，未签收时为 null。未经更正的旧版返回 `original`，缺少核图凭证的历史记录返回 `legacy`。参数有误返回 400，版次内没有该字段或所引范围内无法找到依据返回 404，摘要、日志或凭证相冲突返回 409。
+
+工作台链接及走查记录使用 `rev`、`field_history`、`history_basis` 和可选的 `history_scope`。报告的 HTML 与 Markdown 均从「原件与版本」链接到相同底稿的更正记录。

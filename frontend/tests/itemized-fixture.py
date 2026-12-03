@@ -2,8 +2,10 @@
 
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import sys
+import time
 
 root=Path(__file__).resolve().parents[2]
 sys.path[:0]=[str(root/"server"),str(root/"docs"/"samples")]
@@ -21,18 +23,41 @@ contract=[*parties,("payment_term","结算条款","验收合格后一次性全�
 acceptance=[*parties,("acceptance_result","验收结论","不合格，安装待整改")]
 documents={"d01":("invoice","增值税普通发票",[*parties,("invoice_id","发票号码",INVOICE)]),
            "d02":("contract","设备采购合同",contract),"d03":("acceptance","设备验收单",acceptance)}
+corrections="--corrections" in sys.argv
 
 def extract(page):
     kind,title,items=documents[page.parent.name]
     readings=[(kind,title,title),*((field,value,label+"："+value) for field,label,value in items)]
     facts=[{"field":k,"value":v,"quote":q,"region":"top"} for k,v,q in readings]
+    if corrections:
+        for fact in facts:
+            if fact["field"]=="invoice_id":
+                fact.update(value="0"+INVOICE,quote="发票号码：0"+INVOICE)
+            if fact["field"]=="acceptance_result":
+                fact.update(value="合格",quote="验收结论：合格")
     out={"quality":"readable","facts":facts}
     return out, {"model":"fixture","output":out,"check":{"model":"fixture","output":{"checks":[
         {"index":str(n),"support":"clear"} for n in range(1,len(facts)+1)]}}}
 
 folder=Path(sys.argv[1])
+store=Store(folder)
+def audit(graph,findings):
+    if "--serve" in sys.argv:
+        deadline=time.monotonic()+30
+        while not (folder.parent/"release-recalculation").is_file():
+            if time.monotonic()>deadline: raise RuntimeError("browser did not observe recalculation")
+            time.sleep(.05)
+    return [],{"model":"fixture","output":{"followups":[]}}
+worker=Worker(store,extract,audit)
+app=create_app(store,worker)
+if "--serve" in sys.argv:
+    from waitress import serve
+    assert corrections and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
+    worker.start()
+    serve(app,host="127.0.0.1",port=int(os.environ["PORT"]))
+    raise SystemExit
 req,path=generate(folder.parent/"invoice")
-if "--inspection" in sys.argv:
+if "--inspection" in sys.argv or corrections:
     req["recipients"].append({"name":"南桥演练维保公司","amount":"180.00","reference":"NT-WB-082","account":"0001800000002002",
                               "expenses":[{"description":"安装费","amount":"180.00"}]})
     req["total"]="5380.00"
@@ -44,9 +69,6 @@ for _,title,items in (documents["d02"],documents["d03"]):
     sheet.save()
     pdf.seek(0)
     files.append((pdf,title+".pdf"))
-store=Store(folder)
-worker=Worker(store,extract,lambda graph,findings:([],{"model":"fixture","output":{"followups":[]}}))
-app=create_app(store,worker)
 client=submitter=app.test_client()
 team="--team" in sys.argv
 prefix="/api"
@@ -81,12 +103,31 @@ cid=post.json["id"]
 worker.run(store.claim())
 report_url="/cases/"+cid+"/reports/1"
 result=client.get(prefix+report_url).json
-assert [l["result"]["verdict"] for l in result["expense_review"]["groups"][0]["lines"]]==["pass","reject"],result["expense_review"]
-rerun=client.post(prefix+"/cases/"+cid+"/rerun",headers=review_headers,json={"rev":1})
+if corrections:
+    invoice=next(f for f in result["report"]["graph"]["facts"] if f["field"]=="invoice_id")
+    rerun=client.post(prefix+"/cases/"+cid+"/amend",headers=review_headers,json={"rev":1,"doc":invoice["doc"],"page":1,"target":invoice["id"],
+                      "field":"invoice_id","value":INVOICE,"quote":"发票号码："+INVOICE,"region":"top","reviewer":"演练财务陈珂","note":"核对发票原行，原识别多录一位零。"})
+else:
+    assert [l["result"]["verdict"] for l in result["expense_review"]["groups"][0]["lines"]]==["pass","reject"],result["expense_review"]
+    rerun=client.post(prefix+"/cases/"+cid+"/rerun",headers=review_headers,json={"rev":1})
 assert rerun.status_code==202,rerun.json
 worker.run(store.claim())
 assert client.get(prefix+"/cases/"+cid).json["rev"]==2
-if team:
+if team and corrections:
+    second=client.get(prefix+report_url[:-1]+"2").json
+    params={"basis":second["sha256"],"fact":invoice["id"],"scope":"payment/expense/1/2"}
+    context={"screen":"case","case_id":cid,"rev":2,"field_history":invoice["id"],"history_basis":second["sha256"],"history_scope":params["scope"]}
+    outside=register("expense-outside","演练外部账号")
+    for account,wid,csrf in [members["employee"],members["legal"],outside]:
+        path="/api/w/"+wid+"/cases/"+cid+"/reports/2/field-history"
+        expected=403 if wid==workspace else 404
+        assert account.get(path,query_string=params).status_code==expected
+        denied=account.post("/api/w/"+wid+"/walkthrough",headers=csrf,json={"id":"d"*32,"text":"合成费用更正记录","context":context})
+        assert denied.status_code==expected,(denied.status_code,denied.json)
+    assert admin.get(prefix+report_url[:-1]+"2/field-history",query_string=params).status_code==200
+    invalid={**context,"history_scope":"payment/expense/2/1"}
+    assert client.post(prefix+"/walkthrough",headers=review_headers,json={"id":"e"*32,"text":"合成范围混用","context":invalid}).status_code==404
+elif team:
     fee=result["expense_review"]["groups"][0]["lines"][1]
     source=fee["sources"][0]
     context={"screen":"case","case_id":cid,"rev":1,"tab":"report","payrow":"1","expense":fee["key"],

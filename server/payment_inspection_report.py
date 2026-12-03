@@ -70,12 +70,15 @@ def issue(bundle, paper):
                        "version":f.get("version"),"detail":f["detail"],"basis":f.get("basis"),"refs":refs,"fee":fee["key"] if fee else None,
                        "url":link(walktab="report",finding=f["id"],**({"payrow":row} if row else {}))})
     result=report["result"]
+    corrected=[{"name":(f.get("label") or f["field"])+" · "+originals.docs[f["doc"]]["name"]+f' 第 {f["page"]} 页',
+                "url":link(field_history=f["id"],history_basis=bundle["sha256"])}
+               for f in report["graph"]["facts"] if f.get("amendment")]
     issued_at=datetime.fromisoformat(bundle["created"]).astimezone(ZoneInfo("Asia/Shanghai"))
     return {"rev":rev,"sha256":bundle["sha256"],"created":bundle["created"],"issued_at":issued_at.strftime("%Y-%m-%d %H:%M:%S 北京时间"),"payer":request_data["payer"],
             "total":format(Decimal(request_data["total"]),",f"),"currency":request_data["currency"],"groups":groups,"checks":checks,
             "verdict":VERDICT.get(result.get("verdict"),"本版未留存建议"),
             "human":{True:"需人工校验",False:"无专项待核项"}.get(result.get("human_required"),"人工校验要求待核"),
-            "version":report.get("policy",{}).get("version"),"docs":list(originals.docs.values()),
+            "version":report.get("policy",{}).get("version"),"docs":list(originals.docs.values()),"corrected":corrected,
             "counts":[(label,result.get("counts",{}).get(key,"未留存")) for key,label in STATUS.items()]}
 
 
@@ -109,6 +112,10 @@ def markdown(model):
             if ref["quote"]:
                 output.extend(["> "+literal(ref["quote"]).replace("\n","\n> "),""])
     output.extend(["## 原件与版本","",f'底稿 SHA-256 `{m["sha256"]}`',"","规则版本 "+literal(m["version"] or "未留存"),""])
+    if m["corrected"]:
+        output.extend(["### 本版采用的字段更正",""])
+        for field in m["corrected"]:
+            output.extend([f'- [{literal(field["name"])}]({field["url"]})',""])
     for d in m["docs"]:
         output.extend([f'- {literal(d["name"])} · `{d["sha256"]}`',""])
     return "\n".join(output)

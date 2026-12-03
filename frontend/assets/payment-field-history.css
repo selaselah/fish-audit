@@ -1,0 +1,36 @@
+.field-history-dialog {width:min(750px,calc(100% - 26px))}
+.field-history-dialog .quality-report-head button,.field-history-open {min-height:36px}
+.field-history-location {flex:none;padding:7px 16px;border-bottom:1px solid var(--line);color:var(--secondary);font-size:.84rem;overflow-wrap:anywhere}
+.field-history-location select {margin:0;width:100%;max-width:100%}
+.field-history-scope:not([hidden]) {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 16px;border-bottom:1px solid var(--line);font-size:.8rem}
+.field-history-scope button {flex:none;min-height:36px}
+.field-history-body {padding:16px clamp(14px,3vw,24px);overflow-wrap:anywhere}
+.field-history-body h3 {margin:0;font-size:.95rem}
+.field-history-values {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.field-history-value {min-width:0;display:grid;align-content:start;gap:5px;border:1px solid var(--line);border-radius:7px;padding:10px 12px}
+.field-history-value small,.field-history-check summary small,.field-history-check-detail small,.field-history-note time {color:var(--secondary);font-size:.77rem}
+.field-history-value strong {font-size:1.02rem;font-variant-numeric:tabular-nums}
+.field-history-digits {font-family:ui-monospace,monospace}
+.field-history-value blockquote {margin:0;white-space:pre-wrap;color:var(--secondary);font-size:.82rem}
+.field-history-body .text-button {display:inline-flex;align-items:center;justify-self:start;width:fit-content;min-height:36px;padding-inline:0}
+.field-history-note,.field-history-signoff {display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin:14px 0}
+.field-history-note p,.field-history-signoff p {width:100%;margin:0;white-space:pre-wrap}
+.field-history-checks h3 {margin:18px 0 7px}
+.field-history-checks h3 small {margin-inline-start:8px;font-size:.77rem;font-weight:500;color:var(--secondary)}
+.field-history-unpaired > summary {min-height:42px;align-content:center;cursor:pointer;color:var(--secondary);font-size:.82rem}
+.field-history-check,.field-history-proof,.field-history-signoff {border-top:1px solid var(--line)}
+.field-history-check summary {display:flex;align-items:center;gap:6px;cursor:pointer;min-height:44px}
+.field-history-check summary div {display:grid;flex:1;gap:2px;min-width:0}
+.field-history-check summary strong {font-size:.87rem}
+.field-history-state {flex:none;border-radius:4px;padding:2px 5px;background:var(--soft);font-size:.76rem}
+.field-history-state.issue {background:#fbecee;color:#8a2636}
+.field-history-state.risk,.field-history-state.missing {background:#fff1dc;color:#764800}
+.field-history-state.ok {background:#e7f3ec;color:#185538}
+.field-history-check-detail {padding:2px 4px 9px 10px;border-inline-start:2px solid var(--line);font-size:.84rem}
+.field-history-check-detail small {margin-inline-start:9px}
+.field-history-check-detail p {margin:0}
+.field-history-proof {margin-top:12px}
+.field-history-proof summary {min-height:42px;align-content:center;cursor:pointer;font-size:.85rem}
+.field-history-proof dd {margin:0 0 6px;font:.77rem/1.5 ui-monospace,monospace}
+.field-history-signoff {padding-top:11px;margin-bottom:0;font-size:.85rem}
+@media(max-width:620px) {.field-history-values {grid-template-columns:1fr}.field-history-dialog button,.field-history-body .text-button,.field-history-open {min-height:44px}}

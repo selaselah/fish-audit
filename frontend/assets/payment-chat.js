@@ -366,7 +366,21 @@ const PaymentChat = (() => {
     }
     select.onchange=()=>{view.status=select.value;view.limit=12;show();};
     card.append(verdict);
+    if(payment && ['queued','running'].includes(state.detail.status)) {
+      const progress=el('progress');progress.max=100;progress.value=state.detail.progress;progress.setAttribute('aria-label','重算进度');
+      card.append(box('chat-progress',el('small','正在重算 · 当前显示已出具的 R'+ctx.rev),progress));
+    }
     if(payment && !source) card.append(PaymentInspection.scopePicker(bundle,rowScope?.key,view.expense,chooseScope));
+    if(payment) {
+      const refs=new Set(items.flatMap(f=>f.evidence));
+      const edits=bundle.report.graph.facts.filter(f=>f.amendment && (source?f.id===source.ref:fee?refs.has(f.id):rowScope?rowScope.refs.has(f.id) || refs.has(f.id):true));
+      if(edits.length) {
+        const row=source?source.row:rowScope?.key;
+        const key=!source && fee?fee.fee.key:row?'payment/recipient/'+row:null;
+        edits.sort((a,b)=>b.amendment.rev-a.amendment.rev);
+        card.append(PaymentFieldHistory.button(bundle,edits,'字段更正 · '+edits.length,key));
+      }
+    }
     const content=box('quality-content');
     if(payment) {
       const change=section=>{
@@ -416,7 +430,7 @@ const PaymentChat = (() => {
   function syncInspection(ctx,detail) {
     const host=$('#chat-inspection');
     const route=Team.route().params;
-    const fingerprint=ctx.bundle?JSON.stringify([detail.rev,detail.status,PaymentRows.scope()?.key,route.get('expense'),route.get('expense_rule'),ctx.bundle.review_log?.states,ctx.bundle.review_log?.counts]):
+    const fingerprint=ctx.bundle?JSON.stringify([detail.rev,detail.status,detail.progress,PaymentRows.scope()?.key,route.get('expense'),route.get('expense_rule'),ctx.bundle.review_log?.states,ctx.bundle.review_log?.counts]):
       JSON.stringify([detail.stage,detail.progress,detail.message,detail.error]);
     if (ctx.inspectionKey===fingerprint) return;
     ctx.inspectionKey=fingerprint;
@@ -654,7 +668,8 @@ const PaymentChat = (() => {
     if (!ctx?.bundle || ctx.bundle.sha256!==state.bundle?.sha256 || !ctx.findings.has(finding.id)) return false;
     const reviewed=ctx.bundle.review_log?.states[finding.id]?.action==='review';
     const queue=ctx.queue;
-    const owner=PaymentInspection.expense(ctx.bundle,feeKey || queue.expense);
+    const declared=['F08','F09'].includes(finding.rule)?finding.evidence.filter(id=>id.startsWith('payment/expense/')):[];
+    const owner=PaymentInspection.expense(ctx.bundle,feeKey || (declared.length===1?declared[0]:queue.expense));
     if(feeKey && !owner?.fee.checks.includes(finding.id)) return false;
     if(owner?.fee.checks.includes(finding.id)) {
       PaymentRows.reveal(owner.group.row);queue.expense=owner.fee.key;
@@ -686,7 +701,8 @@ const PaymentChat = (() => {
     addEventListener('walkthrough-return',()=>{
       if(!current?.bundle?.report.graph.payment_request) return;
       const params=Team.route().params;
-      if(params.has('quality_report')) {current.reportLocation=null;PaymentInspectionReport.follow(current);}
+      if(params.has('field_history')) PaymentFieldHistory.follow(current.bundle,true);
+      else if(params.has('quality_report')) {current.reportLocation=null;PaymentInspectionReport.follow(current);}
       else if(params.has('quality_tab')) {
         current.qualityLocation=null;PaymentInspection.restore(current,params,PaymentRows.scope()?.key);redrawInspection(current);
       }
@@ -706,6 +722,7 @@ const PaymentChat = (() => {
     $('#chat-older').onclick=()=>{if (current) historyPage(current,Math.min(...[...current.turns.values()].map(t=>t.seq).filter(Number.isFinite)));};
   }
   function clear() {
+    PaymentFieldHistory.reset();
     PaymentInspectionReport.close();
     if (!current) return;
     current.controller.abort();clearTimeout(current.timer);current=null;closeDrawer();
@@ -729,7 +746,7 @@ const PaymentChat = (() => {
       if(bundle?.report.graph.payment_request) followLocation(current);
       return;
     }
-    current?.controller.abort();clearTimeout(current?.timer);PaymentInspectionReport.close();
+    current?.controller.abort();clearTimeout(current?.timer);PaymentInspectionReport.close();PaymentFieldHistory.reset();
     const wholeLabel=(bundle?bundle.report.graph.payment_request:detail.payment_request)?'整笔付款':'全部凭证';
     const ctx={id:detail.id,key,rev,bundle,selectedRowKey,controller:new AbortController(),
       url:Team.cases()+'/'+detail.id+'/reports/'+rev+'/chat',turns:new Map(),older:false,loaded:false,sending:false,
@@ -768,6 +785,7 @@ const PaymentChat = (() => {
       if(narrow.matches && !$('#payment-chat-drawer').open) openDrawer();
     } else if(!params.has('quality_tab')) ctx.presentedQuality=null;
     PaymentInspectionReport.follow(ctx);
+    PaymentFieldHistory.follow(ctx.bundle);
   }
   return {render,clear,openInspection,openExpense,inspectField,
     closeInspectionDrawer:()=>{if ($('#payment-chat-drawer').open) closeDrawer();}};

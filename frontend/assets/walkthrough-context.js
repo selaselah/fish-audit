@@ -55,6 +55,14 @@ function knownParams(search, keys) {
 export function captureContext(owner, element, pagePoint) {
   const context=capturePosition(owner,element,pagePoint);
   const inspection=document.getElementById('chat-inspection');
+  const history=element?.closest('#field-history-dialog[open]') || owner?.closest('#field-history-dialog[open]');
+  if(context.screen==='case' && history?.dataset.historyFact && history.dataset.historyRev===String(context.rev) &&
+      history.dataset.historyBasis===state.bundle?.sha256) {
+    const fact=state.bundle.report.graph.facts.find(f=>f.id===history.dataset.historyFact);
+    if(fact) return {screen:'case',case_id:context.case_id,rev:context.rev,field_history:fact.id,history_basis:history.dataset.historyBasis,
+      ...(history.dataset.historyScope?{history_scope:history.dataset.historyScope}:{}),
+      target:fileLabel('字段更正 · '+(fact.label || fact.field)+' · '+fact.name)};
+  }
   const reportDialog=element?.closest('#quality-report-dialog[open]') || owner?.closest('#quality-report-dialog[open]');
   const report=reportDialog?.querySelector('article[data-payment-report]');
   if(context.screen==='case' && report && report.dataset.version===String(context.rev) && report.dataset.paymentReport===state.bundle?.sha256) {
@@ -513,7 +521,7 @@ export function returnUrl(c, workspace) {
   const query = new URLSearchParams(knownParams(new URLSearchParams(c.params), [...caseKeys,'preview']));
   if (c.rev) query.set('rev', c.rev);
   if (c.rev && c.payrow) query.set('payrow',c.payrow);
-  for(const key of ['quality_tab','quality_fee','quality_report','report_section']) if(c[key]) query.set(key,c[key]);
+  for(const key of ['quality_tab','quality_fee','quality_report','report_section','field_history','history_basis','history_scope']) if(c[key]) query.set(key,c[key]);
   if (c.expense) query.set('expense',c.expense);
   if (c.expense_rule) query.set('expense_rule',c.expense_rule);
   if (c.tab) query.set('walktab', c.tab);

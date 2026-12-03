@@ -82,6 +82,7 @@ const publicRelease=process.argv.includes('--public-release');
 const walkthroughLocal=process.argv.includes('--walkthrough-local');
 const companyLocal=process.argv.includes('--company-local'),companyTeam=process.argv.includes('--company-team');
 const itemized=process.argv.includes('--itemized-payment'),itemizedTeam=process.argv.includes('--itemized-team');
+const fieldHistory=(itemized || itemizedTeam) && process.argv.includes('--corrections');
 const walkthroughTeam=process.argv.includes('--walkthrough-team');
 const publicPurchase=process.argv.includes('--public-purchase-preview');
 const publicPeriod=process.argv.includes('--public-guarantee-period');
@@ -245,6 +246,7 @@ try {
   if (itemized || itemizedTeam) {
     const args=['frontend/tests/itemized-fixture.py',join(scratch,'data')];
     if(process.argv.includes('--inspection')) args.push('--inspection');
+    if(fieldHistory) args.push('--corrections');
     if (itemizedTeam) args.push('--team');
     itemizedCase=JSON.parse(execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',args,
       {encoding:'utf8',env:{...process.env,AUDIT_ACCESS_MODE:itemizedTeam?'saas':'local',AUDIT_PUBLIC_ORIGIN:''}}));
@@ -257,7 +259,8 @@ try {
     if (walkthroughLocal) ({case:walkthroughCase,many_rows:manyRows}=JSON.parse(result));
     else pointWorkspace=JSON.parse(result);
   }
-  if (!seeded) start(process.env.AUDIT_PYTHON || 'server/.venv/bin/python', ['server/main.py'], {...process.env,
+  const serverArgs=fieldHistory?['frontend/tests/itemized-fixture.py',join(scratch,'data'),'--corrections','--serve']:['server/main.py'];
+  if (!seeded) start(process.env.AUDIT_PYTHON || 'server/.venv/bin/python', serverArgs, {...process.env,
     PORT:String(port), AUDIT_BIND:'127.0.0.1', AUDIT_ACCESS_MODE:walkthroughLocal || itemized || companyLocal?'local':'saas', AUDIT_PUBLIC_ORIGIN:walkthroughLocal || itemized || companyLocal?'':root,
     AUDIT_DATA_DIR:join(scratch, 'data')});
   await until(async () => (await fetch(root+'/api/health')).ok,'service');
@@ -334,7 +337,10 @@ try {
       assert.ok(verified.includes(itemizedCase.case));
       console.log('PASS · 网页下载的签收证据包通过离线原件核验与规则复算');
     }
-    if(process.argv.includes('--inspection')) {
+    if(fieldHistory) {
+      const {checkFieldHistory}=await import('./payment-field-history.mjs');
+      await checkFieldHistory({root,call,evaluate,wait,scratch},itemizedCase.case,itemizedCase.workspace);
+    } else if(process.argv.includes('--inspection')) {
       const {checkInspection}=await import('./payment-inspection.mjs');
       await checkInspection({root,call,evaluate,wait,scratch},itemizedCase.case,itemizedCase.workspace);
     } else await checkPaymentExpenses({root,call,evaluate,wait,checkArchive},itemizedCase.case,itemizedCase.workspace);

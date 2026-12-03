@@ -146,6 +146,7 @@ const PaymentDocuments=(()=>{
         const title=el('dt',label),dd=el('dd');
         title.append(tag(f.status));dd.append(el('strong',value));
         const actions=box('page-field-actions',jump);
+        if(f.amendment) actions.append(PaymentFieldHistory.button(bundle,[f],'更正记录',scope?.key?'payment/recipient/'+scope.key:null));
         const checks=citing(bundle.report,f.id,scope?.checks);
         if (detail.can_review!==false && checks.length) {
           const related=action(checks.length+' 项质检',()=>{

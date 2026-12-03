@@ -2028,3 +2028,15 @@ OPENAI_API_KEY=offline-regression AUDIT_PYTHON=server/.venv/bin/python node fron
 一笔 5,380 元付款包含两个收款人的三条费用。核对云桥安装费的 300 元差额、南桥同名费用的独立结果、合同盖章状态和验收整改原句。桌面与手机都应从提示进入原件并返回同一范围。
 
 在已有 R2 的情况下打开 R1，核对报告目录、原行、金额表头以及 Markdown 下载与复制的字节。尝试混用另一行的费用或另一版摘要应得到明确错误。报告弹窗内提交走查意见，可返回 R1 的「规则与依据」。独立报告覆盖 320、390、620、768、1024、1440 像素六种屏宽，并从合同检查打开对应签署栏。设置 `AUDIT_AXE_FILE` 指向本地 axe-core 脚本，可同时检查键盘语义、色彩对比及其他可自动检测的无障碍问题。企业版同时验证员工、法务和外部企业账号的访问边界。
+
+## 复查两版付款字段与财务签收
+
+```sh
+PYTHONPATH=server server/.venv/bin/python -m unittest discover -s server/tests -p test_payment_field_history.py
+OPENAI_API_KEY=offline-regression AUDIT_PYTHON=server/.venv/bin/python node frontend/tests/workspace.mjs --itemized-payment --corrections
+OPENAI_API_KEY=offline-regression AUDIT_PYTHON=server/.venv/bin/python node frontend/tests/workspace.mjs --itemized-team --corrections
+```
+
+浏览器在独立数据目录中打开 R2，查看发票号码的原识别和核图理由。两项费用金额检查从待补证分别转为相符和问题。选择云桥安装费只见这条费用的检查，切回整笔付款还能看到设备款。南桥同名安装费没有使用这次更正。先从弹窗提交走查意见，再从记录返回同版同费用。
+
+在验收原页更正遗漏的否定词。重算期间可核对进度和仍在展示的 R2，R3 出具后在手机上检查原句与新读数。由财务签收退回，再分别打开 R1、R2、R3，核对各自的读数、规则检查与签收记录。服务端另测人工补录无前值、连续更正、失去发票关联的费用、旧版缺少凭证和日志冲突。

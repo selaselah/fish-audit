@@ -5,6 +5,7 @@ import re
 
 import payment_amendments
 import payment_execution
+import payment_field_history
 import payment_review_sources
 import payment_rows
 import signature_purposes
@@ -92,6 +93,7 @@ def check_context(value):
         patterns.update(case_id=r"[a-f0-9]{32}", tab=r"report|evidence|graph|activity|reviewlog", doc=r"d[0-9]{2,8}", payrow=payment_rows.ROW_KEY,
                         expense=EXPENSE_ID, expense_rule=EXPENSE_RULE,quality_tab=r"attention|rules|guidance",quality_fee=EXPENSE_ID,
                         quality_report=r"[a-f0-9]{64}",report_section=r"report-(?:outcome|fees|rules|originals)",
+                        field_history=payment_field_history.FACT,history_basis=payment_field_history.DIGEST,history_scope=payment_field_history.SCOPE,
                         raw_ref=r"(?:expense-item|inspection-use|payment-approval|payment-clock|contract-approver|approval-change|installment-count|measurement-note|contract-signing-form|measurement-number|inspection-line|inspection-report-line|execution|signer-date|joint-clock)/d[0-9]{2,8}/p[1-9][0-9]{0,7}/l[1-9][0-9]{0,7}")
         if "case_id" not in value:
             raise CaseError("走查底稿编号缺失。", 400)
@@ -129,6 +131,10 @@ def check_context(value):
             raise CaseError("请选择本版附件预览中的原页或字段。",400)
     if "payrow" in result and not result.get("rev"):
         raise CaseError("请选择付款行所在的底稿版本。",400)
+    if {"field_history","history_basis","history_scope"}.intersection(result):
+        required={"screen","case_id","rev","field_history","history_basis"}
+        if not required.issubset(result) or set(result)-required-{"target","history_scope"}:
+            raise CaseError("请选择同一版底稿及其字段更正记录。",400)
     if {"quality_tab","quality_fee","quality_report","report_section"}.intersection(result):
         report="quality_report" in result
         fields={"quality_report","report_section"} if report else {"quality_tab","quality_fee","payrow"}
@@ -557,6 +563,8 @@ def save_note(store, workspace, author, role, data, *, local_claim_owner=None):
         store.require_case(context["case_id"], workspace, author if role == "employee" else None)
         if "rev" in context and role == "employee":
             raise CaseError("查看底稿版本需要审计权限。", 403)
+        if "field_history" in context:
+            payment_field_history.history(store,context["case_id"],context["rev"],context["field_history"],context["history_basis"],context.get("history_scope"))
         if "quality_tab" in context or "quality_report" in context:
             issued=store.report(context["case_id"],context["rev"])
             payment=issued["report"]["graph"].get("payment_request")

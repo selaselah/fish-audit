@@ -240,5 +240,5 @@ const ExecutionTrace = (() => {
       else view.all.replaceChildren(...view.entries.map(entry=>eventRow(entry,true)));
     }
   }
-  return {inspector,log,updateLog};
+  return {inspector,log,updateLog,stamp};
 })();

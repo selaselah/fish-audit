@@ -26,6 +26,7 @@
       <p><small>规则版本 {{ f.version or '未留存' }}</small> · <a href="{{ f.url }}" data-report-finding="{{ f.id }}"{% if f.fee %} data-report-expense="{{ f.fee }}"{% endif %}>查看检查与原件</a></p>
       {% for ref in f.refs %}<div class="report-proof"><a href="{{ ref.url }}">{{ ref.name }}</a>{% if ref.quote %}<blockquote>{{ ref.quote }}</blockquote>{% endif %}</div>{% endfor %}</details>{% endfor %}</section>
   <section id="report-originals"><h2>原件与版本</h2><p>规则版本 {{ report.version or '未留存' }}</p>
+    {% if report.corrected %}<h3>本版采用的字段更正</h3><ul>{% for field in report.corrected %}<li><a href="{{ field.url }}">{{ field.name }}</a></li>{% endfor %}</ul>{% endif %}
     <dl class="report-digests"><dt>底稿 SHA-256</dt><dd>{{ report.sha256 }}</dd>
       {% for doc in report.docs %}<dt>{{ doc.name }}</dt><dd>{{ doc.sha256 }}</dd>{% endfor %}</dl></section>
 </article>

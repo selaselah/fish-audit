@@ -33,6 +33,7 @@ from contract_reviews import register_contract_reviews
 from payment_chat import register_payment_chat
 import payment_review_log
 import payment_inspection_report
+import payment_field_history
 import payment_review_sources
 from original_files import save_original, text_field, verified_download, verified_stream
 from documents import digest
@@ -314,6 +315,13 @@ def create_app(store, worker):
                     or set(request.args)-{"rev","quality_report","report_section"}
                     or any(len(request.args.getlist(k))!=1 for k in request.args)):
                 raise CaseError("请选择固定底稿的付款审核报告与章节。",400)
+            args.update(request.args.to_dict())
+        if {"field_history","history_basis","history_scope"}.intersection(request.args):
+            if (set(request.args)-{"history_scope"}!={"rev","field_history","history_basis"} or any(len(request.args.getlist(k))!=1 for k in request.args)
+                    or not payment_field_history.FACT.fullmatch(request.args["field_history"])
+                    or "history_scope" in request.args and not payment_field_history.SCOPE.fullmatch(request.args["history_scope"])
+                    or not payment_field_history.DIGEST.fullmatch(request.args["history_basis"])):
+                raise CaseError("请选择同一版底稿的字段更正记录。",400)
             args.update(request.args.to_dict())
         if "review_ref" in request.args or "review_finding" in request.args:
             if (set(request.args)-{"payrow"}!={"rev","review_finding","review_ref"} or any(len(request.args.getlist(k))!=1 for k in request.args)
@@ -621,6 +629,14 @@ def create_app(store, worker):
     @business.get("/cases/<case_id>/reports/<int:rev>/inspection-report")
     def inspection_report(case_id,rev):
         return payment_inspection_report.response(store,case_id,rev)
+
+    @business.get("/cases/<case_id>/reports/<int:rev>/field-history")
+    def payment_field_versions(case_id,rev):
+        args=request.args
+        if (set(args)-{"scope"}!={"fact","basis"} or any(len(args.getlist(k))!=1 for k in args)
+                or not payment_field_history.FACT.fullmatch(args["fact"]) or not payment_field_history.DIGEST.fullmatch(args["basis"])):
+            raise CaseError("请选择同版付款底稿的字段和摘要。",400)
+        return jsonify(payment_field_history.history(store,case_id,rev,args["fact"],args["basis"],args.get("scope")))
 
     def source_finding(case_id,bundle):
         finding=request.args.get("finding","")

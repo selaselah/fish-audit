@@ -4,7 +4,7 @@
 .report-skip:focus {transform:none}
 .quality-report-dialog {box-sizing:border-box;width:min(820px,calc(100% - 26px));max-width:100%;padding:0;border:1px solid var(--line,#d5dce7);border-radius:12px;color:var(--ink,#202c3e);background:#fff}
 .quality-report-dialog[open] {display:flex;flex-direction:column;max-height:90dvh}
-#quality-report-dialog > .modal-page-tools {position:relative;inset:auto;align-self:flex-end;flex:none;margin:6px 12px 8px}
+:is(#quality-report-dialog,#field-history-dialog) > .modal-page-tools {position:relative;inset:auto;align-self:flex-end;flex:none;margin:6px 12px 8px}
 .quality-report-head,.quality-report-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .quality-report-head {justify-content:space-between;padding:12px 16px;border-bottom:1px solid #dfe5ef}
 .quality-report-head h2 {margin:0;font-size:1.03rem}
