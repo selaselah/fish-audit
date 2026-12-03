@@ -200,8 +200,8 @@ def create_app(store, worker):
             store.require_case(case_id, g.workspace, owner)
         if g.role == "employee" and action not in {"cases","ledger","submit","detail","original","page_image","walkthrough_notes","walkthrough_reply",
                 "contracts_list","contract_create","contract_detail","contract_original","contract_page",
-                "reimbursement_list","reimbursement_detail","reimbursement_original","reimbursement_submit"}:
-            raise CaseError("此操作需要审计人员或管理员权限。", 403)
+                "reimbursement_list","reimbursement_detail","reimbursement_original","reimbursement_page","reimbursement_submit"}:
+            raise CaseError("此操作需要财务或财务负责人权限。", 403)
 
     @business.route("/walkthrough", methods=["GET", "POST"])
     def walkthrough_notes():
@@ -234,7 +234,7 @@ def create_app(store, worker):
         if not revisions:
             return
         if g.role == "employee":
-            raise CaseError("查看底稿版本需要审计人员或管理员权限。", 403)
+            raise CaseError("查看底稿版本需要财务或财务负责人权限。", 403)
         if len(revisions) != 1 or not re.fullmatch(r"[1-9][0-9]{0,8}", revisions[0]):
             raise CaseError("底稿版本无效。", 400)
         graph = store.report(case_id, int(revisions[0]))["report"]["graph"]
@@ -519,7 +519,7 @@ def create_app(store, worker):
         actor = g.actor["id"] if g.actor else None
         with store.connect(True) as db:
             if authorize_write(db, g.workspace, actor) != "admin":
-                raise CaseError("只有工作区管理员可以维护规则。", 403)
+                raise CaseError("只有财务负责人可以维护审核规则。", 403)
             if creating:
                 rule_id = "manual-" + uuid.uuid4().hex
                 revision = 1

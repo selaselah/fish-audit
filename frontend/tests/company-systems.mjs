@@ -9,6 +9,14 @@ export async function checkCompanySystems(ctx,enterprise) {
   let wid='';
   const base=page=>root+'/app#'+(wid?'w/'+wid+'/':'')+page;
   const navigate=async url=>{await call('Page.navigate',{url});};
+  await navigate('about:blank');await wait('location.href==="about:blank" && document.readyState==="complete"','fixture document');
+  async function receipt(label,amount,pages) {
+    const markup='<style>@page{size:A5;margin:18mm}body{font:16px sans-serif;color:#202736}article+article{break-before:page}h1{margin-top:4em}</style>'+
+      Array.from({length:pages},(_,i)=>'<article><p>合成验收 · 虚构凭证</p><h1>'+label+'</h1><p>费用金额　¥'+amount+'</p><p>2026 年 12 月 2 日</p><hr><p>实施组 · 第 '+(i+1)+' 页</p></article>').join('');
+    await evaluate('document.body.innerHTML='+JSON.stringify(markup));
+    return (await call('Page.printToPDF',{preferCSSPageSize:true})).data;
+  }
+  const ticket=await receipt('去程车票','52.50',1),material=await receipt('现场耗材','18.02',2);
   async function shot(name) {
     if (!process.env.AUDIT_COMPANY_SCREENSHOTS) return;
     const pic=await call('Page.captureScreenshot',{format:'png'});
@@ -37,6 +45,8 @@ export async function checkCompanySystems(ctx,enterprise) {
   }
   if(enterprise) {
     const lead=await register('company-boss','季主管');wid=lead.session.selected;
+    const rule=await fetch(root+'/api/w/'+wid+'/rules',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':lead.session.csrf,Cookie:lead.cookie},
+      body:JSON.stringify({name:'现场项目费用',basis:'核对现场耗材的用途。'})});assert.equal(rule.status,201);
     for(const [role,login,name] of [['auditor','company-finance','周会计'],['employee','company-staff','叶员工'],['legal','company-legal','安法务']]) {
       const response=await fetch(root+'/api/workspaces/'+wid+'/invites',{method:'POST',
         headers:{'Content-Type':'application/json','X-CSRF-Token':lead.session.csrf,Cookie:lead.cookie},body:JSON.stringify({role})});
@@ -56,8 +66,9 @@ export async function checkCompanySystems(ctx,enterprise) {
   await wait(q('#claim-form')+'?.getClientRects().length','employee form');
   await evaluate(`(()=>{
     const form=document.getElementById('claim-form'), files=form.querySelector('[type=file]'), transfer=new DataTransfer();
-    transfer.items.add(new File(['synthetic ticket'],'去程.pdf',{type:'application/pdf'}));
-    transfer.items.add(new File(['synthetic receipt'],'耗材.pdf',{type:'application/pdf'}));
+    const pdf=base64=>Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
+    transfer.items.add(new File([pdf(${JSON.stringify(ticket)})],'去程.pdf',{type:'application/pdf'}));
+    transfer.items.add(new File([pdf(${JSON.stringify(material)})],'耗材.pdf',{type:'application/pdf'}));
     files.files=transfer.files;files.dispatchEvent(new Event('change',{bubbles:true}));
     form.elements.title.value='现场验收差旅';form.elements.department.value='实施组';
     [...form.querySelectorAll('button')].find(b=>b.textContent==='添加费用行').click();
@@ -70,6 +81,10 @@ export async function checkCompanySystems(ctx,enterprise) {
     return form.reportValidity();
   })()`).then(valid=>assert.equal(valid,true));
   assert.match(await evaluate(q('.claim-total')+'.textContent'),/70.52/);
+  for (const width of [1440,1024,820,768,390,320]) {
+    await size(ctx,width);
+    assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'expense form fits '+width);
+  }
   await size(ctx,390);
   assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'mobile form fits');
   await shot('claim-form-mobile');
@@ -89,16 +104,32 @@ export async function checkCompanySystems(ctx,enterprise) {
   await size(ctx,1440);
   assert.equal(await evaluate('document.querySelectorAll(".claim-line-tabs button").length'),2);
   await click('.claim-line-tabs button:nth-child(2)');
+  await wait(q('.claim-reader-pages img')+'?.naturalWidth>0 && '+q('.claim-reader-position')+'.textContent.includes("/ 2 页")','verified two-page PDF inline');
+  await shot('claim-finance-desktop');
+  await evaluate(q('.claim-reader-frame')+'.scrollTop=100000');
+  await wait('document.querySelectorAll(".claim-reader-pages figure").length===2','second physical page loads by scrolling');
+  await click('.claim-reader-toolbar [aria-label="顺时针旋转原件"]');
+  assert.match(await evaluate(q('.claim-page-paper img')+'.style.transform'),/90deg/);
+  await click('.claim-reader-toolbar [aria-label="放大原件"]');
+  assert.equal(await evaluate(q('.claim-reader-pages')+'.style.width'),'125%');
+  await evaluate('[...document.querySelectorAll(".claim-reader-toolbar button")].find(b=>b.textContent==="全屏").click()');
+  await wait(q('.claim-reader-dialog')+'?.open','expanded original reader');
+  await openPageTools(ctx);assert.equal(await evaluate(q('#page-tools')+'.closest("dialog")?.className'),'claim-reader-dialog');
+  await evaluate(q('#page-tools')+'.open=false;'+q('.claim-reader-dialog')+'.close()');
   assert.match(await evaluate(q('.claim-original')+'.textContent'),/耗材.pdf/);
   assert.equal(await evaluate(q('.claim-support a')+'.getAttribute("href").includes("/review/")'),true);
-  await shot('claim-finance-desktop');
   await evaluate(q('#claim-decision [name=note]')+'.value="请确认耗材用途"');
+  await evaluate(q('#claim-decision [name=line]')+'.value="2"');
+  if(enterprise) await evaluate(`(()=>{const s=document.querySelector('#claim-decision [name=rule]');s.closest('details').open=true;s.selectedIndex=1;s.dispatchEvent(new Event('change'));})()`);
   await click('#claim-decision [value=return]');
   await wait(q('#reimbursements .claim-status')+'?.textContent==="待补件"','return recorded');
   if (enterprise) await login('company-staff'); else await localRole('employee');
   await wait(q('.claim-row[href]')+'?.textContent.includes("待补件")','employee sees return');
   await click('.claim-row[href]');
   await wait(q('.claim-return-notice p')+'?.textContent==="请确认耗材用途"','employee sees feedback');
+  if(enterprise) assert.match(await evaluate(q('.claim-history')+'.textContent'),/现场项目费用 · R1.*核对现场耗材的用途/);
+  await click('.claim-return-notice button');
+  assert.match(await evaluate(q('.claim-line-info')+'.textContent'),/耗材/);
   await click('.claim-return-notice a');
   await wait(q('#claim-form [name=note]')+'?.getClientRects().length','resubmit form');
   await evaluate(q('#claim-form [name=note]')+'.value="耗材用于安装支架"');
@@ -111,12 +142,20 @@ export async function checkCompanySystems(ctx,enterprise) {
   await evaluate(q('#claim-decision [name=note]')+'.value="合成回执 001"');
   await click('#claim-decision [value=pay]');
   await wait(q('#reimbursements .claim-status')+'?.textContent==="已报销"','paid entry recorded');
+  for (const width of [1440,1024,820,768,390,320]) {
+    await size(ctx,width);
+    assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'finance workpaper fits '+width);
+  }
   await size(ctx,390);
   assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'mobile detail fits');
   await shot('claim-history-mobile');
   if (enterprise) await login('company-boss'); else await localRole('admin');
   await navigate(base('rules'));
   await wait('[...document.querySelectorAll("#catalog button")].some(b=>b.textContent==="新增人工规则")','finance lead can manage rules');
+  await evaluate('[...document.querySelectorAll("#catalog button")].find(b=>b.textContent==="新增人工规则").click()');
+  await evaluate(`(()=>{const f=document.querySelector('.catalog-rule-form');f.elements.name.value='报销验收规则';
+    f.elements.basis.value='核对每条费用所据凭证';f.requestSubmit();})()`);
+  await wait(q('.catalog-detail h2')+'?.textContent==="报销验收规则"','lead saves a company rule');
   if (enterprise) await login('company-legal'); else await localRole('legal');
   await wait('!'+q('#contracts')+'.hidden && '+q('#contract-new')+'.getClientRects().length','legal defaults to contracts');
   await click('#contract-new');

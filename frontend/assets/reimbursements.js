@@ -14,8 +14,12 @@ const Reimbursements = (() => {
   }
   const apiBase=r=>Team.apiPath('/reimbursements/'+r.portal);
   const href=(r,part='')=>Team.hash(r.base+part);
+  let releasePreview;
+  function closePreview() {releasePreview?.();releasePreview=null;}
   function clear() {
-    document.getElementById('reimbursements')?.replaceChildren();
+    closePreview();
+    const host=document.getElementById('reimbursements');
+    if (host) {host.replaceChildren();delete host.dataset.version;delete host.dataset.claim;}
   }
   function badge(stage) {
     return el('span',stages[stage],'claim-status claim-'+stage);
@@ -38,7 +42,9 @@ const Reimbursements = (() => {
     const data=await api(apiBase(r)+'?'+params);
     if (epoch!==state.epoch) return;
     const mine=r.portal==='mine', heading=mine?'我的报销':'报销审核';
-    const head=sectionTitle(heading,mine?link('新建报销单',href(r,'/new'),'button primary'):null);
+    const create=mine?link('新建报销单',href(r,'/new'),'button primary'):null;
+    if(create) create.id='new-claim';
+    const head=sectionTitle(heading,create);
     const page=$('#reimbursements'), status=params.get('stage') || 'all';
     const tabs=el('nav','','claim-filters');tabs.setAttribute('aria-label','按报销状态筛选');
     for (const [value,name] of Object.entries({all:'全部',...stages})) {
@@ -178,6 +184,8 @@ const Reimbursements = (() => {
       li.append(box('claim-event-head',el('strong',actions[h.action]),el('time',time(h.at))),
         el('small',h.person+' · '+Team.roles[h.role],'muted'));
       if(h.note) li.append(el('p',h.note));
+      if(h.rule) li.append(fold('所据规则 · '+h.rule.name+' · R'+h.rule.revision,el('p',h.rule.basis)));
+      if(h.line_no) li.append(link('查看费用 '+h.line_no,href(r,'/'+data.id+'?v='+h.version+'&row='+h.line_no)));
       if (['submit','resubmit'].includes(h.action)) li.append(link('查看第 '+h.version+' 次提交',href(r,'/'+data.id+'?v='+h.version)));
       items.append(li);
     }
@@ -185,19 +193,23 @@ const Reimbursements = (() => {
   }
   function detail(r,data,epoch) {
     const mine=r.portal==='mine', current=data.view_version===data.version;
-    const head=sectionTitle(data.title,badge(data.stage));
+    const result=badge(data.view_stage || data.stage);
+    if(!current && data.view_stage==='returned') result.textContent='本次已退回';
+    const head=sectionTitle(data.title,result);
     const meta=el('dl','','claim-meta');
     for(const [k,v] of [['报销金额',money(data.total)],['申请人',data.applicant],['提单部门',data.department],['提交时间',time(data.submitted)]])
       meta.append(box('',el('dt',k),el('dd',v)));
     const draft=box('panel claim-reading'),tabs=el('div','','claim-line-tabs');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','费用明细');
     const selected=box('claim-line-body');draft.append(el('h2','费用明细'),tabs,selected);
-    function choose(index,focus=false) {
+    function choose(index,focus=false,source=null) {
+      closePreview();
       const row=data.lines[index];
       [...tabs.children].forEach((btn,i)=>{btn.setAttribute('aria-selected',String(i===index));btn.tabIndex=i===index?0:-1;});
       if(focus) tabs.children[index].focus();
       const info=box('claim-line-info',el('strong',row.description),el('time',row.spent_on),el('strong',money(row.amount),'claim-amount'));
       const originals=box('claim-support'),viewer=box('claim-viewer');
       selected.replaceChildren(info,originals,viewer);
+      const previewButtons=[];
       for (const ref of row.evidence) {
         const doc=data.documents.find(d=>d.ref===ref);if(!doc) continue;
         const url=apiBase(r)+'/'+data.id+'/documents/'+ref;
@@ -205,13 +217,15 @@ const Reimbursements = (() => {
         const item=box('claim-original',box('claim-name',el('strong',doc.name),el('small',fileSize(doc.size)+' · 第 '+doc.version+' 次提交','muted')),a);
         if(doc.preview) {
           const preview=action('预览',()=>{
-            const display=doc.ext==='.pdf'?el('iframe'):el('img');
-            if (doc.ext==='.pdf') display.title=doc.name; else display.alt=doc.name;
-            display.src=url+'?view=1';viewer.replaceChildren(box('panel-head',el('strong',doc.name),action('关闭预览',()=>viewer.replaceChildren(),'plain')),display);
-          },'plain');item.insertBefore(preview,a);
+            closePreview();
+            previewButtons.forEach(b=>b.setAttribute('aria-pressed',String(b===preview)));
+            releasePreview=ClaimOriginals.open(viewer,doc,url);
+          },'plain');
+          preview.dataset.ref=ref;preview.setAttribute('aria-pressed','false');previewButtons.push(preview);item.insertBefore(preview,a);
         }
-        const proof=fold('原件摘要',el('code',doc.sha256));originals.append(item,proof);
+        originals.append(item,fold('原件摘要',el('code',doc.sha256)));
       }
+      if (!mine && previewButtons.length) (previewButtons.find(btn=>btn.dataset.ref===source) || previewButtons[0]).click();
     }
     data.lines.forEach((row,i)=>{
       const tab=action('费用 '+(i+1),()=>choose(i));tab.setAttribute('role','tab');
@@ -219,26 +233,65 @@ const Reimbursements = (() => {
         const moves={ArrowLeft:(i-1+data.lines.length)%data.lines.length,ArrowRight:(i+1)%data.lines.length,Home:0,End:data.lines.length-1};
         if(Object.hasOwn(moves,e.key)) {e.preventDefault();choose(moves[e.key],true);}
       });tabs.append(tab);
-    });choose(0);
+    });
+    const requested=Number(Team.route().params.get('row'));
+    choose(Number.isInteger(requested) && requested>=1 && requested<=data.lines.length?requested-1:0,false,Team.route().params.get('source'));
     const side=box('claim-side');
+    if (!mine && data.checks) {
+      const checks=data.checks, panel=box('panel claim-checks',el('h2','凭证比对'));
+      panel.append(el('p',checks.line_count+' 条费用 · '+checks.original_count+' 份不同原件','small'));
+      if (!checks.matches.length) panel.append(el('p','本单各行及本企业已通过的报销中，未找到相同文件。'));
+      for (const match of checks.matches) {
+        const item=box('claim-match',el('strong',match.name));
+        if (match.lines.length>1) item.append(el('p','本单多条费用引用了内容相同的文件，可核对拆分金额。'));
+        else if (match.refs?.length>1) item.append(el('p','这条费用关联了多份内容相同的原件。'));
+        if (match.prior_count) item.append(el('p','另有 '+match.prior_count+' 笔已通过的报销使用了相同文件。'));
+        const links=box('claim-match-links');
+        for (const n of match.lines) links.append(action('费用 '+n,()=>choose(n-1,true,match.refs?.find(ref=>data.lines[n-1].evidence.includes(ref))),'plain'));
+        for (const other of match.prior) {
+          const params=new URLSearchParams({v:other.version,row:other.line,source:other.document});
+          const a=link(other.title,href(r,'/'+other.id+'?'+params));a.target='_blank';a.rel='noopener';links.append(a);
+        }
+        if (match.prior_count>match.prior.length) links.append(el('small','显示其中 '+match.prior.length+' 笔','muted'));
+        item.append(links,fold('文件 SHA-256',el('code',match.sha256)));panel.append(item);
+      }
+      panel.append(el('small',(data.checks_signed?'签收时留存':'当前按原件 SHA-256 比对')+' · '+time(checks.at),'muted'));
+      side.append(panel);
+    }
     if(current && mine && data.stage==='returned') {
       const latest=data.history.filter(h=>h.action==='return').at(-1);
-      side.append(box('panel claim-return-notice',el('h2','财务退回意见'),el('p',latest?.note || ''),link('补件重提',href(r,'/'+data.id+'/edit'),'button primary')));
+      const notice=box('panel claim-return-notice',el('h2','财务退回意见'),el('p',latest?.note || ''));
+      if (latest?.line_no) notice.append(action('定位费用 '+latest.line_no,()=>choose(latest.line_no-1,true),'plain'));
+      notice.append(link('补件重提',href(r,'/'+data.id+'/edit'),'button primary'));side.append(notice);
     }
     if(data.can_decide && ['submitted','approved'].includes(data.stage)) {
       const form=el('form','','panel claim-decision');form.id='claim-decision';
       const paying=data.stage==='approved';const note=el('textarea');note.name='note';note.rows=3;note.maxLength=1500;
       const error=el('p','','claim-error');error.setAttribute('role','alert');
       const controls=box('claim-actions');
+      const target=el('select');target.name='line';target.add(new Option('整单',''));
+      data.lines.forEach((line,i)=>target.add(new Option('费用 '+(i+1)+' · '+line.description,String(i+1))));
+      const rules=data.available_rules || [],rule=el('select');rule.name='rule';rule.add(new Option('选择规则',''));
+      for(const entry of rules) rule.add(new Option(entry.name+' · R'+entry.revision,entry.id));
       for(const [key,label] of (paying?[['pay','登记已报销']]:[['return','退回补件'],['approve','审核通过']])) {
         const btn=el('button',label,key==='return'?'':'primary');btn.type='submit';btn.value=key;controls.append(btn);
       }
       let attemptKey=crypto.randomUUID(), lastPayload='';
       form.append(el('h2',paying?'付款登记':'财务审核'),field(paying?'付款凭据号或备注':'审核意见（退回时必填）',note),error,controls);
+      if(!paying && data.lines.length>1) form.insertBefore(field('退回位置',target),error);
+      if(rules.length) {
+        const copy=el('p','','small');rule.onchange=()=>{copy.textContent=rules.find(r=>r.id===rule.value)?.basis || '';};
+        form.insertBefore(fold('引用企业人工规则',field('适用规则',rule),copy),error);
+      }
       form.onsubmit=async event=>{
         event.preventDefault();const action=event.submitter?.value;if(!action) return;
         if(action!=='approve' && !note.value.trim()) {error.textContent=paying?'请填写付款凭据号或备注。':'请填写员工需要补充的内容。';note.focus();return;}
-        const body=JSON.stringify({action,version:data.version,note:note.value.trim()});
+        const payload={action,version:data.version,note:note.value.trim()};
+        if(action==='return' && target.value) payload.line=Number(target.value);
+        if(!paying && data.checks) payload.check_signature=data.checks.signature;
+        const applied=rules.find(r=>r.id===rule.value);
+        if(applied) payload.rule={id:applied.id,revision:applied.revision};
+        const body=JSON.stringify(payload);
         if(lastPayload!==body) {lastPayload=body;attemptKey=crypto.randomUUID();}
         const buttons=[...controls.children];buttons.forEach(b=>b.disabled=true);
         try {await api(apiBase(r)+'/'+data.id+'/decision',{method:'POST',body,headers:{'Content-Type':'application/json','Idempotency-Key':attemptKey}});
@@ -249,8 +302,9 @@ const Reimbursements = (() => {
     side.append(historyPanel(r,data));
     const top=box('claim-topline',link(mine?'返回我的报销':'返回报销审核',href(r),'claim-back'),action('刷新状态',()=>refresh(),'plain'));
     const sub=box('claim-byline',el('span','BX-'+data.id.slice(0,8).toUpperCase()),el('span','第 '+data.view_version+' 次提交'));
-    if(!current) sub.append(link('查看最新提交',href(r,'/'+data.id)));
-    $('#reimbursements').replaceChildren(top,head,sub,meta,box('claim-columns',draft,side));
+    if(!current) sub.append(link('最新提交 · '+stages[data.stage],href(r,'/'+data.id)));
+    const host=$('#reimbursements');host.dataset.claim=data.id;host.dataset.version=String(data.view_version);
+    host.replaceChildren(top,head,sub,meta,box('claim-columns',draft,side));
   }
   async function render(r,params,epoch) {
     if(!r.id) return collection(r,params,epoch);
@@ -268,7 +322,7 @@ const Reimbursements = (() => {
   }
   function hasDraft() {
     return !!document.querySelector('#reimbursements:not([hidden]) #claim-form') ||
-      !!document.querySelector('#reimbursements:not([hidden]) #claim-decision textarea')?.value;
+      [...document.querySelectorAll('#reimbursements:not([hidden]) #claim-decision textarea,#reimbursements:not([hidden]) #claim-decision select')].some(input=>input.value);
   }
   return {route,render,clear,hasDraft,money,badge};
 })();
@@ -284,6 +338,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       const page=finance && /^(desk|case\/|rules|library|reimbursement-review)/.test(current)?current:Team.defaultPage(role);
       const next='#'+page+(page===current && Team.route().params.size?'?'+Team.route().params:'');
       document.getElementById('page-tools').open=false;
+      for (const open of document.querySelectorAll('dialog[open]')) open.close();
       if(location.hash===next) await refresh();else location.hash=next;
     } catch(e) {alertText(e);}finally {select.disabled=false;}
   });

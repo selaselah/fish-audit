@@ -113,3 +113,24 @@ a.claim-row:hover,a.claim-row:focus-visible {background:#f4f7fe}
 
 .claim-history a {display:block;width:fit-content;margin-top:4px}
 .claim-ledger-open {font-size:.78rem;white-space:nowrap;justify-self:end}
+.claim-reader-head,.claim-reader-toolbar,.claim-match-links {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.claim-reader-head {justify-content:space-between;margin-bottom:6px;font-size:.82rem}
+.claim-reader-toolbar button {min-width:30px;min-height:30px;padding:2px 7px}
+.claim-reader-position {color:#586579;font-variant-numeric:tabular-nums}
+.claim-reader-frame {max-height:clamp(275px,50vh,570px);min-height:90px;overflow:auto;overscroll-behavior:contain;border:1px solid #dae0ea;border-radius:6px;background:#eff2f7}
+.claim-reader-pages {width:100%;min-width:0}
+.claim-reader-pages figure {margin:0 auto 4px;padding:5px 5px 0;text-align:center}
+.claim-reader-pages figure img {display:block;width:100%;max-height:none;height:auto;margin:0;border:0;background:white}
+.claim-reader-pages figcaption,.claim-reader-message {color:#536277;font-size:.75rem}
+.claim-reader-message:empty{display:none}
+.claim-original button[aria-pressed=true] {background:#eaf1ff;color:#234e9b}
+.claim-checks .claim-match {padding:10px 0;border-top:1px solid #e1e6ef}
+.claim-match p,.claim-checks>p {margin:5px 0 10px}
+.claim-match details {font-size:.78rem;overflow-wrap:anywhere}
+.claim-match-links {margin:6px 0 8px}
+.claim-decision label+label {margin-top:10px}
+.claim-page-paper {width:100%;position:relative;overflow:hidden;background:white}
+.claim-reader-pages .claim-page-paper img {position:absolute;top:50%;left:50%;max-width:none}
+.claim-reader-dialog {width:min(94vw,1250px);max-width:96vw;max-height:94dvh;padding:14px}
+.claim-reader-dialog .claim-reader-frame {max-height:calc(90dvh - 90px)}
+.claim-reader-toolbar button {font-size:.78rem}

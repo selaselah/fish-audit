@@ -52,12 +52,16 @@ def check_context(value):
         patterns["section"] = r"main|sample|payments|workflow|start"
     if screen == "reimbursements":
         patterns.update(portal=r"mine|review",claim_id=r"[a-f0-9]{32}",form=r"new|edit",
-                        version=r"[1-9][0-9]{0,6}",stage=r"submitted|returned|approved|paid")
+                        version=r"[1-9][0-9]{0,6}",row=r"[1-9][0-9]?|100",source=r"[a-f0-9]{32}/d[0-9]{2}",
+                        stage=r"submitted|returned|approved|paid")
         if value.get("portal") not in ("mine","review"):
             raise CaseError("请选择意见所指的报销入口。",400)
+        if not value.get("claim_id") and {"version","row","source"}.intersection(value):
+            raise CaseError("请选择费用行所在的报销单。",400)
     if screen in {"desk", "apply"}:
         patterns["intake"] = r"contract|purchase|travel|payment"
     if screen == "desk":
+        patterns["my_payments"] = r"1"
         patterns["object"] = r"legacy|payment"
         patterns["queue"] = r"processing|pending_review|returned|approved"
         patterns.update(sort=r"title|status|verdict|updated|created",dir=r"asc|desc",time=r"updated|created",
@@ -467,8 +471,23 @@ def save_note(store, workspace, author, role, data, *, local_claim_owner=None):
             with store.connect() as db:
                 where = "workspace=? AND id=?" + (" AND owner=?" if mine else "")
                 args = (workspace,context["claim_id"],owner) if mine else (workspace,context["claim_id"])
-                if not db.execute("SELECT 1 FROM reimbursements WHERE "+where,args).fetchone():
+                current = db.execute("SELECT version FROM reimbursements WHERE "+where,args).fetchone()
+                if not current:
                     raise CaseError("找不到意见所指的报销单。",404)
+                if {"version","row","source"}.intersection(context):
+                    version = int(context.get("version",current["version"]))
+                    record = db.execute("SELECT lines FROM reimbursement_versions WHERE claim=? AND version=?",
+                                        (context["claim_id"],version)).fetchone()
+                    if not record:
+                        raise CaseError("找不到意见所指的提交版本。",404)
+                    lines = json.loads(record["lines"])
+                    if "row" in context:
+                        line = int(context["row"])
+                        if not 1<=line<=len(lines):
+                            raise CaseError("所选版本没有这条费用行。",400)
+                        lines = [lines[line-1]]
+                    if "source" in context and not any(context["source"] in row["evidence"] for row in lines):
+                        raise CaseError("该原件不属于所选费用。",400)
     if role=="legal" and "case_id" in context:
         raise CaseError("法务账号无法访问付款底稿。",403)
     if "contract_id" in context:

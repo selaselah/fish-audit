@@ -2410,7 +2410,7 @@ try {
     await wait('document.querySelector("#account-title")?.textContent==="加入企业"','invited account');
     if (!await evaluate('!!document.querySelector("#account input[name=name]")')) await click('创建账号并接受邀请');
     await entry({name:'余经办',login:'ui.employee',password});
-    await wait('location.hash==='+JSON.stringify(first)+' && !document.querySelector("#desk").hidden && document.querySelector("#nav-team").hidden','employee workspace');
+    await wait('location.hash==='+JSON.stringify(first.replace('/desk','/reimbursements'))+' && document.querySelector("#reimbursements h1")?.textContent==="我的报销" && document.querySelector("#nav-team").hidden','employee workspace');
     await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
     assert.ok(await evaluate('document.querySelector("#desk-debug").hidden && document.querySelector("#payment-subnav").hidden && !document.querySelector("#nav-apply").hidden'));
     await evaluate('document.querySelector("#quick-open").click();const query=document.querySelector("#quick-query");query.value="证据检索";query.dispatchEvent(new Event("input"))');

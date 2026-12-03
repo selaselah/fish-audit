@@ -42,7 +42,7 @@ const Team = {
   syncNav(view,paymentView) {
     const signed = this.session.user;
     const guest = !signed && this.session.mode === 'saas';
-    const titles={desk:'财务审核工作台',case:'付款审核',contracts:'合同审核',contract:'合同审核详情',
+    const titles={desk:this.current?.role==='employee'?'我的付款申请':'财务审核工作台',case:'付款审核',contracts:'合同审核',contract:'合同审核详情',
       apply:'新建付款申请',library:'证据检索',rules:'规则',team:'企业成员',account:'企业工作区',
       reimbursements:this.route().page.startsWith('reimbursement-review')?'报销审核':'我的报销'};
     document.title=titles[view] || '审核工作台';
@@ -50,12 +50,14 @@ const Team = {
     $('#nav-apply').hidden = this.current?.role !== 'employee' || ['contract','contracts'].includes(view);
     $('#nav-apply').href = this.hash('apply');
     const reviewingClaims=view==='reimbursements' && this.route().page.startsWith('reimbursement-review');
-    $('#payment-subnav').hidden = !reviewingClaims && (!paymentView || !['desk','library','rules'].includes(view));
+    const employee=this.current?.role==='employee';
+    $('#payment-subnav').hidden = employee || (!reviewingClaims && (!paymentView || !['desk','library','rules'].includes(view)));
     const claimQueue=$('#nav-reimbursement-review');
     claimQueue.href=this.hash('reimbursement-review');
     claimQueue.hidden=guest || this.current && !['auditor','admin'].includes(this.current.role);
     if (reviewingClaims) claimQueue.setAttribute('aria-current','page'); else claimQueue.removeAttribute('aria-current');
     $('#desk-banner').hidden = view!=='desk';
+    $('#desk-banner h1').textContent=titles.desk;
     $('#case-actions').hidden = view!=='case';
     $('#desk-debug').hidden = this.session.mode!=='local' || !!this.current;
     const localRole= view==='reimbursements' && !reviewingClaims ? 'employee' : ['contracts','contract'].includes(view)?'legal':this.session.local_review_role || 'auditor';
@@ -66,7 +68,7 @@ const Team = {
     badge.title=this.current?this.current.name:'本机演示身份';
     $('#debug-persona').value=localRole;
     $('#payment-ledger-link').hidden = guest;
-    $('#payment-ledger-link').href = this.hash('desk');
+    $('#payment-ledger-link').href = this.hash(employee?'my-payments':'desk');
     const health=$('#connection');
     health.dataset.payment=String(paymentView);
     health.hidden=!paymentView || health.dataset.offline!=='true';
@@ -89,7 +91,8 @@ const Team = {
     $('#library-scope').textContent = name;
     $('#nav-team').href = this.hash('team');
     $('#nav-rules').href = this.hash('rules');
-    for (const back of document.querySelectorAll('.back')) back.href = guest ? '#account' : this.hash('desk');
+    $('#nav-rules').hidden=employee || this.current?.role==='legal';
+    for (const back of document.querySelectorAll('.back')) back.href = guest ? '#account' : this.hash(employee?'my-payments':'desk');
     $('#rules .back').textContent = guest ? '返回员工登录' : '返回工作台';
   },
   field(form, title, key, options = {}) {
@@ -151,7 +154,7 @@ const Team = {
       for (const space of session.workspaces) list.append(box('line panel-head',
         box('',el('strong',space.name),el('small',this.roles[space.role],'small')),
         link(actionLabel,'#w/'+space.id+'/'+(choosing || choosingEntry?page:this.defaultPage(space.role)),'button')));
-      if (!session.workspaces.length) list.append(el('p','可创建企业或打开管理员发给你的邀请链接。'));
+      if (!session.workspaces.length) list.append(el('p','可创建企业或打开财务负责人发给你的邀请链接。'));
       const form = el('form'); this.field(form,'企业名称','name');
       this.submit(form,'创建企业',async data => {
         const result = await post('/api/workspaces',data); await this.load(); this.go(result.selected);
@@ -190,7 +193,7 @@ const Team = {
       this.authMode = registering?'login':'register'; this.account(invite);
     },'text-button'));
     const mark = el('img'); mark.src = '/assets/fish-mark.png'; mark.alt = ''; mark.width = mark.height = 42;
-    const info = box('auth-aside document-mat',mark,el('h2','从资料提交到审计签收'),el('p','员工提交业务资料，审计人员逐项核对引文、记录签收意见。企业管理员管理成员与权限。'));
+    const info = box('auth-aside document-mat',mark,el('h2','企业工作区'),el('p','员工提交报销，财务核对原件并反馈结果，法务登记合同。财务负责人维护企业规则与成员。'));
     if (session.mode === 'local') info.append(link('打开本机工作台','#desk','button'));
     else info.append(link('查看产品演示','/','button'));
     panel.append(box('account-grid access-layout',form,info));

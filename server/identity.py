@@ -199,7 +199,7 @@ class Directory:
     def _admin(db, workspace, actor):
         row = db.execute("SELECT role FROM members WHERE workspace=? AND account=?", (workspace,actor)).fetchone()
         if not row or row["role"] != "admin":
-            raise CaseError("此操作需要企业管理员权限。", 403)
+            raise CaseError("此操作需要企业财务负责人权限。", 403)
 
     def team(self, workspace, actor):
         with self.store.connect() as db:
@@ -217,7 +217,7 @@ class Directory:
 
     def invite(self, workspace, actor, role):
         if role not in ("auditor", "employee", "legal"):
-            raise CaseError("请选择审计人员或员工。", 400)
+            raise CaseError("请选择员工、财务或法务。", 400)
         now = int(time.time())
         code = secrets.token_urlsafe(28)
         invite_id = new_id()
@@ -248,7 +248,7 @@ class Directory:
                 raise CaseError("未找到该企业成员。", 404)
             if row["role"] == "admin" and role != "admin" and db.execute(
                     "SELECT count(*) FROM members WHERE workspace=? AND role='admin'", (workspace,)).fetchone()[0] == 1:
-                raise CaseError("企业须保留至少一名管理员。", 409)
+                raise CaseError("企业须保留至少一名财务负责人。", 409)
             if role == "remove":
                 db.execute("DELETE FROM members WHERE workspace=? AND account=?", (workspace,target))
             else:

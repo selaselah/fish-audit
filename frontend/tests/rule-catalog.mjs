@@ -64,6 +64,10 @@ export async function checkRuleCatalog(ctx) {
   await change(getSource,'receipt');
   assert.equal(await evaluate(q('.catalog-official')+'.href'),policy.sources.receipt.url);
   if (process.env.AUDIT_TEST_RULE_WRITES==='1') {
+    const previous=await evaluate('Team.session.local_review_role');
+    const setRole=role=>evaluate('post("/api/local/review-identity",'+JSON.stringify({role})+').then(()=>Team.load()).then(()=>refresh())');
+    await setRole('admin');
+    const removeRule=(id,revision)=>evaluate('fetch('+JSON.stringify('/api/rules/'+id)+',{method:"DELETE",headers:{"Content-Type":"application/json"},body:'+JSON.stringify(JSON.stringify({revision}))+'}).then(r=>r.status)');
     const name='演练人工规则 '+crypto.randomUUID();
     const form=q('.catalog-rule-form'), heading=q('.catalog-detail h2');
     const click=selector=>evaluate(q(selector)+'.click()');
@@ -83,20 +87,19 @@ export async function checkRuleCatalog(ctx) {
       await input(q('.catalog-rule-form [name=basis]'),'按收款行核对附件。');
       await click('.catalog-rule-form [type=submit]');
       await wait(q('.catalog-basis')+'?.textContent==="按收款行核对附件。"','updated manual rule');
-      const stale=await fetch(root+'/api/rules/'+id,{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({revision:1})});
-      assert.equal(stale.status,409);
+      assert.equal(await removeRule(id,1),409);
       await click('.catalog-delete-rule');
       await wait(form,'deletion confirmation');
       await click('.catalog-rule-form [type=submit]');
-      await wait(heading+'?.textContent!=='+JSON.stringify(name),'deleted manual rule');
+      await wait('!document.querySelector(".catalog-rule-form") && '+heading+'?.textContent!=='+JSON.stringify(name),'deleted manual rule');
       const {rules}=await (await fetch(root+'/api/rules')).json();
       assert.ok(!rules.some(rule=>rule.id===id));
       console.log('PASS · create, search, reload, edit, stale write rejection and delete manual rules');
     } finally {
       const {rules}=await (await fetch(root+'/api/rules')).json();
       const remaining=rules.find(rule=>rule.name===name);
-      if (remaining) await fetch(root+'/api/rules/'+remaining.id,{method:'DELETE',
-        headers:{'content-type':'application/json'},body:JSON.stringify({revision:remaining.revision})});
+      if (remaining) await removeRule(remaining.id,remaining.revision);
+      await setRole(previous);
     }
   }
   console.log('PASS · '+policy.rules.length+' procedures, '+Object.keys(policy.sources).length+' sources, search, saved selection, reverse lookup and six viewports');

@@ -125,7 +125,12 @@ function capturePosition(owner, element, pagePoint) {
       if (claim.id==='new') context.form='new';
       else if (claim.id) context.claim_id=claim.id;
       if (claim.edit) context.form='edit';
-      if (route.params.has('v')) context.version=route.params.get('v');
+      const snapshot=document.getElementById('reimbursements').dataset;
+      if (snapshot.claim===claim.id && snapshot.version) context.version=snapshot.version;
+      const selected=document.querySelector('.claim-line-tabs [aria-selected=true]');
+      if (selected) context.row=String([...selected.parentElement.children].indexOf(selected)+1);
+      const source=document.querySelector('.claim-original [aria-pressed=true]')?.dataset.ref;
+      if (source) context.source=source;
       if (route.params.has('stage')) context.stage=route.params.get('stage');
     }
     if (screen==='contract') context.contract_id=route.page.split('/')[1];
@@ -133,6 +138,7 @@ function capturePosition(owner, element, pagePoint) {
     if (screen==='desk' && document.getElementById('desk-object').value==='legacy') context.object='legacy';
     if (screen==='desk' && Object.hasOwn(deskQueues,state.filter)) context.queue=state.filter;
     if (screen==='desk') {
+      if (route.page==='my-payments') context.my_payments='1';
       if (Desk.order!=='updated') context.sort=Desk.order;
       for (const key of ['dir','time','q','title','profile','verdict']) {
         if (route.params.get(key)) context[key]=route.params.get(key);
@@ -429,6 +435,8 @@ export function returnUrl(c, workspace) {
     const detail=c.claim_id?'/'+c.claim_id+(c.form==='edit'?'/edit':''):c.form==='new'?'/new':'';
     const params=new URLSearchParams();
     if (c.version) params.set('v',c.version);
+    if (c.row) params.set('row',c.row);
+    if (c.source) params.set('source',c.source);
     if (c.stage) params.set('stage',c.stage);
     return base+path+detail+(params.size?'?'+params:'');
   }
@@ -443,7 +451,9 @@ export function returnUrl(c, workspace) {
       if (c.ledger_page) filters.set('page',c.ledger_page);
       if (c.dialog==='case-preview' && c.case_id) filters.set('peek',c.case_id);
     }
-    return base+c.screen+(filters.size?'?'+filters:'');
+    const employeeDesk=c.my_payments==='1' || workspace && typeof Team!=='undefined' && Team.current?.id===workspace && Team.current.role==='employee';
+    const destination=c.screen==='desk' && employeeDesk?'my-payments':c.screen;
+    return base+destination+(filters.size?'?'+filters:'');
   }
   const query = new URLSearchParams(knownParams(new URLSearchParams(c.params), [...caseKeys,'preview']));
   if (c.rev) query.set('rev', c.rev);

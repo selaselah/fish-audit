@@ -4,8 +4,10 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import Mock, patch
+from PIL import Image
 
 from backup import restore, snapshot, verify_snapshot
 from identity import Directory
@@ -82,6 +84,8 @@ class ReimbursementFlow(unittest.TestCase):
         self.assertEqual(decide("pay","回执 BX2026-01",v=2).status_code,200)
         final = self.staff.get(mine).json
         self.assertEqual(final["stage"],"paid")
+        earlier=self.staff.get(mine+"?v=1").json
+        self.assertEqual((earlier["stage"],earlier["view_stage"]),("paid","returned"))
         self.assertEqual(self.finance.get("/api/inbox?object=finance&status=approved").json["total"],1)
         self.assertEqual([h["action"] for h in final["history"]],["submit","return","resubmit","approve","pay"])
         self.assertEqual([h["person"] for h in final["history"][:2]],["林悦","陈珂"])
@@ -133,6 +137,10 @@ class ReimbursementFlow(unittest.TestCase):
         self.assertEqual(staff.post(f"/api/w/{wid}/walkthrough",json=feedback,headers=sh).status_code,201)
         self.assertEqual(other.post(f"/api/w/{wid}/walkthrough",json=feedback,headers=oh).status_code,404)
         self.assertEqual(finance.post(f"/api/w/{wid}/walkthrough",json=feedback,headers=fh).status_code,403)
+        located={**feedback,"id":"d"*32,"context":{**feedback["context"],"row":"2","source":doc["ref"]}}
+        self.assertEqual(staff.post(f"/api/w/{wid}/walkthrough",json=located,headers=sh).status_code,400)
+        located["context"]["row"]="1"
+        self.assertEqual(staff.post(f"/api/w/{wid}/walkthrough",json=located,headers=sh).status_code,201)
         self.assertFalse(finance.get(f"/api/w/{wid}/rules").json["can_manage"])
         self.assertTrue(lead.get(f"/api/w/{wid}/rules").json["can_manage"])
         decision={"version":1,"action":"approve","note":"核对两份原件"}
@@ -143,9 +151,15 @@ class ReimbursementFlow(unittest.TestCase):
         usage=lead.get(f"/api/workspaces/{wid}/team").json["usage"]
         self.assertEqual(usage["storage_bytes"],len(b"%PDF-1.4 synthetic ticket")+len(b"synthetic receipt"))
         self.assertEqual(usage["monthly_cases"],0)
+        other_space=base.replace(wid,w2)
+        invite2=outsider.post(f"/api/workspaces/{w2}/invites",headers=xh,json={"role":"employee"})
+        visitor,_,vh,_=register("other-company-staff",invite2.json["token"])
+        other_claim=self.submit(visitor,other_space,vh).json["id"]
+        self.assertEqual(outsider.get(other_space+"/review/"+other_claim).json["checks"]["matches"],[])
 
     def test_local_auditor_needs_explicit_lead_identity_to_manage_rules(self):
         self.assertFalse(self.finance.get("/api/rules").json["can_manage"])
+
         rule={"name":"合成报销核对","basis":"按凭证复核"}
         self.assertEqual(self.finance.post("/api/rules",json=rule).status_code,403)
         self.assertEqual(self.finance.post("/api/local/review-identity",json={"role":"admin"}).status_code,200)
@@ -153,6 +167,81 @@ class ReimbursementFlow(unittest.TestCase):
         self.assertFalse(self.staff.get("/api/rules").json["can_manage"])
         self.assertEqual(self.finance.post("/api/local/review-identity",json={"role":"auditor"}).status_code,200)
         self.assertFalse(self.finance.get("/api/rules").json["can_manage"])
+
+    def test_same_original_checks_are_company_scoped_and_frozen_on_decision(self):
+        first=self.submit().json["id"]
+        def another(key):
+            return self.submit(headers={"Idempotency-Key":key}).json["id"]
+        second=another("duplicate-claim-02")
+        def review(cid):
+            return self.base+"/review/"+cid
+        observed=self.finance.get(review(second)).json["checks"]
+        self.assertEqual((observed["matches"],observed["original_count"]),([],2))
+        approve={"version":1,"action":"approve"}
+        self.assertEqual(self.finance.post(review(first)+"/decision",json=approve).status_code,200)
+        stale=self.finance.post(review(second)+"/decision",json={**approve,"check_signature":observed["signature"]})
+        self.assertEqual(stale.status_code,409)
+        updated=self.finance.get(review(second)).json["checks"]
+        prior=updated["matches"][1]["prior"][0]
+        self.assertEqual((prior["id"],prior["line"],prior["version"]),(first,2,1))
+        self.assertTrue(prior["document"].endswith("/d02"))
+        self.assertNotIn("checks",self.staff.get(self.base+"/mine/"+second).json)
+        returned={"version":1,"action":"return","line":2,"note":"请核实第二条费用是否重复","check_signature":updated["signature"]}
+        self.assertEqual(self.finance.post(review(second)+"/decision",json={**returned,"line":3}).status_code,400)
+        self.assertEqual(self.finance.post(review(second)+"/decision",json=returned).status_code,200)
+        history=self.staff.get(self.base+"/mine/"+second).json["history"]
+        self.assertEqual((history[-1]["line_no"],history[-1]["version"]),(2,1))
+        third=another("duplicate-claim-03")
+        self.assertEqual(self.finance.post(review(third)+"/decision",json=approve).status_code,200)
+        signed=self.finance.get(review(second)).json
+        self.assertTrue(signed["checks_signed"])
+        self.assertEqual(signed["checks"]["signature"],updated["signature"])
+        self.assertEqual(signed["checks"]["matches"][0]["prior_count"],1)
+        fourth=another("duplicate-claim-04")
+        self.assertEqual(self.finance.get(review(fourth)).json["checks"]["matches"][0]["prior_count"],2)
+
+    def test_preview_reads_verified_physical_pages_and_checks_owner(self):
+        pdf=io.BytesIO()
+        Image.new("RGB",(32,64),"white").save(pdf,"PDF",save_all=True,append_images=[Image.new("RGB",(64,32),"white")])
+        pdf.seek(0)
+        row={"description":"来回车票","amount":"20.00","spent_on":"2026-12-02","evidence":["new/d01"]}
+        cid=self.submit(lines=json.dumps([row]),files=(pdf,"双页车票.pdf")).json["id"]
+        source=self.staff.get(self.base+"/mine/"+cid).json["documents"][0]
+        suffix="/"+cid+"/documents/"+source["ref"]+"/pages/2"
+        self.assertEqual(self.app.test_client().get(self.base+"/mine"+suffix).status_code,404)
+        result=self.staff.get(self.base+"/mine"+suffix)
+        self.assertEqual(result.headers["X-Document-Pages"],"2")
+        self.assertEqual(result.headers["X-Original-SHA256"],source["sha256"])
+        with Image.open(io.BytesIO(result.data)) as frame:
+            self.assertGreater(frame.width,frame.height)
+        (self.store.root/"reimbursements"/source["ref"]/"original.pdf").write_bytes(b"changed")
+        self.assertEqual(self.finance.get(self.base+"/review"+suffix).status_code,409)
+
+    def test_signed_manual_rule_keeps_its_exact_company_text(self):
+        boss=self.app.test_client()
+        boss.post("/api/local/review-identity",json={"role":"admin"})
+        rule=boss.post("/api/rules",json={"name":"项目耗材","basis":"核对费用归属和签收人。"}).json["rule"]
+        cid=self.submit().json["id"]
+        base=self.base+"/review/"+cid
+        info=self.finance.get(base).json
+        self.assertEqual(info["available_rules"][0]["id"],rule["id"])
+        updated=boss.put("/api/rules/"+rule["id"],json={"name":"项目耗材","basis":"核对安装项目签收记录。","revision":1})
+        self.assertEqual(updated.status_code,200)
+        decision={"action":"return","version":1,"line":2,"rule":{"id":rule["id"],"revision":1},"note":"请补签收记录。"}
+        self.assertEqual(self.finance.post(base+"/decision",json=decision).status_code,409)
+        decision["rule"]["revision"]=2
+        self.assertEqual(self.finance.post(base+"/decision",json=decision).status_code,200)
+        self.assertEqual(boss.delete("/api/rules/"+rule["id"],json={"revision":2}).status_code,200)
+        signed=self.staff.get(self.base+"/mine/"+cid).json["history"][-1]["rule"]
+        self.assertEqual(signed,{"id":rule["id"],"revision":2,"name":"项目耗材","basis":"核对安装项目签收记录。"})
+
+    def test_concurrent_signatures_see_other_committed_claims(self):
+        urls=[self.base+"/review/"+self.submit(headers={"Idempotency-Key":"parallel-claim-0"+str(i)}).json["id"] for i in (1,2)]
+        decisions=[{"version":1,"action":"approve","check_signature":self.finance.get(url).json["checks"]["signature"]} for url in urls]
+        def sign(i):
+            return self.app.test_client().post(urls[i]+"/decision",json=decisions[i]).status_code
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sorted(pool.map(sign,(0,1))),[200,409])
 
     def test_existing_enterprise_memberships_migrate_atomically(self):
         with self.store.connect(True) as db:

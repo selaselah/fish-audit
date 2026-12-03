@@ -1091,3 +1091,5 @@ H04/H05 继续返回原有的 `warranty_check` 和逐单期间状态。v3、v4 �
 | 本机调试身份 | `POST /api/local/review-identity` | role 为 auditor 或 admin。企业访问时不提供此接口 |
 
 报销以人民币元填写，服务端按十进制汇总。付款登记记录实际经办人、时间和凭据说明。企业账号不能对自己的报销签字，即使该员工已调任财务或负责人。合同登记策略标识为 `contract-registration-pass/v1`，历史的人工签收依据仍可查阅。
+
+财务详情的 `checks` 给出原件 SHA-256 比对结果，`checks_signed` 表示已经随本次签收存档。只有同企业、当前版本实际引用的已审核通过或已报销原件参与跨单比对。企业规则可在待审详情的 `available_rules` 中选取。提交决定时可带 `check_signature` 和 `rule: {id, revision}`。比对结果或所选规则已变更时返回 409。退回时可带从 1 开始的 `line`。处理记录包含所引规则快照与行号，详情的 `view_stage` 表示所阅版本当时的状态。PDF 凭证地址追加 `/pages/<页码>` 即可读取带原件摘要的物理页图。

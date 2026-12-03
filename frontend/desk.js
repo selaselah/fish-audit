@@ -240,7 +240,7 @@ const Desk = {
     const row=this.previewSequence[index+step], params=Team.route().params;
     if (params.has('peek')) {
       this.peekRoute=row.id;params.set('peek',row.id);
-      history.replaceState(history.state,'',Team.hash('desk?'+params));
+      history.replaceState(history.state,'',Team.hash((Team.route().page==='my-payments'?'my-payments':'desk')+'?'+params));
     }
     this.peek(row);
   },
@@ -487,7 +487,7 @@ const Desk = {
     const preview=$('#case-preview');
     const unpinPreview=()=>{
       const {page,params}=Team.route();
-      if (page!=='desk' || params.get('peek')!==preview.dataset.caseId) return;
+      if (!['desk','my-payments'].includes(page) || params.get('peek')!==preview.dataset.caseId) return;
       params.delete('peek');
       history.replaceState(history.state,'',Team.hash((Team.route().page==='my-payments'?'my-payments':'desk')+(params.size?'?'+params:'')));
     };
