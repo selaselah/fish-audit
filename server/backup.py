@@ -28,6 +28,8 @@ def inventory(db):
     originals = [("cases","SELECT case_id,id,ext,sha256 FROM docs ORDER BY case_id,id")]
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='contract_files'").fetchone():
         originals.append(("contracts","SELECT contract_id,id,ext,sha256 FROM contract_files ORDER BY contract_id,id"))
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='reimbursement_files'").fetchone():
+        originals.append(("reimbursements","SELECT batch,id,ext,sha256 FROM reimbursement_files ORDER BY batch,id"))
     for directory, query in originals:
         for case, doc, ext, sha in db.execute(query):
             if not all(re.fullmatch(r"[A-Za-z0-9_-]+", entry) for entry in (case, doc)) or not re.fullmatch(r"\.[a-z0-9]+", ext):

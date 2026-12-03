@@ -1,0 +1,292 @@
+"""Employee claims, immutable submissions and finance decisions in the same company."""
+
+import json
+import re
+import shutil
+import uuid
+from datetime import date
+from decimal import Decimal
+
+from flask import g, jsonify, request
+
+from capacity import storage_bytes
+from company_roles import FINANCE, actor_for, local_finance_role
+from config import CaseError, MAX_CASE_BYTES, MAX_FILES
+from contract_reviews import PREVIEW_TYPES
+from documents import digest
+from original_files import save_original, text_field, verified_download, verified_stream
+from payment_request import amount
+from storage import authorize_write, encode, stamp
+from workbench import page_info, page_number
+
+
+def install(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS reimbursements(
+        id TEXT PRIMARY KEY, workspace TEXT NOT NULL, owner TEXT NOT NULL, applicant TEXT NOT NULL,
+        created TEXT NOT NULL, updated TEXT NOT NULL, version INTEGER NOT NULL, stage TEXT NOT NULL
+        CHECK(stage IN ('submitted','returned','approved','paid')))""")
+    db.execute("CREATE INDEX IF NOT EXISTS reimbursement_company ON reimbursements(workspace,stage,updated)")
+    db.execute("CREATE INDEX IF NOT EXISTS reimbursement_owner ON reimbursements(workspace,owner,updated)")
+    db.execute("""CREATE TABLE IF NOT EXISTS reimbursement_versions(
+        claim TEXT NOT NULL REFERENCES reimbursements(id), version INTEGER NOT NULL, batch TEXT NOT NULL UNIQUE,
+        title TEXT NOT NULL, department TEXT NOT NULL, lines TEXT NOT NULL, total TEXT NOT NULL, submitted TEXT NOT NULL,
+        PRIMARY KEY(claim,version))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS reimbursement_files(
+        batch TEXT NOT NULL REFERENCES reimbursement_versions(batch), id TEXT NOT NULL, name TEXT NOT NULL,
+        ext TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY(batch,id))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS reimbursement_events(
+        seq INTEGER PRIMARY KEY, claim TEXT NOT NULL REFERENCES reimbursements(id), version INTEGER NOT NULL,
+        action TEXT NOT NULL, actor TEXT NOT NULL, person TEXT NOT NULL, role TEXT NOT NULL, note TEXT NOT NULL,
+        at TEXT NOT NULL, workspace TEXT NOT NULL, request_key TEXT NOT NULL, fingerprint TEXT NOT NULL,
+        UNIQUE(workspace,actor,request_key))""")
+
+
+SUMMARY = """SELECT c.id,c.applicant,c.created,c.updated,c.stage,c.version,v.title,v.department,v.total
+             FROM reimbursements c JOIN reimbursement_versions v ON c.id=v.claim AND c.version=v.version"""
+ACTIONS = {"return": ("submitted", "returned"), "approve": ("submitted", "approved"), "pay": ("approved", "paid")}
+
+
+def principal(portal):
+    if portal == "mine":
+        return actor_for({"employee"}, "employee")
+    if portal == "review":
+        return actor_for(FINANCE, local_finance_role())
+    raise CaseError("找不到该报销入口。", 404)
+
+
+def lookup(db, claim, portal, who):
+    sql = SUMMARY + " WHERE c.workspace=? AND c.id=?"
+    args = [g.workspace, claim]
+    if portal == "mine":
+        sql += " AND c.owner=?"
+        args.append(who)
+    row = db.execute(sql, args).fetchone()
+    if not row:
+        raise CaseError("找不到这笔报销单。", 404)
+    return dict(row)
+
+
+def request_key():
+    value = request.headers.get("Idempotency-Key") or uuid.uuid4().hex
+    if not re.fullmatch(r"[A-Za-z0-9_-]{12,100}", value):
+        raise CaseError("提交编号无效。", 400)
+    return value
+
+
+def repeat(db, actor, key, fingerprint):
+    saved = db.execute("SELECT claim,fingerprint FROM reimbursement_events WHERE workspace=? AND actor=? AND request_key=?",
+                       (g.workspace, actor, key)).fetchone()
+    if saved and saved["fingerprint"] != fingerprint:
+        raise CaseError("该提交编号已用于其他内容，请刷新后重试。", 409)
+    return saved and saved["claim"]
+
+
+def log(db, claim, version, action, actor, note, now, key, fingerprint):
+    db.execute("""INSERT INTO reimbursement_events(claim,version,action,actor,person,role,note,at,workspace,request_key,fingerprint)
+                  VALUES(?,?,?,?,?,?,?,?,?,?,?)""", (claim,version,action,*actor,note,now,g.workspace,key,fingerprint))
+
+
+def normalized_lines(raw):
+    try:
+        rows = json.loads(raw or "")
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 100:
+            raise ValueError
+        lines = []
+        for row in rows:
+            if not isinstance(row, dict) or set(row) != {"description","spent_on","amount","evidence"}:
+                raise ValueError
+            label = text_field(row["description"], "费用项目", 120)
+            when = row["spent_on"]
+            if not isinstance(when, str) or date.fromisoformat(when).isoformat() != when:
+                raise ValueError
+            sources = row["evidence"]
+            if (not isinstance(sources, list) or not 1 <= len(sources) <= MAX_FILES or
+                    any(not isinstance(s,str) or not re.fullmatch(r"(?:new|[a-f0-9]{32})/d[0-9]{2}",s) for s in sources)
+                    or len(set(sources)) != len(sources)):
+                raise ValueError
+            lines.append({"description":label,"spent_on":when,"amount":amount(row["amount"]),"evidence":sources})
+        return lines
+    except (ValueError, TypeError, RecursionError):
+        raise CaseError("请逐行填写费用项目、有效日期和正数金额，并关联所据凭证。", 400) from None
+
+
+def documents(db, claim, version):
+    return [dict(row, ref=row["batch"]+"/"+row["id"], preview=row["ext"] in PREVIEW_TYPES) for row in db.execute(
+        """SELECT f.*,v.version FROM reimbursement_versions v JOIN reimbursement_files f ON f.batch=v.batch
+           WHERE v.claim=? AND v.version<=? ORDER BY v.version,f.id""", (claim,version))]
+
+
+def register_reimbursements(business, store, json_body):
+    with store.connect(write=True) as db:
+        install(db)
+    root = store.root / "reimbursements"
+
+    @business.get("/reimbursements/<portal>")
+    def reimbursement_list(portal):
+        who, name, role = principal(portal)
+        status = request.args.get("stage", "all")
+        if status not in ("all","submitted","returned","approved","paid"):
+            raise CaseError("报销状态无效。",400)
+        where, args = ["c.workspace=?"], [g.workspace]
+        if portal == "mine":
+            where.append("c.owner=?")
+            args.append(who)
+        query = request.args.get("q","").strip()
+        if len(query)>100:
+            raise CaseError("搜索内容过长。",400)
+        if query:
+            where.append("instr(lower(v.title||' '||c.applicant||' '||v.department||' '||c.id),lower(?))>0")
+            args.append(query)
+        source = SUMMARY + " WHERE " + " AND ".join(where)
+        with store.connect() as db:
+            db.execute("BEGIN")
+            counts = dict(db.execute("SELECT stage,count(*) FROM ("+source+") GROUP BY stage",args))
+            if status != "all":
+                source += " AND c.stage=?"
+                args.append(status)
+            total = sum(counts.values()) if status=="all" else counts.get(status,0)
+            page = page_info(total,page_number(request.args),15)
+            rows = db.execute(source+" ORDER BY c.updated DESC,c.id LIMIT ? OFFSET ?",
+                              [*args,page["page_size"],(page["page"]-1)*page["page_size"]])
+            return jsonify(claims=[dict(r) for r in rows],counts=counts,actor={"name":name,"role":role},**page)
+
+    @business.get("/reimbursements/<portal>/<claim>")
+    def reimbursement_detail(portal,claim):
+        who, name, role = principal(portal)
+        with store.connect() as db:
+            db.execute("BEGIN")
+            data = lookup(db,claim,portal,who)
+            try:
+                version = int(request.args.get("v",data["version"]))
+            except ValueError:
+                raise CaseError("版本无效。",400) from None
+            snapshot = db.execute("SELECT * FROM reimbursement_versions WHERE claim=? AND version=?", (claim,version)).fetchone()
+            if not snapshot:
+                raise CaseError("找不到这次提交。",404)
+            data.update({k:snapshot[k] for k in ("title","department","total","submitted")},view_version=version,
+                        lines=json.loads(snapshot["lines"]),documents=documents(db,claim,version),
+                        actor={"name":name,"role":role})
+            owner = db.execute("SELECT owner FROM reimbursements WHERE id=?", (claim,)).fetchone()[0]
+            data["can_decide"] = portal=="review" and who!=owner and version==data["version"]
+            data["history"] = [dict(row) for row in db.execute(
+                "SELECT version,action,person,role,note,at FROM reimbursement_events WHERE claim=? ORDER BY seq",(claim,))]
+            return jsonify(data)
+
+    @business.get("/reimbursements/<portal>/<claim>/documents/<batch>/<doc>")
+    def reimbursement_original(portal,claim,batch,doc):
+        who, _, _ = principal(portal)
+        with store.connect() as db:
+            lookup(db,claim,portal,who)
+            source = db.execute("""SELECT f.* FROM reimbursement_files f JOIN reimbursement_versions v ON f.batch=v.batch
+                                   WHERE v.claim=? AND f.batch=? AND f.id=?""",(claim,batch,doc)).fetchone()
+        if not source:
+            raise CaseError("找不到本单所选凭证。",404)
+        mime = PREVIEW_TYPES.get(source["ext"]) if request.args.get("view")=="1" else None
+        return verified_download(root/batch/doc/("original"+source["ext"]),source["sha256"],source["name"],
+                                 mime or "application/octet-stream",attachment=not mime)
+
+    @business.post("/reimbursements/mine")
+    @business.post("/reimbursements/mine/<claim>/resubmit")
+    def reimbursement_submit(claim=None):
+        actor = principal("mine")
+        key = request_key()
+        if request.mimetype!="multipart/form-data":
+            raise CaseError("请以表单提交费用和原件。",415)
+        allowed = {"title","department","lines"} | ({"version","note"} if claim else set())
+        if set(request.form)-allowed or set(request.files)-{"files"} or any(len(request.form.getlist(k))!=1 for k in request.form):
+            raise CaseError("报销表单字段无效。",400)
+        title = text_field(request.form.get("title"),"报销事由",120)
+        dept = text_field(request.form.get("department"),"提单部门",80)
+        lines = normalized_lines(request.form.get("lines"))
+        note = text_field(request.form["note"],"补充说明",1500) if request.form.get("note") else ""
+        base = request.form.get("version","")
+        total = format(sum(Decimal(line["amount"]) for line in lines),".2f")
+        files = request.files.getlist("files")
+        if len(files)>MAX_FILES or not (claim or files):
+            raise CaseError(f"请上传 1 至 {MAX_FILES} 份凭证。",400)
+        batch = uuid.uuid4().hex
+        folder = root/batch
+        folder.mkdir(mode=0o700,parents=True)
+        kept = False
+        try:
+            docs, size = [], 0
+            for i,file in enumerate(files,1):
+                doc = save_original(folder,f"d{i:02}",file.filename,file.stream,MAX_CASE_BYTES-size)
+                docs.append(doc)
+                size += doc["size"]
+            fingerprint = digest(encode([claim,base,title,dept,lines,note,docs]).encode())
+            with store.connect(write=True) as db:
+                if g.workspace!="local" and authorize_write(db,g.workspace,actor[0])!="employee":
+                    raise CaseError("请以员工身份提交。",403)
+                previous = repeat(db,actor[0],key,fingerprint)
+                if previous:
+                    return jsonify(id=previous),200
+                now = stamp()
+                known = set()
+                if claim:
+                    old = lookup(db,claim,"mine",actor[0])
+                    if old["stage"]!="returned" or base!=str(old["version"]):
+                        raise CaseError("这笔单据状态已更新，请刷新后补件。",409)
+                    version = old["version"]+1
+                    known = {d["ref"] for d in documents(db,claim,version-1)}
+                else:
+                    claim, version = uuid.uuid4().hex, 1
+                known.update("new/"+d["id"] for d in docs)
+                for line in lines:
+                    if not known.issuperset(line["evidence"]):
+                        raise CaseError("费用行引用了本单以外的凭证。",400)
+                    line["evidence"] = [ref.replace("new/",batch+"/",1) if ref.startswith("new/") else ref for ref in line["evidence"]]
+                if g.workspace!="local" and storage_bytes(db,g.workspace)+size>store.limits["storage_mib"]*1024**2:
+                    raise CaseError("企业凭证存储空间不足。",429)
+                if version==1:
+                    db.execute("INSERT INTO reimbursements VALUES(?,?,?,?,?,?,?,'submitted')",
+                               (claim,g.workspace,actor[0],actor[1],now,now,version))
+                else:
+                    db.execute("UPDATE reimbursements SET stage='submitted',version=?,updated=? WHERE id=?",(version,now,claim))
+                db.execute("INSERT INTO reimbursement_versions VALUES(?,?,?,?,?,?,?,?)",
+                           (claim,version,batch,title,dept,encode(lines),total,now))
+                db.executemany("INSERT INTO reimbursement_files VALUES(?,?,?,?,?,?)",[
+                    (batch,d["id"],d["name"],d["ext"],d["size"],d["sha256"]) for d in docs])
+                log(db,claim,version,"submit" if version==1 else "resubmit",actor,note,now,key,fingerprint)
+            kept = True
+            return jsonify(id=claim),201
+        finally:
+            if not kept:
+                shutil.rmtree(folder,ignore_errors=True)
+
+    @business.post("/reimbursements/review/<claim>/decision")
+    def reimbursement_decide(claim):
+        actor = principal("review")
+        key, data = request_key(),json_body()
+        action, version = data.get("action"),data.get("version")
+        if (not isinstance(action,str) or action not in ACTIONS or type(version) is not int or version<1
+                or set(data)-{"action","version","note"}):
+            raise CaseError("请选择有效的报销操作和提交版本。",400)
+        note = data.get("note","")
+        if note or action in ("return","pay"):
+            note = text_field(note,"退回原因" if action=="return" else "付款凭据号或备注" if action=="pay" else "审核意见",1500)
+        elif not isinstance(note,str):
+            raise CaseError("审核意见格式无效。",400)
+        fingerprint = digest(encode([claim,version,action,note]).encode())
+        with store.connect(write=True) as db:
+            if g.workspace!="local":
+                authorize_write(db,g.workspace,actor[0],review=True)
+            row = lookup(db,claim,"review",actor[0])
+            if db.execute("SELECT owner FROM reimbursements WHERE id=?",(claim,)).fetchone()[0]==actor[0]:
+                raise CaseError("请由另一位财务人员处理本人提交的报销。",403)
+            if repeat(db,actor[0],key,fingerprint):
+                return jsonify(id=claim)
+            expected, stage = ACTIONS[action]
+            if row["stage"]!=expected or row["version"]!=version:
+                raise CaseError("报销状态或版本已更新，请刷新核对。",409)
+            if action=="approve":
+                latest = db.execute("SELECT lines FROM reimbursement_versions WHERE claim=? AND version=?",(claim,version)).fetchone()
+                selected = {ref for line in json.loads(latest["lines"]) for ref in line["evidence"]}
+                for doc in documents(db,claim,version):
+                    if doc["ref"] in selected:
+                        with verified_stream(root/doc["batch"]/doc["id"]/("original"+doc["ext"]),doc["sha256"]):
+                            pass
+            now = stamp()
+            db.execute("UPDATE reimbursements SET stage=?,updated=? WHERE id=?",(stage,now,claim))
+            log(db,claim,version,action,actor,note,now,key,fingerprint)
+        return jsonify(id=claim)

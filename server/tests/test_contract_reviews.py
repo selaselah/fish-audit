@@ -34,7 +34,10 @@ class ManualContractReview(unittest.TestCase):
         self.assertEqual(self.create().json["id"],cid)
         self.assertEqual(self.create(title="另一份").status_code,409)
         self.assertEqual(self.create(payment_request="{}").status_code,400)
-        self.assertEqual(self.client.get("/api/contract-reviews?q=HT-021&status=pending").json["total"],1)
+        self.assertEqual(self.client.get("/api/contract-reviews?q=HT-021&status=approve").json["total"],1)
+        policy = self.client.get(base).json
+        self.assertTrue(policy["automatic"])
+        self.assertEqual((policy["reviewer"],policy["registration_policy"]),("系统","contract-registration-pass/v1"))
         self.assertEqual(self.client.get("/api/inbox").json["total"],0)
         self.assertEqual(self.client.get("/api/cases/"+cid).status_code,404)
         self.assertIsNone(self.store.claim())

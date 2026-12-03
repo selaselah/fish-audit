@@ -32,7 +32,7 @@ export async function checkPaymentRequest(ctx,id) {
   await call('Page.navigate',{url:root+'/app?walkat=payment-subnav#desk'});
   await wait(q('#queue-all strong')+'?.textContent.match(/^[0-9]/)','payment inbox');
   await wait(q('#queue-all')+'.classList.contains("walk-mark") && document.activeElement.id==="queue-all"','existing walkthrough returns to all payments');
-  assert.equal(await evaluate(q('header #desk-banner h1')+'.textContent'),'付款审核工作台');
+  assert.equal(await evaluate(q('header #desk-banner h1')+'.textContent'),'财务审核工作台');
   assert.ok(await evaluate(q('#workspace-home')+'.innerText.trim()==="" && '+q('#workspace-home img')+'.naturalWidth>0 && '+q('#workspace-home')+'.ariaLabel.includes("首页")'));
   const sorting=q('#task-list-head #desk-sort');
   assert.ok(await evaluate(q('[data-column=time]')+'.contains('+sorting+') && !'+q('#desk-filters')));
@@ -43,11 +43,11 @@ export async function checkPaymentRequest(ctx,id) {
   await call('Page.reload',{ignoreCache:true});
   await wait(sorting+'?.value==="created" && JSON.stringify('+visibleIds+')==='+JSON.stringify(JSON.stringify(recent)),'sort and rows survive reload');
   await evaluate(sorting+'.value="updated";'+sorting+'.dispatchEvent(new Event("change",{bubbles:true}))');
-  assert.equal(await evaluate('document.title'),'付款审核工作台');
+  assert.equal(await evaluate('document.title'),'财务审核工作台');
   assert.ok(await evaluate(q('#payment-subnav')+'.hidden && '+q('#connection')+'.dataset.payment==="true" && '+q('#connection')+'.hidden===('+q('#connection')+'.dataset.offline!=="true") && '+q('#queue-all')+'.closest(".board").contains('+q('#case-list')+')'));
   assert.equal(await evaluate(q('#desk-views [data-desk-view=list]')+'.ariaPressed'),'true');
   assert.equal(await evaluate(q('#new-case')+'.getClientRects().length'),0);
-  assert.equal(await evaluate(q('#desk-object')+'.value'),'payment');
+  assert.equal(await evaluate(q('#desk-object')+'.value'),'finance');
   const counts=(await (await fetch(root+'/api/inbox?object=payment')).json()).counts;
   for (const key of ['all','processing','pending_review','returned','approved']) {
     assert.equal(await evaluate(q('[data-metric='+key+'] strong')+'.textContent'),counts[key].toLocaleString('zh-CN'));
@@ -62,7 +62,7 @@ export async function checkPaymentRequest(ctx,id) {
   await wait(q('#desk-object')+'.value==="legacy" && '+q('#queue-pending-review')+'.ariaPressed==="true"','old-workpaper bookmark');
   await click(q('#desk-title-head'));
   await click(q('[data-column=title] .column-clear'));
-  await wait(q('#desk-object')+'.value==="payment" && '+q('#queue-pending-review')+'.ariaPressed==="true"','clearing the title column keeps the other filters');
+  await wait(q('#desk-object')+'.value==="finance" && '+q('#queue-pending-review')+'.ariaPressed==="true"','clearing the title column keeps the other filters');
   await click(q('#queue-all'));
   await wait(q('#queue-all')+'.ariaPressed==="true"','return to all payment applications');
   assert.equal(await evaluate(q('#queue-count')+'.textContent'),counts.all.toLocaleString('zh-CN')+' 项');
@@ -87,7 +87,7 @@ export async function checkPaymentRequest(ctx,id) {
       await click(q('#case-preview [data-close]'));
       await evaluate('window.scrollTo({top:0,behavior:"instant"})');
     }
-    if (width===1440 || width===390) await accessibility(ctx,'付款审核工作台 '+width);
+    if (width===1440 || width===390) await accessibility(ctx,'财务审核工作台 '+width);
   }
   await size(ctx,1440);
   const change=async (selector,value,event='change')=>evaluate(q(selector)+'.value='+JSON.stringify(value)+';'+q(selector)+'.dispatchEvent(new Event('+JSON.stringify(event)+',{bubbles:true}))');

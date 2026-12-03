@@ -62,7 +62,7 @@ class Directory:
                     id TEXT PRIMARY KEY, name TEXT NOT NULL, created INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS members(
                     workspace TEXT NOT NULL REFERENCES workspaces(id), account TEXT NOT NULL REFERENCES accounts(id),
-                    role TEXT NOT NULL CHECK(role IN ('admin','auditor','employee')), PRIMARY KEY(workspace,account));
+                    role TEXT NOT NULL CHECK(role IN ('admin','auditor','employee','legal')), PRIMARY KEY(workspace,account));
                 CREATE INDEX IF NOT EXISTS members_account ON members(account);
                 CREATE TABLE IF NOT EXISTS sessions(
                     hash TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts(id), expires INTEGER NOT NULL);
@@ -78,6 +78,17 @@ class Directory:
                 CREATE INDEX IF NOT EXISTS team_events_space ON team_events(workspace,seq);
                 CREATE TABLE IF NOT EXISTS auth_limits(bucket TEXT PRIMARY KEY, attempts INTEGER NOT NULL, until INTEGER NOT NULL);
             """)
+        with store.connect(write=True) as db:
+            # Existing memberships and invitations keep their account IDs and roles.
+            schema = db.execute("SELECT sql FROM sqlite_master WHERE name='members'").fetchone()[0]
+            if "'legal'" not in schema:
+                db.execute("""CREATE TABLE members_v2(
+                    workspace TEXT NOT NULL REFERENCES workspaces(id), account TEXT NOT NULL REFERENCES accounts(id),
+                    role TEXT NOT NULL CHECK(role IN ('admin','auditor','employee','legal')), PRIMARY KEY(workspace,account))""")
+                db.execute("INSERT INTO members_v2 SELECT workspace,account,role FROM members")
+                db.execute("DROP TABLE members")
+                db.execute("ALTER TABLE members_v2 RENAME TO members")
+                db.execute("CREATE INDEX members_account ON members(account)")
 
     def limit(self, action, key, max_attempts, seconds=900):
         now = int(time.time())
@@ -205,7 +216,7 @@ class Directory:
                     "events":[dict(row) for row in events]}
 
     def invite(self, workspace, actor, role):
-        if role not in ("auditor", "employee"):
+        if role not in ("auditor", "employee", "legal"):
             raise CaseError("请选择审计人员或员工。", 400)
         now = int(time.time())
         code = secrets.token_urlsafe(28)
@@ -227,7 +238,7 @@ class Directory:
             team_event(db, workspace, actor, "invite_cancelled", invite)
 
     def change_member(self, workspace, actor, target, role):
-        if role not in ("admin","auditor","employee","remove"):
+        if role not in ("admin","auditor","employee","legal","remove"):
             raise CaseError("无效的成员角色。", 400)
         with self.store.connect(True) as db:
             self._admin(db, workspace, actor)

@@ -11,16 +11,18 @@ import pypdfium2 as pdfium
 from flask import Response, g, jsonify, request
 
 from capacity import storage_bytes
+from company_roles import PEOPLE
 from config import CaseError, MAX_CASE_BYTES, MAX_FILES
 from documents import digest
 from original_files import save_original, text_field, verified_download, verified_stream
 from pdf_execution import PDFIUM_LOCK
-from storage import encode, stamp
+from storage import authorize_write, encode, stamp
 from workbench import page_info, page_number
 
 
 PREVIEW_TYPES = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg",
                  ".jpeg": "image/jpeg", ".webp": "image/webp"}
+DEFAULT_POLICY = "contract-registration-pass/v1"
 
 
 def install(db):
@@ -31,6 +33,8 @@ def install(db):
         reviewer TEXT, reviewer_id TEXT, signed_at TEXT, note TEXT, basis TEXT,
         UNIQUE(workspace,created_by,request_key))""")
     db.execute("""CREATE INDEX IF NOT EXISTS contracts_workspace ON contract_reviews(workspace,created,id)""")
+    if "registration_policy" not in {r["name"] for r in db.execute("PRAGMA table_info(contract_reviews)")}:
+        db.execute("ALTER TABLE contract_reviews ADD COLUMN registration_policy TEXT")
     db.execute("""CREATE TABLE IF NOT EXISTS contract_files (
         contract_id TEXT NOT NULL REFERENCES contract_reviews(id), id TEXT NOT NULL, name TEXT NOT NULL,
         ext TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY(contract_id,id))""")
@@ -90,7 +94,7 @@ def register_contract_reviews(business, store, json_body, signer):
         counterparty = text_field(request.form["counterparty"], "相对方", 120) if request.form.get("counterparty") else ""
         reference = text_field(request.form["reference"], "合同编号", 100) if request.form.get("reference") else ""
         actor = g.actor["id"] if g.actor else ""
-        submitter = g.actor["name"] if g.actor else text_field(request.form.get("submitter_name"), "登记人", 50)
+        submitter = g.actor["name"] if g.actor else text_field(request.form.get("submitter_name",PEOPLE["legal"]), "登记人", 50)
         if g.actor and request.form.get("submitter_name", submitter) != submitter:
             raise CaseError("登记人须与当前账号一致。", 400)
         files = request.files.getlist("files")
@@ -111,6 +115,7 @@ def register_contract_reviews(business, store, json_body, signer):
                 size += doc["size"]
             fingerprint = digest(encode([title,counterparty,reference,submitter,docs]).encode())
             with store.connect(write=True) as db:
+                authorize_write(db,g.workspace,actor)
                 older = db.execute("SELECT id,fingerprint FROM contract_reviews WHERE workspace=? AND created_by=? AND request_key=?",
                                    (g.workspace,actor,key)).fetchone()
                 if older:
@@ -119,8 +124,11 @@ def register_contract_reviews(business, store, json_body, signer):
                     return jsonify(id=older["id"]), 200
                 if g.workspace != "local" and storage_bytes(db,g.workspace)+size > store.limits["storage_mib"]*1024**2:
                     raise CaseError("企业原件存储空间不足。", 429)
-                db.execute("""INSERT INTO contract_reviews(id,workspace,created_by,submitter,title,counterparty,reference,created,request_key,fingerprint)
-                              VALUES(?,?,?,?,?,?,?,?,?,?)""", (cid,g.workspace,actor,submitter,title,counterparty,reference,stamp(),key,fingerprint))
+                now = stamp()
+                db.execute("""INSERT INTO contract_reviews(id,workspace,created_by,submitter,title,counterparty,reference,created,
+                              request_key,fingerprint,decision,reviewer,reviewer_id,signed_at,note,registration_policy)
+                              VALUES(?,?,?,?,?,?,?,?,?,?,'approve','系统','system:contract-policy',?,'登记时按公司流程默认通过。',?)""",
+                           (cid,g.workspace,actor,submitter,title,counterparty,reference,now,key,fingerprint,now,DEFAULT_POLICY))
                 db.executemany("INSERT INTO contract_files VALUES(?,?,?,?,?,?)",
                                [(cid,d["id"],d["name"],d["ext"],d["size"],d["sha256"]) for d in docs])
             kept = True
@@ -136,7 +144,9 @@ def register_contract_reviews(business, store, json_body, signer):
             row = owned_contract(db,g.workspace,contract_id,employee())
             result = {k:row[k] for k in ("id","title","counterparty","reference","submitter","created","decision","reviewer","signed_at","note")}
             result["basis"] = json.loads(row["basis"]) if row["basis"] else None
-            result["can_review"] = g.role != "employee" and row["decision"] is None
+            result["registration_policy"] = row["registration_policy"]
+            result["automatic"] = row["reviewer_id"]=="system:contract-policy"
+            result["can_review"] = (g.workspace=="local" or g.role=="legal") and (row["decision"] is None or result["automatic"])
             result["documents"] = [dict(doc,preview=doc["ext"] in PREVIEW_TYPES) for doc in db.execute(
                 "SELECT id,name,ext,size,sha256 FROM contract_files WHERE contract_id=? ORDER BY id",(contract_id,))]
             return jsonify(result)
@@ -199,13 +209,15 @@ def register_contract_reviews(business, store, json_body, signer):
         if not isinstance(doc_id,str) or not re.fullmatch(r"d[0-9]{2}",doc_id):
             raise CaseError("请选择本次意见所据的原件。", 400)
         with store.connect(write=True) as db:
+            if g.workspace!="local" and authorize_write(db,g.workspace,actor)!="legal":
+                raise CaseError("请由法务人员签收合同。",403)
             row = owned_contract(db,g.workspace,contract_id)
             doc = db.execute("SELECT * FROM contract_files WHERE contract_id=? AND id=?", (contract_id,doc_id)).fetchone()
             if not doc or data.get("sha256") != doc["sha256"]:
                 raise CaseError("请选择本合同的原件，并核对其摘要。", 409)
             basis = encode({"document":doc_id,"sha256":doc["sha256"],"location":location})
             values = (data["decision"],person,actor,note,basis)
-            if row["decision"]:
+            if row["decision"] and row["reviewer_id"]!="system:contract-policy":
                 if tuple(row[k] for k in ("decision","reviewer","reviewer_id","note","basis")) == values:
                     return jsonify(id=contract_id, decision=row["decision"], signed_at=row["signed_at"])
                 raise CaseError("这份合同已有签收意见，请刷新查看。", 409)

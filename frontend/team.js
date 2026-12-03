@@ -3,7 +3,10 @@ const Team = {
   session: null,
   current: null,
   authMode: 'login',
-  roles: {admin:'管理员', auditor:'审计人员', employee:'员工'},
+  roles: {admin:'财务负责人', auditor:'财务', employee:'员工', legal:'法务'},
+  localNames: {employee:'林悦', auditor:'陈珂', admin:'陆宁', legal:'许衡'},
+  reviewerName() { return this.current?this.session.user.name:this.localNames[this.session?.local_review_role || 'auditor']; },
+  defaultPage(role) { return role==='employee'?'reimbursements':role==='legal'?'contracts':'desk'; },
   route() {
     const [raw, query] = location.hash.slice(1).split("?");
     const params = new URLSearchParams(query);
@@ -11,7 +14,7 @@ const Team = {
     return match ? {id:match[1], page:match[2] || 'desk',params} : {id:null,page:raw || 'desk',params};
   },
   hash(page) { return '#' + (this.current ? 'w/' + this.current.id + '/' : '') + page; },
-  workspaceEntry() { return /^#(desk|contracts)$/.exec(location.hash)?.[1]; },
+  workspaceEntry() { return /^#(desk|contracts|reimbursements|reimbursement-review)$/.exec(location.hash)?.[1]; },
   paperLink(label, caseId, className, params, openInPlace) {
     const suffix = params ? '?'+params : '';
     const path = (this.current ? '/w/'+this.current.id : '')+'/workpaper/'+caseId+suffix;
@@ -39,16 +42,29 @@ const Team = {
   syncNav(view,paymentView) {
     const signed = this.session.user;
     const guest = !signed && this.session.mode === 'saas';
-    const titles={desk:'付款审核工作台',case:'付款审核',contracts:'合同审核',contract:'合同审核详情',
-      apply:'新建付款申请',library:'证据检索',rules:'规则',team:'企业成员',account:'企业工作区'};
+    const titles={desk:'财务审核工作台',case:'付款审核',contracts:'合同审核',contract:'合同审核详情',
+      apply:'新建付款申请',library:'证据检索',rules:'规则',team:'企业成员',account:'企业工作区',
+      reimbursements:this.route().page.startsWith('reimbursement-review')?'报销审核':'我的报销'};
     document.title=titles[view] || '审核工作台';
     $('#workspace-home').href = this.current ? '/?workspace='+this.current.id+'#workspaces' : '/#workspaces';
     $('#nav-apply').hidden = this.current?.role !== 'employee' || ['contract','contracts'].includes(view);
     $('#nav-apply').href = this.hash('apply');
-    $('#payment-subnav').hidden = !paymentView || !['desk','library','rules'].includes(view);
+    const reviewingClaims=view==='reimbursements' && this.route().page.startsWith('reimbursement-review');
+    $('#payment-subnav').hidden = !reviewingClaims && (!paymentView || !['desk','library','rules'].includes(view));
+    const claimQueue=$('#nav-reimbursement-review');
+    claimQueue.href=this.hash('reimbursement-review');
+    claimQueue.hidden=guest || this.current && !['auditor','admin'].includes(this.current.role);
+    if (reviewingClaims) claimQueue.setAttribute('aria-current','page'); else claimQueue.removeAttribute('aria-current');
     $('#desk-banner').hidden = view!=='desk';
     $('#case-actions').hidden = view!=='case';
     $('#desk-debug').hidden = this.session.mode!=='local' || !!this.current;
+    const localRole= view==='reimbursements' && !reviewingClaims ? 'employee' : ['contracts','contract'].includes(view)?'legal':this.session.local_review_role || 'auditor';
+    const shownRole=this.current?.role || localRole;
+    const badge=$('#company-persona');
+    badge.hidden=guest || ['account','team'].includes(view);
+    badge.textContent=(this.current?signed.name:this.localNames[shownRole])+' · '+this.roles[shownRole];
+    badge.title=this.current?this.current.name:'本机演示身份';
+    $('#debug-persona').value=localRole;
     $('#payment-ledger-link').hidden = guest;
     $('#payment-ledger-link').href = this.hash('desk');
     const health=$('#connection');
@@ -104,9 +120,10 @@ const Team = {
   },
   go(id) {
     const route=this.route();
-    const keepPage=!route.id && /^(?:apply|contracts|contract\/[a-f0-9]{32})$/.test(route.page);
+    const keepPage=!route.id && /^(?:apply|contracts|contract\/[a-f0-9]{32}|reimbursements|reimbursement-review)$/.test(route.page);
     const query=keepPage && route.page==='apply' && route.params.size?'?'+route.params:'';
-    location.hash='w/'+id+'/'+(keepPage?route.page:'desk')+query;
+    const role=this.session.workspaces.find(w=>w.id===id)?.role;
+    location.hash='w/'+id+'/'+(keepPage?route.page:this.defaultPage(role))+query;
   },
   account(invite) {
     const panel = $('#account-panel'); panel.replaceChildren();
@@ -128,12 +145,12 @@ const Team = {
       const multiple=session.mode==='saas' && !this.current && session.workspaces.length>1;
       const choosing=multiple && (intake || applying), choosingEntry=multiple && entry && !choosing;
       const page=applying?'apply'+(route.params.size?'?'+route.params:''):entry || 'desk';
-      const actionLabel=choosing?'在此新建':choosingEntry?(entry==='contracts'?'进入合同审核':'进入付款审核'):'进入工作区';
+      const actionLabel=choosing?'在此新建':choosingEntry?({contracts:'进入合同审核',reimbursements:'进入员工报销',desk:'进入付款审核','reimbursement-review':'进入报销审核'}[entry]):'进入工作区';
       const list = box('panel',el('h2',choosing?'选择本次审计所属企业':choosingEntry?'选择工作区':'我的企业'));
       if (choosing) list.append(el('p',intake?.label || '新建付款申请','small'));
       for (const space of session.workspaces) list.append(box('line panel-head',
         box('',el('strong',space.name),el('small',this.roles[space.role],'small')),
-        link(actionLabel,'#w/'+space.id+'/'+page,'button')));
+        link(actionLabel,'#w/'+space.id+'/'+(choosing || choosingEntry?page:this.defaultPage(space.role)),'button')));
       if (!session.workspaces.length) list.append(el('p','可创建企业或打开管理员发给你的邀请链接。'));
       const form = el('form'); this.field(form,'企业名称','name');
       this.submit(form,'创建企业',async data => {
@@ -212,7 +229,8 @@ const Team = {
     const form = el('form','','panel'); form.append(el('h2','邀请成员'));
     const label = el('label','邀请角色'); const select = el('select'); select.name='role';
     select.add(new Option('员工 · 提交和跟踪自己的资料','employee'));
-    select.add(new Option('审计人员 · 核查企业资料并验收','auditor'));label.append(select);form.append(label);
+    select.add(new Option('财务 · 审核付款和报销','auditor'));
+    select.add(new Option('法务 · 登记与核查合同','legal'));label.append(select);form.append(label);
     this.submit(form,'生成邀请链接',async values=>{
       const invite=await post(url+'/invites',values);
       this.freshInvite={workspace:space.id,id:invite.id,url:location.origin+location.pathname+'#invite/'+invite.token};await refresh();

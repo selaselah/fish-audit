@@ -26,6 +26,8 @@ from werkzeug.exceptions import HTTPException
 from config import (AUDITOR_MODEL, CaseError, DATA, FRONTEND, MAX_CASE_BYTES,
                     MAX_FILES, MAX_PAGES, MODEL, PROFILE, PROFILES)
 from accounts_api import configure_access
+from company_roles import FINANCE, actor_for, local_finance_role
+from reimbursements import register_reimbursements
 from controls import CATALOG, VERSION
 from contract_reviews import register_contract_reviews
 from payment_chat import register_payment_chat
@@ -180,25 +182,37 @@ def create_app(store, worker):
         if g.workspace is None:
             if app.config["AUDIT_MODE"] != "local":
                 raise CaseError("请从企业工作区访问任务。", 404)
-            g.workspace, g.role, g.actor = "local", "admin", None
+            g.workspace, g.role, g.actor = "local", local_finance_role(), None
         else:
             if not g.user:
                 raise CaseError("请先登录企业工作区。", 401)
             g.role = directory.member(g.user["id"], g.workspace)
             g.actor = g.user
+        contract_actions = {"contracts_list","contract_create","contract_detail","contract_original","contract_page","contract_decide"}
+        feedback_actions = {"walkthrough_notes","walkthrough_reply"}
+        if g.role == "legal" and action not in contract_actions | feedback_actions:
+            raise CaseError("法务账号可进入合同系统。", 403)
+        if g.workspace != "local" and g.role in FINANCE and action == "contract_decide":
+            raise CaseError("请由法务人员签收合同。", 403)
         case_id = (request.view_args or {}).get("case_id")
         if case_id:
             owner = g.actor["id"] if g.role == "employee" else None
             store.require_case(case_id, g.workspace, owner)
         if g.role == "employee" and action not in {"cases","ledger","submit","detail","original","page_image","walkthrough_notes","walkthrough_reply",
-                "contracts_list","contract_create","contract_detail","contract_original","contract_page"}:
+                "contracts_list","contract_create","contract_detail","contract_original","contract_page",
+                "reimbursement_list","reimbursement_detail","reimbursement_original","reimbursement_submit"}:
             raise CaseError("此操作需要审计人员或管理员权限。", 403)
 
     @business.route("/walkthrough", methods=["GET", "POST"])
     def walkthrough_notes():
         author = g.actor["id"] if g.actor else "local"
         if request.method == "POST":
-            note, status = save_note(store, g.workspace, author, g.role, json_body())
+            body = json_body()
+            ctx = body.get("context")
+            owner = None
+            if g.workspace=="local" and isinstance(ctx,dict) and ctx.get("screen")=="reimbursements" and ctx.get("portal")=="mine":
+                owner = actor_for({"employee"},"employee")[0]
+            note, status = save_note(store, g.workspace, author, g.role, body, local_claim_owner=owner)
             return jsonify(note=note), status
         return jsonify(notes=list_notes(store, g.workspace, author))
 
@@ -212,6 +226,7 @@ def create_app(store, worker):
         return g.actor["name"] if g.actor else text_field(data.get("reviewer"), "审计人员姓名", 50)
 
     register_contract_reviews(business, store, json_body, signer)
+    register_reimbursements(business, store, json_body)
     register_payment_chat(business, store, json_body)
 
     def verify_revision_source(case_id, node_id, checksum):
@@ -259,7 +274,7 @@ def create_app(store, worker):
         workspace = request.args.get("workspace", "")
         if re.fullmatch(r"[a-f0-9]{32}", workspace):
             # Opening a workspace link in a new tab must work before the landing scripts have loaded.
-            return re.sub(r'href="/app#(desk|contracts)"', rf'href="/app#w/{workspace}/\1"', page.read_text(encoding="utf-8"))
+            return re.sub(r'href="/app#(desk|contracts|reimbursements)"', rf'href="/app#w/{workspace}/\1"', page.read_text(encoding="utf-8"))
         return send_file(page)
 
     @app.get("/app")
@@ -481,7 +496,7 @@ def create_app(store, worker):
     @business.route("/rules/<rule_id>", methods=["PUT", "DELETE"])
     def change_workspace_rule(rule_id=None):
         if g.role != "admin":
-            raise CaseError("只有工作区管理员可以维护规则。", 403)
+            raise CaseError("只有财务负责人可以维护审核规则。", 403)
         body = json_body()
         creating = request.method == "POST"
         deleting = request.method == "DELETE"

@@ -131,7 +131,7 @@ def authorize_write(db, workspace, actor, *, review=False):
     if workspace == "local":
         return "admin"
     member = db.execute("SELECT role FROM members WHERE workspace=? AND account=?", (workspace, actor)).fetchone()
-    if not member or (review and member["role"] == "employee"):
+    if not member or (review and member["role"] not in ("auditor","admin")):
         raise CaseError("当前账号无权执行此次操作。", 403)
     return member["role"]
 

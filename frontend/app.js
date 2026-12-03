@@ -109,7 +109,8 @@ function caseName(row, pinRevision=false) {
   const prefix='合成演练 · ';
   const training=row.title.startsWith(prefix) && row.title.length>prefix.length;
   const params=pinRevision && row.rev>0 ? new URLSearchParams({rev:String(row.rev)}) : undefined;
-  const title=Team.paperLink(training ? row.title.slice(prefix.length) : row.title,row.id,'case-link',params);
+  const label=training ? row.title.slice(prefix.length) : row.title;
+  const title=row.task_kind==='reimbursement'?link(label,Team.hash('reimbursement-review/'+row.id),'case-link'):Team.paperLink(label,row.id,'case-link',params);
   title.dataset.caseId=row.id;
   if (training) title.setAttribute('aria-label',row.title);
   return {title,training};
@@ -127,6 +128,13 @@ function renderList() {
   list.replaceChildren();
   for (const row of visible) {
     const {title,training} = caseName(row);
+    if (row.task_kind==='reimbursement') {
+      const to=link('审核详情',Team.hash('reimbursement-review/'+row.id),'claim-ledger-open');
+      const metadata=el('span','员工报销 · '+row.submitter_name+' · '+Reimbursements.money(row.claim_total),'small case-meta');
+      list.append(box('ledger-row',box('case-name',box('case-glyph',glyph('receipt')),box('',title,metadata)),
+        box('',Reimbursements.badge(row.stage)),el('span','人工审核','small'),el('span',time($('#desk-sort').value==='updated'?row.updated:row.created),'small row-date'),to));
+      continue;
+    }
     const metadata = el('span', [training ? '合成演练' : '',row.payer ? row.payer+' · ¥'+PaymentApplication.display(PaymentApplication.cents(row.payment_total))+' · '+row.recipient_count+' 行收款':profileName(row.profile)].filter(Boolean).join(' · '), 'small case-meta');
     const status = box('', caseStatus(row));
     if (row.status === 'running') status.append(el('small', row.progress + '%', 'small'));
@@ -137,7 +145,7 @@ function renderList() {
       [row.issues ? row.issues+' 项问题' : '', row.risks ? row.risks+' 项风险' : ''].filter(Boolean).join(' · '),'small'));
     const icon = box('case-glyph',glyph(row.profile===bankProfile || row.profile===travelProfile ? 'receipt' : 'journal-text'));
     list.append(box('ledger-row', box('case-name',icon,box('',title,metadata)), status, verdict,
-      el('span', time($('#desk-sort').value==='updated' ? row.updated : row.created), 'small row-date'),peekButton(row,visible)));
+      el('span', time($('#desk-sort').value==='updated' ? row.updated : row.created), 'small row-date'),peekButton(row,visible.filter(item=>item.task_kind!=='reimbursement'))));
   }
   if (!visible.length) list.append(el('p',Desk.emptyMessage(),'empty'));
   for (const button of document.querySelectorAll('[data-filter]')) {
@@ -1619,8 +1627,9 @@ async function refresh() {
     Team.current = session.workspaces.find(w => w.id === route.id) || null;
     const match = /^case\/([a-f0-9]{32})$/.exec(route.page);
     const contract = /^contract\/([a-f0-9]{32})$/.exec(route.page);
+    const claimRoute=Reimbursements.route(route.page);
     const invite = /^invite\/([A-Za-z0-9_-]{20,128})$/.exec(route.page)?.[1];
-    let view = match ? 'case' : contract ? 'contract' : (['apply','rules','account','team','library','contracts'].includes(route.page) ? route.page : 'desk');
+    let view = match ? 'case' : contract ? 'contract' : claimRoute?'reimbursements':(['apply','rules','account','team','library','contracts'].includes(route.page) ? route.page : 'desk');
     if (invite) view = 'account';
     if (route.id && !Team.current) {
       if (!session.user) Team.returnTo = location.hash;
@@ -1635,12 +1644,20 @@ async function refresh() {
       view = 'account';
     }
     if (view === 'team' && Team.current?.role !== 'admin') view = 'account';
+    if (view!=='account' && Team.current) {
+      const role=Team.current.role;
+      let destination;
+      if (role==='legal' && !['contract','contracts'].includes(view)) destination='contracts';
+      if (role==='employee' && (claimRoute?.portal==='review' || ['rules','library'].includes(view) || (view==='desk' && route.page!=='my-payments'))) destination='reimbursements';
+      if (['auditor','admin'].includes(role) && claimRoute?.portal==='mine') destination='reimbursement-review';
+      if (destination) {location.replace(Team.hash(destination));return;}
+    }
     if (view === 'library' && Team.current?.role === 'employee') view = 'desk';
     const connection = $('#connection'), enteringPayment = connection.dataset.payment!=='true';
     const paymentView=['desk','case','library','rules'].includes(view);
     Team.syncNav(view,paymentView);
     if (paymentView && (enteringPayment || connection.dataset.offline==='true')) checkConnection();
-    for (const id of ['desk','apply','rules','case','account','team','library','contracts','contract']) $('#'+id).hidden = id !== view;
+    for (const id of ['desk','apply','rules','case','account','team','library','contracts','contract','reimbursements']) $('#'+id).hidden = id !== view;
     for (const id of ['apply','rules','team','account','library']) {
       const nav = $('#nav-' + id);
       if (id===view) nav.setAttribute('aria-current','page');
@@ -1649,6 +1666,11 @@ async function refresh() {
     const form=$('#upload-form'), host=view==='apply'?$('#apply'):$('#upload-dialog');
     const moved=form.parentElement!==host;
     if (moved) host.append(form);
+    if (view==='reimbursements') {
+      await Reimbursements.render(claimRoute,route.params,epoch);
+      if (epoch===state.epoch) $('#network-error').hidden=true;
+      return;
+    }
     if (view==='apply') {
       prepareIntake();
       const scope=IntakeProfiles.find(p=>p.key===route.params.get('scope'));
@@ -1869,7 +1891,7 @@ async function refresh() {
   } catch (error) {
     if (epoch !== state.epoch) return;
     if ([401,403,404].includes(error.status)) {
-      clearCaseView(); ContractReviews.clear(); Desk.reset(); state.cases=[];
+      clearCaseView(); ContractReviews.clear(); Reimbursements.clear(); Desk.reset(); state.cases=[];
       for (const id of ['case-panel','case-list','team-panel']) $('#'+id).replaceChildren();
       if (error.status === 401 || error.status === 403) {
         Team.session=null; dispatchEvent(new Event('audit-account-change')); resetIntake();
@@ -2047,7 +2069,7 @@ function openReview(facts,reviewVisibility=false) {
   }
   $('#submit-review').disabled=false;
   updateReviewDecision();
-  $('#reviewer').value=Team.current ? Team.session.user.name : ''; $('#reviewer').readOnly=!!Team.current;
+  $('#reviewer').value=Team.reviewerName(); $('#reviewer').readOnly=!!Team.current;
   $('#review-note').classList.remove('prefilled-review');
   $('#review-note').value = '';
   $('#review-dialog').showModal();
@@ -2074,7 +2096,7 @@ async function openAmend(doc, page, fact, printed) {
     }
     state.amend = {id:current.id, rev:state.bundle.rev, doc, page, target:fact?.id || null};
     $('#amend-form').reset();
-    $('#amend-reviewer').value=Team.current ? Team.session.user.name : ''; $('#amend-reviewer').readOnly=!!Team.current;
+    $('#amend-reviewer').value=Team.reviewerName(); $('#amend-reviewer').readOnly=!!Team.current;
     $('#amend-error').textContent = '';
     $('#amend-title').textContent = fact ? '核图更正字段' : '核图补录字段';
     const image = el('img','','page-image');
@@ -2332,6 +2354,7 @@ $('#version').addEventListener('change', () => {
 });
 window.addEventListener('hashchange', () => {
   ContractReviews.clear();
+  Reimbursements.clear();
   const route=Team.route(), keepChat=state.detail && route.page==='case/'+state.detail.id &&
     (Team.current?.id || null)===route.id && Number(route.params.get('rev') || state.detail.rev)===(state.bundle?.rev || 0);
   state.openedCitation=null; state.traceId=null; state.traceKey=null; state.bundle = null; state.detail = null; state.pinned = 0; state.tab = 'report';
@@ -2361,11 +2384,11 @@ async function checkConnection() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     checkConnection();
-    if (!document.querySelector('dialog[open]')) refresh();
+    if (!document.querySelector('dialog[open]') && !Reimbursements.hasDraft()) refresh();
   }
 });
 window.addEventListener('online', () => {
   checkConnection();
-  if (!document.querySelector('dialog[open]')) refresh();
+  if (!document.querySelector('dialog[open]') && !Reimbursements.hasDraft()) refresh();
 });
 refresh();

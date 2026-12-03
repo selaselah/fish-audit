@@ -131,6 +131,8 @@
   <script src="/assets/execution-trace.js" defer></script>
   <link rel="stylesheet" href="/assets/contract-reviews.css">
   <script src="/assets/contract-reviews.js" defer></script>
+  <link rel="stylesheet" href="/assets/reimbursements.css">
+  <script src="/assets/reimbursements.js" defer></script>
   <script src="/app.js" defer></script>
   <script src="/assets/audit-navigation.js" defer></script>
   <script type="module" src="/assets/walkthrough-entry.js"></script>
@@ -140,7 +142,7 @@
     <div class="wrap header-inner">
       <a class="skip" href="#content">跳到工作区</a>
       <a class="workspace-mark" id="workspace-home" href="/#workspaces" aria-label="返回 Fish Audit 首页，选择工作台" title="返回首页，选择工作台"><img src="/assets/fish-mark.png" width="36" height="36" alt=""></a>
-      <div class="desk-banner" id="desk-banner" tabindex="-1" hidden><h1>付款审核工作台</h1><span id="workspace-name"></span></div>
+      <div class="desk-banner" id="desk-banner" tabindex="-1" hidden><h1>财务审核工作台</h1><span id="workspace-name"></span></div>
       <div class="paper-actions" id="case-actions" hidden>
         <a class="back" id="case-back" href="#desk" aria-label="返回付款台账" title="返回付款台账"><i aria-hidden="true" class="ui-glyph ic-chevron-down"></i><span>返回</span></a>
         <div id="report-tools" hidden>
@@ -154,6 +156,7 @@
         <a href="#team" id="nav-team" hidden>企业成员</a>
       </nav>
       <div class="rail-footer">
+        <span id="company-persona" class="company-persona" hidden></span>
         <button type="button" id="quick-open" aria-label="查找操作" aria-haspopup="dialog" aria-controls="quick-dialog" aria-keyshortcuts="Control+k Meta+k"><i aria-hidden="true" class="ui-glyph ic-search"></i><span>查找操作</span><kbd aria-hidden="true">⌘ K</kbd></button>
         <span class="connection" id="connection" role="status" hidden></span>
         <a class="account-link" id="nav-account" href="#account">员工登录</a>
@@ -162,7 +165,8 @@
   </header>
   <main class="wrap" id="content" tabindex="-1">
     <nav class="payment-subnav" id="payment-subnav" aria-label="付款审核工具" hidden>
-      <a href="#desk" id="payment-ledger-link">付款台账</a>
+      <a href="#desk" id="payment-ledger-link">审核台账</a>
+      <a href="#reimbursement-review" id="nav-reimbursement-review">报销审核</a>
       <a href="#library" id="nav-library">证据检索</a>
       <a href="#rules" id="nav-rules">规则</a>
     </nav>
@@ -196,7 +200,7 @@
             <summary id="desk-title-head"><span>任务名称</span></summary>
             <div class="column-panel">
               <label>名称包含<input type="search" id="desk-title" maxlength="100" autocomplete="off"></label>
-              <label>审核对象<select id="desk-object"><option value="payment">付款申请</option><option value="legacy">历史资料底稿</option></select></label>
+              <label>审核对象<select id="desk-object"><option value="finance">付款与报销</option><option value="payment">付款申请</option><option value="legacy">历史资料底稿</option></select></label>
               <label>核对范围<select id="desk-profile"><option value="">全部范围</option><option value="cn-procurement-full-settlement/v1">采购与付款</option><option value="cn-contract-performance/v1">分期付款</option><option value="cn-travel-reimbursement/v1">差旅报销</option><option value="cn-bank-contract-payment/v1">付款回单核对</option></select></label>
             </div>
           </details>
@@ -220,7 +224,7 @@
           <details class="ledger-column column-display" id="desk-display" name="desk-columns">
             <summary aria-label="台账显示设置" title="台账显示设置"><i aria-hidden="true" class="ui-glyph ic-sliders2"></i></summary>
             <div class="column-panel"><div id="desk-views" class="desk-views" role="group" aria-label="任务视图">
-              <button type="button" data-desk-view="list" aria-pressed="true">台账</button><button type="button" data-desk-view="board" aria-pressed="false">按 AI 建议分组</button></div>
+              <button type="button" data-desk-view="list" aria-pressed="true">台账</button><button type="button" data-desk-view="board" aria-pressed="false">按付款 AI 建议分组</button></div>
               <label id="desk-density-label" class="density-choice" hidden><span>显示卡片详情</span><input id="desk-density" type="checkbox" role="switch"></label>
             </div>
           </details>
@@ -309,6 +313,7 @@
         </div>
       </aside>
     </section>
+    <section id="reimbursements" aria-label="报销单据" hidden></section>
     <section id="contracts" hidden>
       <div class="heading"><div><p class="eyebrow" id="contract-workspace"></p><h1>合同审核</h1></div>
         <button id="contract-new" class="primary" type="button"><i class="ui-glyph ic-plus-lg" aria-hidden="true"></i> 登记合同</button></div>
@@ -365,7 +370,7 @@
       <label>登记人<input name="submitter_name" maxlength="50" required></label>
       <label>合同原件及附件<input type="file" name="files" multiple required accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.tif,.tiff,.heic,.heif"></label>
       <small>PDF、Word 或图片，单份最多 16 MiB。</small>
-      <p id="contract-create-error" role="alert"></p><button class="primary" type="submit">提交人工审核</button>
+      <p id="contract-create-error" role="alert"></p><button class="primary" type="submit">登记并默认通过</button>
     </form>
   </dialog>
   <dialog id="upload-dialog" aria-labelledby="upload-heading">
@@ -482,7 +487,10 @@
   <details class="page-tools" id="page-tools" hidden>
     <summary id="page-tools-toggle" aria-label="页面工具" title="页面工具"><span aria-hidden="true">•••</span></summary>
     <div class="page-tools-list">
-      <div id="desk-debug" hidden><small>本机调试</small><a id="new-case" href="#apply"><i class="ui-glyph ic-plus-lg" aria-hidden="true"></i>模拟新建付款申请</a></div>
+      <div id="desk-debug" hidden><label for="debug-persona">本机调试身份</label><select id="debug-persona">
+        <option value="employee">林悦 · 员工</option><option value="auditor">陈珂 · 财务</option>
+        <option value="admin">陆宁 · 财务负责人</option><option value="legal">许衡 · 法务</option></select>
+        <a id="new-case" href="#apply"><i class="ui-glyph ic-plus-lg" aria-hidden="true"></i>模拟新建付款申请</a></div>
       <div id="page-tools-feedback"></div>
     </div>
   </details>

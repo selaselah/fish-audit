@@ -1,6 +1,6 @@
 import {pointLabel} from './walkthrough-point.js';
 
-const screens = {home:'产品首页',desk:'付款审核工作台',apply:'业务提单',case:'付款审核底稿',library:'证据检索',rules:'规则依据',team:'企业成员',account:'账号与登录',contracts:'合同台账',contract:'合同人工审核'};
+const screens = {home:'产品首页',desk:'付款审核工作台',apply:'业务提单',case:'付款审核底稿',library:'证据检索',rules:'规则依据',team:'企业成员',account:'账号与登录',contracts:'合同台账',contract:'合同审核',reimbursements:'报销单'};
 const sections = {main:'',sample:'采购底稿演示',payments:'分期案例',workflow:'采购付款案例',start:'新建付款申请'};
 const deskQueues = {processing:'处理中',pending_review:'待复核',returned:'已驳回',approved:'已通过'};
 const caseTabs = {report:'审核结论',evidence:'原件与引文',graph:'知识图谱',activity:'执行记录',reviewlog:'处理记录'};
@@ -117,8 +117,17 @@ function capturePosition(owner, element, pagePoint) {
     }
   } else {
     const route = Team.route();
-    const screen = ['case','desk','apply','library','rules','team','account','contracts','contract'].find(id => !document.getElementById(id).hidden) || 'desk';
+    const screen = ['case','desk','apply','library','rules','team','account','contracts','contract','reimbursements'].find(id => !document.getElementById(id).hidden) || 'desk';
     context = {screen};
+    if (screen==='reimbursements') {
+      const claim=Reimbursements.route(route.page);
+      context.portal=claim.portal;
+      if (claim.id==='new') context.form='new';
+      else if (claim.id) context.claim_id=claim.id;
+      if (claim.edit) context.form='edit';
+      if (route.params.has('v')) context.version=route.params.get('v');
+      if (route.params.has('stage')) context.stage=route.params.get('stage');
+    }
     if (screen==='contract') context.contract_id=route.page.split('/')[1];
     if (screen==='contracts' && owner?.id==='contract-upload-dialog') context.dialog=owner.id;
     if (screen==='desk' && document.getElementById('desk-object').value==='legacy') context.object='legacy';
@@ -415,6 +424,14 @@ export function returnUrl(c, workspace) {
   if (c.screen==='desk' && c.dialog==='upload-dialog' && ['contract','purchase','travel','payment'].includes(c.intake)) route.set('new',c.intake);
   const base = '/app'+(route.size?'?'+route:'')+'#' + (workspace ? 'w/'+workspace+'/' : '');
   if (c.screen==='contract') return base+'contract/'+c.contract_id;
+  if (c.screen==='reimbursements') {
+    const path=c.portal==='review'?'reimbursement-review':'reimbursements';
+    const detail=c.claim_id?'/'+c.claim_id+(c.form==='edit'?'/edit':''):c.form==='new'?'/new':'';
+    const params=new URLSearchParams();
+    if (c.version) params.set('v',c.version);
+    if (c.stage) params.set('stage',c.stage);
+    return base+path+detail+(params.size?'?'+params:'');
+  }
   if (c.screen !== 'case') {
     const filters=new URLSearchParams();
     if (c.screen==='apply' && ['contract','purchase','travel','payment'].includes(c.intake)) filters.set('scope',c.intake);

@@ -91,7 +91,7 @@ const Desk = {
     this.verdict=''; this.lane=''; this.queryKey=''; this.routeKey=null;this.peekRoute='';
     clearTimeout(this.debounce);
     state.filter = 'all';
-    $('#desk-object').value='payment';
+    $('#desk-object').value='finance';
     for (const id of ['case-search','library-query','desk-profile']) $('#'+id).value = '';
     $('#desk-sort').value='updated'; $('#library-status').value='verified';
     for (const col of document.querySelectorAll('#task-list-head details[open]')) col.open=false;
@@ -183,7 +183,7 @@ const Desk = {
     for (const [key,value] of Object.entries(changes)) {
       if (value) params.set(key,value); else params.delete(key);
     }
-    history.replaceState(history.state,'',Team.hash('desk'+(params.size?'?'+params:'')));
+    history.replaceState(history.state,'',Team.hash((Team.route().page==='my-payments'?'my-payments':'desk')+(params.size?'?'+params:'')));
     clearTimeout(this.debounce);
     if (debounce) this.debounce=setTimeout(refresh,180); else refresh();
   },
@@ -194,7 +194,7 @@ const Desk = {
   },
   emptyMessage() {
     return $('#case-search').value || $('#task-list-head [data-filtered="true"]')?'当前筛选条件下没有任务。':
-      $('#desk-object').value==='legacy'?'尚无历史资料底稿。':'尚未收到付款审核任务。';
+      $('#desk-object').value==='legacy'?'尚无历史资料底稿。':'尚未收到审核任务。';
   },
   syncColumns(route) {
     if (route.toString()===this.routeKey) return;
@@ -203,7 +203,7 @@ const Desk = {
     this.order=['title','status','verdict','created','updated'].includes(route.get('sort'))?route.get('sort'):'updated';
     const timed=['created','updated'].includes(this.order);
     this.direction=['asc','desc'].includes(route.get('dir'))?route.get('dir'):timed?'desc':'asc';
-    for (const [id,key,fallback] of [['desk-object','object','payment'],['desk-profile','profile',''],['desk-status','queue','all'],['desk-verdict','verdict','']]) {
+    for (const [id,key,fallback] of [['desk-object','object','finance'],['desk-profile','profile',''],['desk-status','queue','all'],['desk-verdict','verdict','']]) {
       const input=$('#'+id), value=route.get(key);
       input.value=[...input.options].some(o=>o.value===value)?value:fallback;
     }
@@ -221,7 +221,7 @@ const Desk = {
     if (this.dateRange.from>this.dateRange.to) {this.dateRange={};$('#desk-from').value='';$('#desk-to').value='';}
     $('#desk-to').min=$('#desk-from').value;$('#desk-from').max=$('#desk-to').value;
     state.filter=$('#desk-status').value;this.verdict=$('#desk-verdict').value;
-    const active={title:$('#desk-title').value || $('#desk-profile').value || $('#desk-object').value==='legacy',
+    const active={title:$('#desk-title').value || $('#desk-profile').value || $('#desk-object').value!=='finance',
       status:state.filter!=='all',verdict:this.verdict,time:Object.keys(this.dateRange).length};
     for (const col of document.querySelectorAll('[data-column]')) {
       const key=col.dataset.column, sorted=key==='time'?timed:key===this.order;
@@ -378,7 +378,7 @@ const Desk = {
     if (requested && /^[a-f0-9]{32}$/.test(requested) && (this.peekRoute!==requested || !$('#case-preview').open)
         && !document.querySelector('dialog[open]:not(#case-preview)')) {
       this.peekRoute=requested;
-      const sequence=data.cases || Object.values(data.lanes).flatMap(lane=>lane.cases);
+      const sequence=(data.cases || Object.values(data.lanes).flatMap(lane=>lane.cases)).filter(row=>row.task_kind!=='reimbursement');
       const row=sequence.find(r=>r.id===requested);
       this.peek(row || {id:requested,title:'任务速览'},row?sequence:[]);
     }
@@ -455,7 +455,7 @@ const Desk = {
       panel.prepend(orders);
       panel.append(action('清除本列筛选',()=>{this.changeQuery(clear[key]);closeColumn(col);},'column-clear'));
     }
-    for (const [id,key,base] of [['desk-object','object','payment'],['desk-profile','profile',''],['desk-status','queue','all'],['desk-verdict','verdict','']]) {
+    for (const [id,key,base] of [['desk-object','object','finance'],['desk-profile','profile',''],['desk-status','queue','all'],['desk-verdict','verdict','']]) {
       $('#'+id).addEventListener('change',e=>this.changeQuery({[key]:e.target.value===base?'':e.target.value}));
     }
     $('#desk-sort').addEventListener('change',()=>this.orderBy('time',['created','updated'].includes(this.order)?this.direction:'desc'));
@@ -489,7 +489,7 @@ const Desk = {
       const {page,params}=Team.route();
       if (page!=='desk' || params.get('peek')!==preview.dataset.caseId) return;
       params.delete('peek');
-      history.replaceState(history.state,'',Team.hash('desk'+(params.size?'?'+params:'')));
+      history.replaceState(history.state,'',Team.hash((Team.route().page==='my-payments'?'my-payments':'desk')+(params.size?'?'+params:'')));
     };
     preview.addEventListener('cancel',unpinPreview);
     preview.querySelector('[data-close]').addEventListener('click',unpinPreview);

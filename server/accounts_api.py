@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 from flask import g, jsonify, request
 
 from capacity import usage
+from company_roles import FINANCE, REVIEW_COOKIE, local_finance_role
 from config import CaseError
 from identity import COOKIE, SESSION_SECONDS, Directory, csrf_for, login_name
 
@@ -51,7 +52,19 @@ def configure_access(app, store, json_body):
 
     def session_info(user, token):
         return {"mode":mode, "user":user, "workspaces":directory.spaces(user["id"]) if user else [],
-                "csrf":csrf_for(token) if user else None}
+                "csrf":csrf_for(token) if user else None,
+                "local_review_role":local_finance_role() if mode=="local" else None}
+
+    @app.post("/api/local/review-identity")
+    def local_review_identity():
+        if mode != "local":
+            raise CaseError("找不到此入口。", 404)
+        role = json_body().get("role")
+        if not isinstance(role,str) or role not in FINANCE:
+            raise CaseError("请选择本机财务身份。", 400)
+        response = jsonify(role=role)
+        response.set_cookie(REVIEW_COOKIE,role,httponly=True,samesite="Strict",secure=request.is_secure,path="/")
+        return response
 
     def start_session(token, selected=None):
         old = request.cookies.get(COOKIE)

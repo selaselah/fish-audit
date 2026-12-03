@@ -105,7 +105,7 @@ def inbox(store, workspace, owner, params):
     orders = {"updated":"c.updated", "created":"c.created", "title":"c.title COLLATE NOCASE",
               "status":"CASE c.workflow_status WHEN 'processing' THEN 1 WHEN 'pending_review' THEN 2 WHEN 'returned' THEN 3 ELSE 4 END",
               "verdict":"CASE c.verdict WHEN 'reject' THEN 1 WHEN 'review' THEN 2 WHEN 'pass' THEN 3 ELSE 4 END"}
-    if (subject not in ("all","payment","legacy") or group not in groups or (profile and profile not in PROFILES)
+    if (subject not in ("all","payment","legacy","finance") or group not in groups or (profile and profile not in PROFILES)
             or max(len(query),len(title)) > 100 or order not in orders or direction not in ("asc","desc")
             or time_field not in ("updated","created") or view not in ("list","board") or verdict and verdict not in lanes):
         raise CaseError("台账筛选条件无效。", 400)
@@ -117,7 +117,7 @@ def inbox(store, workspace, owner, params):
     conditions, args = ["c.workspace=?"], [workspace]
     if not query and not title and subject!="legacy":
         conditions.append("NOT EXISTS (SELECT 1 FROM archived_demo_cases a WHERE a.case_id=c.id)")
-    if subject!="all":
+    if subject in ("legacy","payment"):
         conditions.append("c.payment_request IS NOT NULL" if subject=="payment" else "c.payment_request IS NULL")
     if owner:
         conditions.append("c.submitter=?")
@@ -138,16 +138,31 @@ def inbox(store, workspace, owner, params):
             args.append(value)
     if verdict:
         conditions.append(lanes[verdict])
-    source = f""" FROM (SELECT c.*, t.verdict,t.issues,t.risks,t.missing,s.decision,
-                        {CASE_WORKFLOW} AS workflow_status
-                        FROM cases c LEFT JOIN case_stats t ON t.case_id=c.id
-                        LEFT JOIN signoffs s ON s.case_id=c.id AND s.rev=c.rev) c
-                  WHERE """ + " AND ".join(conditions)
-    fields = """SELECT c.id,c.title,c.profile,c.created,c.updated,c.status,c.stage,c.progress,
-                c.message,c.rev,c.submitter_name,c.verdict,c.issues,c.risks,c.missing,c.decision,c.workflow_status,
+    tasks = f"""SELECT c.id,c.title,c.profile,c.created,c.updated,c.status,c.stage,c.progress,c.message,c.rev,
+                       c.workspace,c.submitter,c.submitter_name,c.payment_request,t.verdict,t.issues,t.risks,t.missing,
+                       s.decision,{CASE_WORKFLOW} AS workflow_status,'case' AS task_kind,NULL AS claim_total
+                FROM cases c LEFT JOIN case_stats t ON t.case_id=c.id
+                LEFT JOIN signoffs s ON s.case_id=c.id AND s.rev=c.rev"""
+    if subject=="finance":
+        tasks += " WHERE c.payment_request IS NOT NULL"
+        if view=="list" and owner is None:
+            tasks += """ UNION ALL SELECT r.id,v.title,'reimbursement',r.created,r.updated,
+                        CASE r.stage WHEN 'submitted' THEN 'ready' ELSE 'closed' END,r.stage,NULL,NULL,r.version,
+                        r.workspace,r.owner,r.applicant,NULL,NULL,NULL,NULL,NULL,
+                        CASE r.stage WHEN 'returned' THEN 'return' WHEN 'submitted' THEN NULL ELSE 'approve' END,
+                        CASE r.stage WHEN 'submitted' THEN 'pending_review' WHEN 'returned' THEN 'returned' ELSE 'approved' END,
+                        'reimbursement',v.total FROM reimbursements r JOIN reimbursement_versions v
+                        ON v.claim=r.id AND v.version=r.version"""
+    source = " FROM ("+tasks+") c WHERE " + " AND ".join(conditions)
+    file_count = "(SELECT count(*) FROM docs WHERE case_id=c.id)"
+    if subject=="finance" and view=="list" and owner is None:
+        file_count = """CASE WHEN c.task_kind='reimbursement' THEN
+                   (SELECT count(*) FROM reimbursement_files f JOIN reimbursement_versions v ON f.batch=v.batch WHERE v.claim=c.id)
+                   ELSE """ + file_count + " END"
+    fields = f"""SELECT c.id,c.title,c.profile,c.created,c.updated,c.status,c.stage,c.progress,
+                c.message,c.rev,c.submitter_name,c.verdict,c.issues,c.risks,c.missing,c.decision,c.workflow_status,c.task_kind,c.claim_total,
                 json_extract(c.payment_request,'$.payer') AS payer,json_extract(c.payment_request,'$.total') AS payment_total,
-                json_array_length(c.payment_request,'$.recipients') AS recipient_count,
-                (SELECT count(*) FROM docs WHERE case_id=c.id) AS files"""
+                json_array_length(c.payment_request,'$.recipients') AS recipient_count,{file_count} AS files"""
     scoped = source + " AND ("+groups[group]+")"
     pending_last = "(c.verdict IS NULL), " if order=="verdict" else ""
     ordered = f" ORDER BY {pending_last}{orders[order]} {direction},c.id LIMIT ? OFFSET ?"

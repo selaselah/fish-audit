@@ -33,8 +33,20 @@ export async function checkContractModules(ctx,wid) {
   const {nodeId}=await call('DOM.querySelector',{nodeId:dom.root.nodeId,selector:'#contract-create-form input[type=file]'});
   await call('DOM.setFileInputFiles',{nodeId,files:[resolve('frontend/showcase/contract.pdf')]});
   await click(q('#contract-create-form button[type=submit]'));
-  await wait(q('#contract-decision-form')+' && '+q('#contract-body h1')+'.textContent==="合成演练 · 独立合同"','manual contract appears without extracting');
+  await wait(q('.contract-policy-entry')+' && '+q('#contract-body h1')+'.textContent==="合成演练 · 独立合同"','contract registered under default company policy');
   const record=await evaluate('location.href'), sign=q('#contract-decision-form');
+  async function switchAccount(login,password) {
+    await evaluate('post("/api/auth/login",'+JSON.stringify({login,password})+').then(()=>Team.load()).then(()=>refresh())');
+  }
+  if (wid) {
+    const invitation=await evaluate('post('+JSON.stringify('/api/workspaces/'+wid+'/invites')+',{role:"legal"})');
+    const response=await fetch(root+'/api/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({login:'contract-walker',password:'synthetic-legal-17',name:'法务走查员',invite:invitation.token})});
+    assert.equal(response.status,201);
+    await switchAccount('contract-walker','synthetic-legal-17');
+  }
+  await wait(sign,'legal sign-off');
+  await evaluate(sign+'.closest("details").open=true');
   const docUrl=await evaluate(q('.contract-originals a')+'.href');
   assert.equal(await evaluate('fetch('+JSON.stringify(docUrl)+').then(r=>r.headers.get("Content-Type"))'),'application/pdf');
   await wait(q('.contract-page-frame img')+'?.naturalWidth>0','contract original rendered locally');
@@ -63,6 +75,7 @@ export async function checkContractModules(ctx,wid) {
   await wait(q('.contract-signed')+'?.innerText.includes("请与双方核对验收标准。")','human opinion recorded');
   await click(q('#contract-back'));
   await wait(q('.contract-register .tag')+'?.textContent==="已退回"','signed contract is in its own ledger');
+  if (wid) await switchAccount('point-walker','synthetic-point-17');
   await chooseWorkspace('payment','desk');
   assert.ok(await evaluate('!'+q('#payment-subnav')+'.hidden && '+q('#nav-rules')+'.getClientRects().length'));
   assert.equal(await payments(),before);

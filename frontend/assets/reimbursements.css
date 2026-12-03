@@ -1,0 +1,115 @@
+.company-persona {color:var(--muted,#515967);font-size:.82rem;white-space:nowrap}
+#desk-debug label {display:block;font-size:.75rem;color:var(--muted,#556070);margin:.3rem 0}
+#debug-persona {width:100%;min-width:10rem;margin-bottom:.5rem}
+#reimbursements {max-width:1440px;margin-inline:auto;padding-block:clamp(16px,2vw,32px);color:var(--ink,#192032)}
+#reimbursements h1 {font-size:clamp(1.6rem,2.6vw,2.2rem);line-height:1.22;margin:0;overflow-wrap:anywhere}
+#reimbursements h2 {font-size:1.02rem;margin:0 0 1rem}
+#reimbursements .panel {box-shadow:none;margin:0}
+.claim-heading,.claim-topline,.claim-toolbar,.claim-form-foot,.claim-actions,.claim-event-head,.claim-byline {display:flex;align-items:center;justify-content:space-between;gap:14px}
+.claim-heading {margin-bottom:20px;align-items:flex-start}
+.claim-heading>.button,.claim-status {flex-shrink:0}
+.claim-topline {margin-bottom:18px}
+.claim-byline,.claim-applicant {color:var(--muted,#596575);font-size:.83rem}
+.claim-byline {justify-content:flex-start;margin:-8px 0 18px}
+.claim-back,.claim-secondary-link {font-size:.89rem}
+.claim-secondary-link {display:inline-block;margin-top:1rem}
+.claim-ledger {padding:0!important;overflow:hidden}
+.claim-toolbar {padding:14px 18px;flex-wrap:wrap;border-bottom:1px solid #dce1ea}
+.claim-filters,.claim-line-tabs {display:flex;align-items:center;gap:4px;overflow-x:auto;min-width:0}
+.claim-filters a,.claim-line-tabs button {white-space:nowrap;border:0;border-radius:6px;text-decoration:none;color:#455168;background:transparent;padding:8px 10px;font-size:.87rem}
+.claim-filters span {font-size:.76rem;margin-left:6px;font-variant-numeric:tabular-nums}
+.claim-filters [aria-current=page],.claim-line-tabs [aria-selected=true] {color:#234e9b;background:#eaf1ff;font-weight:650}
+.claim-search {display:flex;align-items:center;gap:6px;margin:0}
+.claim-search input {min-width:0;width:13rem}
+.claim-row {display:grid;grid-template-columns:minmax(14rem,2.3fr) minmax(5rem,.8fr) minmax(6rem,.8fr) minmax(4rem,.6fr) minmax(8rem,1fr);align-items:center;gap:14px;padding:14px 20px;text-decoration:none!important;color:inherit!important;border-bottom:1px solid #e5e8ee}
+.claim-row:last-child {border:0}
+a.claim-row:hover,a.claim-row:focus-visible {background:#f4f7fe}
+.claim-labels {background:#f6f7fa;font-size:.78rem;color:#586477!important;padding-block:10px}
+.claim-name {display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.claim-name small,.claim-updated,.claim-who {font-size:.82rem}
+.claim-amount,.claim-total,.claim-meta dd:first-child {font-variant-numeric:tabular-nums}
+.claim-status {display:inline-flex;align-items:center;gap:6px;border-radius:5px;background:#edf2fc;color:#295299;font-size:.8rem;font-weight:600;width:fit-content;padding:4px 9px}
+.claim-status::before {content:'';background:currentColor;border-radius:50%;width:6px;height:6px}
+.claim-returned {color:#97471a;background:#fcf1e9}
+.claim-approved {color:#5c4391;background:#f0edfa}
+.claim-paid {color:#23665a;background:#e6f3ed}
+.claim-empty {text-align:center;padding:clamp(30px,7vw,86px) 18px}
+.claim-empty i {color:#506988;font-size:1.6rem;display:inline-block;margin-bottom:13px}
+.claim-empty p {margin-bottom:0}
+.claim-meta {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid #dce1ea;border-radius:9px;background:white;margin:0 0 18px}
+.claim-meta>div {padding:15px 18px;min-width:0}
+.claim-meta dt,.claim-source-control>span {font-size:.81rem;color:#5c6574}
+.claim-meta dd {margin:5px 0 0;overflow-wrap:anywhere;font-weight:600}
+.claim-meta>div:first-child dd {font-size:1.1rem;font-variant-numeric:tabular-nums}
+.claim-columns {display:grid;grid-template-columns:minmax(0,1.8fr) minmax(280px,1fr);align-items:start;gap:16px}
+.claim-side,.claim-pick-list,.claim-edit-lines {display:grid;gap:12px;min-width:0}
+.claim-history {list-style:none;margin:0;padding:0}
+.claim-history li {border-left:2px solid #d7dfeb;padding:0 0 16px 13px;margin-left:3px}
+.claim-history li:last-child {padding-bottom:0}
+.claim-history li p {white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0}
+.claim-history time,.claim-history a {font-size:.77rem;color:#526078}
+.claim-event-head,.claim-actions {flex-wrap:wrap}
+.claim-actions {justify-content:flex-end;margin-top:12px}
+.claim-decision textarea,.claim-form textarea {width:100%;box-sizing:border-box}
+.claim-return-notice {border-color:#e4c7ad}
+.claim-return-notice p {white-space:pre-wrap}
+.claim-line-tabs {border-bottom:1px solid #dce1ea;padding-bottom:8px}
+.claim-line-info,.claim-original {display:flex;align-items:center;gap:12px;padding:14px 0}
+.claim-line-info strong:first-child,.claim-original .claim-name {flex:1;overflow-wrap:anywhere}
+.claim-line-info time,.claim-support details {font-size:.8rem;color:#556173}
+.claim-support {border-top:1px solid #e3e7ef}
+.claim-support code {overflow-wrap:anywhere}
+.claim-support summary {cursor:pointer}
+.claim-viewer iframe,.claim-viewer img {width:100%;margin-top:10px;border:1px solid #dce1ea}
+.claim-viewer iframe {height:clamp(290px,54vh,680px)}
+.claim-viewer img {height:auto;max-height:65vh;object-fit:contain}
+.claim-viewer:not(:empty) {margin-top:16px}
+.claim-form {display:grid;gap:20px}
+.claim-form-top {display:grid;grid-template-columns:2fr 1fr;gap:14px}
+.claim-form-section {border-top:1px solid #e0e4ec;padding-top:16px}
+.claim-form input,.claim-form select {max-width:100%;min-width:0;box-sizing:border-box}
+.claim-form label,.claim-source-control {display:grid;align-content:start;gap:5px;min-width:0;font-size:.86rem}
+.claim-file-list {display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.claim-file-chip {display:inline-flex;align-items:center;gap:10px;padding:4px 9px;background:#f2f5f9;border-radius:5px;font-size:.84rem;overflow-wrap:anywhere}
+.claim-file-chip button {font-size:.75rem}
+.claim-edit-row {display:grid;grid-template-columns:22px minmax(8rem,2fr) minmax(9rem,1fr) minmax(5.5rem,.7fr) minmax(7rem,1fr) auto;align-items:center;gap:10px}
+.claim-index {color:#657287;font-variant-numeric:tabular-nums}
+.claim-pick {position:relative}
+.claim-pick summary {cursor:pointer;font-size:.85rem;padding:8px 9px;border:1px solid #cdd4df;border-radius:6px;background:white}
+.claim-pick-list {position:absolute;z-index:3;min-width:min(240px,70vw);right:0;max-height:230px;overflow:auto;border:1px solid #d6dce5;background:white;border-radius:6px;padding:10px;box-shadow:0 4px 16px #24344a19}
+.claim-pick-list label {display:flex;align-items:center;overflow-wrap:anywhere}
+.claim-form-foot {border-top:1px solid #dce1ea;padding-top:16px}
+.claim-total {font-weight:700;font-size:1.15rem}
+.claim-error {color:#a32e2e;margin:0}
+.claim-error:empty {display:none}
+@media(max-width:850px) {
+  .claim-edit-row {grid-template-columns:22px 1fr 1fr;align-items:end;border-bottom:1px solid #e1e5ee;padding-bottom:12px}
+  .claim-edit-row>label:nth-child(4) {grid-column:2}
+  .claim-edit-row>button {grid-column:3;justify-self:end}
+  .claim-columns {grid-template-columns:minmax(0,1.3fr) minmax(230px,1fr)}
+  .claim-row {grid-template-columns:minmax(10rem,1.8fr) 1fr 1fr auto}
+  .claim-updated,.claim-labels span:last-child {display:none}
+}
+@media(max-width:650px) {
+  .company-persona {font-size:.72rem}
+  .claim-heading {gap:8px;margin-bottom:15px}
+  .claim-toolbar {display:grid;padding:10px;gap:8px}
+  .claim-filters {max-width:100%}
+  .claim-filters a {padding:7px}
+  .claim-search input {width:auto;flex:1}
+  .claim-row {grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:12px}
+  .claim-row .claim-name {grid-column:1;grid-row:1}
+  .claim-row .claim-amount {grid-column:2;grid-row:1}
+  .claim-row .claim-status {grid-column:2;justify-self:end}
+  .claim-labels {display:none}
+  .claim-columns,.claim-form-top {grid-template-columns:1fr}
+  .claim-meta {grid-template-columns:1fr 1fr}
+  .claim-meta>div {padding:9px 12px}
+  .claim-line-info {flex-wrap:wrap}
+  .claim-line-info time {margin-left:auto}
+  .claim-event-head {gap:5px}
+  .claim-pick-list {right:0}
+}
+
+.claim-history a {display:block;width:fit-content;margin-top:4px}
+.claim-ledger-open {font-size:.78rem;white-space:nowrap;justify-self:end}

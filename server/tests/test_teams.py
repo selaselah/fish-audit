@@ -147,6 +147,8 @@ class EnterpriseFlow(unittest.TestCase):
         external,other,oh=self.register("contract-outside")
         invite=admin.post(f"/api/workspaces/{wid}/invites",headers=ah,json={"role":"employee"}).json
         employee,_,eh=self.register("contract-author",invite=invite["token"])
+        legal_invite=admin.post(f"/api/workspaces/{wid}/invites",headers=ah,json={"role":"legal"}).json
+        legal,_,lh=self.register("contract-legal",invite=legal_invite["token"])
         base=f"/api/w/{wid}/contract-reviews"
         def form():
             return {"title":"演练协议","files":(io.BytesIO(self.source),"原件.jpg")}
@@ -164,8 +166,9 @@ class EnterpriseFlow(unittest.TestCase):
         self.assertEqual(employee.post(url+"/decision",headers=eh,json={}).status_code,403)
         self.assertEqual(admin.post(url+"/decision",json={}).status_code,403)
         decision={"decision":"approve","document":"d01","sha256":detail["documents"][0]["sha256"],"note":"已查阅演练原件。"}
-        self.assertEqual(admin.post(url+"/decision",headers=ah,json=decision).status_code,200)
-        self.assertEqual(employee.get(url).json["reviewer"],"contract-admin")
+        self.assertEqual(admin.post(url+"/decision",headers=ah,json=decision).status_code,403)
+        self.assertEqual(legal.post(url+"/decision",headers=lh,json=decision).status_code,200)
+        self.assertEqual(employee.get(url).json["reviewer"],"contract-legal")
         usage=admin.get(f"/api/workspaces/{wid}/team").json["usage"]
         self.assertEqual((usage["active_cases"],usage["monthly_cases"],usage["requests"],usage["storage_bytes"]),(0,0,0,2*len(self.source)))
         self.assertEqual(admin.get(f"/api/w/{wid}/inbox?object=payment").json["total"],0)

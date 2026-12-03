@@ -20,7 +20,7 @@ const ContractReviews = (() => {
     form.reset();
     createKey=crypto.randomUUID();
     const name=form.elements.submitter_name;
-    name.value=Team.session?.user?.name || '';
+    name.value=Team.current?Team.session.user.name:Team.localNames.legal;
     name.readOnly=Boolean(Team.current);
     $('#contract-create-error').textContent='';
     $('#contract-upload-dialog').showModal();
@@ -44,7 +44,7 @@ const ContractReviews = (() => {
     target.replaceChildren();pager.replaceChildren();
     if (!data.contracts.length) {
       target.append(box('contract-empty',glyph('journal-text'),el('h2',query || status!=='all'?'没有匹配的合同':'尚未登记合同'),
-        el('p',query || status!=='all'?'可更换查询条件。':'登记原件后，可在这里查阅并签收。','muted')));
+        el('p',query || status!=='all'?'可更换查询条件。':'登记原件时默认通过，可在此查阅合同及处理记录。','muted')));
       return;
     }
     const ul=el('ul','','contract-register');
@@ -123,14 +123,15 @@ const ContractReviews = (() => {
   }
   function signoff(data,base,reader) {
     const panel=el('section','','panel contract-signoff');
-    panel.append(el('h2','人工审核意见'));
-    if (data.decision) {
-      const source=data.documents.find(doc=>doc.id===data.basis.document);
+    panel.append(el('h2','合同处理记录'));
+    if (data.registration_policy) panel.append(box('contract-policy-entry',el('strong','登记时默认通过'),el('p','公司合同登记策略 · '+time(data.created),'muted')));
+    if (data.decision && !data.automatic) {
+      const source=data.documents.find(doc=>doc.id===data.basis?.document);
       const record=box('contract-signed',badge(data.decision),el('p',data.note),el('small',data.reviewer+' · '+time(data.signed_at),'muted'));
       if (source) record.append(box('contract-basis',el('strong','所据原件'),el('span',source.name+(data.basis.location?' · '+data.basis.location:'')),attachment(source,base)));
       panel.append(record);return panel;
     }
-    if (!data.can_review) {panel.append(el('p','已提交，等待审核人查阅原件。','muted'));return panel;}
+    if (!data.can_review) {if (!data.decision) panel.append(el('p','等待法务查阅原件。','muted'));return panel;}
     const form=el('form');form.id='contract-decision-form';
     function field(labelText,input) {
       const label=el('label',labelText);label.append(input);return label;
@@ -143,7 +144,7 @@ const ContractReviews = (() => {
     file.addEventListener('change',()=>reader.choose(file.value));
     const locator=el('input');locator.name='location';locator.maxLength=180;locator.placeholder='例如 第 3 页第 5 条';
     const person=el('input');person.name='reviewer';person.maxLength=50;person.required=true;
-    person.value=Team.session?.user?.name || '';person.readOnly=Boolean(Team.current);
+    person.value=Team.current?Team.session.user.name:Team.localNames.legal;person.readOnly=Boolean(Team.current);
     const note=el('textarea');note.name='note';note.required=true;note.maxLength=2000;note.rows=3;
     const submit=el('button','签收合同','primary');submit.type='submit';submit.id='contract-sign';
     const error=el('p','','contract-error');error.setAttribute('role','alert');
@@ -163,7 +164,7 @@ const ContractReviews = (() => {
         if (problem.status===409 && current===data) await refresh();
       } finally {submit.disabled=false;}
     });
-    panel.append(form);return panel;
+    panel.append(data.automatic?fold('补充法务签收意见',form):form);return panel;
   }
   async function detail(id,epoch) {
     const base=endpoint()+'/'+id;

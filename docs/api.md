@@ -1075,3 +1075,19 @@ H04/H05 继续返回原有的 `warranty_check` 和逐单期间状态。v3、v4 �
 合同生效、验收质量和各期约定各有自己的判断。涉及受限付款的实际时点和分笔合计暂缓计算。单笔全额核对保留可独立查验的合同、账户和主体。新历史付款检索复读旧回单的归档文字层，签发时的证据和程序继续保留在原版底稿中。
 
 规则 `2026.11.26.26` 将上述原行纳入人工通过前的原件校验。单独的付款申请也会核对原件、页图和证据版次，并在写入签收决定时再次核对。早于结论复算机制的银行底稿如记载受理限定，重新申请通过时也会提示重审。[核验记录](interaction-design/verification.md#扣款凭证的正文与页脚)
+
+### 员工报销与财务审核
+
+企业接口使用 `/api/w/<wid>`，本机演示使用 `/api`。企业写入带会话 CSRF 令牌。报销申请和财务操作支持 `Idempotency-Key`，同一账号使用同一编号重试可取回原结果。同一编号提交不同内容返回 409。
+
+| 操作 | 路径 | 说明 |
+| --- | --- | --- |
+| 报销台账 | `GET /reimbursements/mine` 或 `/reimbursements/review` | 员工仅见本人，财务可按企业查看。支持 stage、q、page 和按状态计数 |
+| 提交报销 | `POST /reimbursements/mine` | multipart 字段 title、department、lines 和一个或多个 files。每条费用填 description、spent_on、amount 和 evidence。新附件按上传顺序引用为 new/d01、new/d02 |
+| 详情与原件 | `GET /reimbursements/<portal>/<id>` | v 可读取历史提交。原件在 documents 对应的 ref 地址，支持下载和摘要核验 |
+| 补件重提 | `POST /reimbursements/mine/<id>/resubmit` | 退回后提供 version 和完整新表单，可追加 files、沿用旧 ref，note 可选 |
+| 财务决定 | `POST /reimbursements/review/<id>/decision` | JSON 包含 version、action、note。return 须说明原因，approve 进入待付款，pay 须登记付款凭据号或备注 |
+| 统一审核台账 | `GET /inbox?object=finance` | 列表合并付款和报销后排序、计数、分页。task_kind 为 reimbursement 时进入报销原单。按 AI 建议分组展示付款任务 |
+| 本机调试身份 | `POST /api/local/review-identity` | role 为 auditor 或 admin。企业访问时不提供此接口 |
+
+报销以人民币元填写，服务端按十进制汇总。付款登记记录实际经办人、时间和凭据说明。企业账号不能对自己的报销签字，即使该员工已调任财务或负责人。合同登记策略标识为 `contract-registration-pass/v1`，历史的人工签收依据仍可查阅。

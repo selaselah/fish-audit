@@ -61,7 +61,7 @@ const PeerReview = {
     payment.replaceChildren();
     if (request) payment.append(PaymentApplication.summary(request));
     if (pending.length) payment.append(PaymentReviewLog.notice(pending,'peer-dialog'));
-    $('#peer-reviewer').value = Team.current ? Team.session.user.name : '';
+    $('#peer-reviewer').value = Team.reviewerName();
     $('#peer-reviewer').readOnly = !!Team.current;
     const list = $('#peer-findings'); list.replaceChildren();
     const found = bundle.report.findings;

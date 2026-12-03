@@ -15,7 +15,7 @@ from payment_quality import FORMAT as QUALITY_FORMAT, OPEN_FORMAT
 from storage import encode, stamp
 
 
-SCREENS = {"home", "desk", "apply", "case", "rules", "library", "team", "account", "contracts", "contract"}
+SCREENS = {"home", "desk", "apply", "case", "rules", "library", "team", "account", "contracts", "contract", "reimbursements"}
 HOME_PARAMS = {"scene", "slip", "copy", "edition", "batch", "record", "pdf", "carrier", "term", "agreement"}
 CASE_PARAMS = {"view", "stage", "instrument", "receipt", "ticket", "call", "agreement", "acceptance", "finding", "fact", "prior", "entry", "filing", "part", "preview"}
 PREVIEW_REF = re.compile(r"(d[0-9]{2,8})/p([1-9][0-9]{0,7})(?:/([ft][1-9][0-9]{0,7}|h[a-f0-9]{12}))?")
@@ -50,6 +50,11 @@ def check_context(value):
     patterns = {"anchor": r"[a-zA-Z][a-zA-Z0-9_-]{0,95}", "dialog": r"[a-z][a-z0-9-]{0,40}"}
     if screen == "home":
         patterns["section"] = r"main|sample|payments|workflow|start"
+    if screen == "reimbursements":
+        patterns.update(portal=r"mine|review",claim_id=r"[a-f0-9]{32}",form=r"new|edit",
+                        version=r"[1-9][0-9]{0,6}",stage=r"submitted|returned|approved|paid")
+        if value.get("portal") not in ("mine","review"):
+            raise CaseError("请选择意见所指的报销入口。",400)
     if screen in {"desk", "apply"}:
         patterns["intake"] = r"contract|purchase|travel|payment"
     if screen == "desk":
@@ -445,7 +450,7 @@ def append_reply(store, workspace, author, ident, data, *, agent_status=None, se
         return note_row(note, replies), 201
 
 
-def save_note(store, workspace, author, role, data):
+def save_note(store, workspace, author, role, data, *, local_claim_owner=None):
     ident, text = data.get("id"), data.get("text")
     if not isinstance(ident, str) or not re.fullmatch(r"[a-f0-9]{32}", ident):
         raise CaseError("走查记录编号无效。", 400)
@@ -453,6 +458,19 @@ def save_note(store, workspace, author, role, data):
         raise CaseError("请填写 1 到 2000 字的修改意见。", 400)
     text = text.strip()
     context = check_context(data.get("context"))
+    if context["screen"] == "reimbursements":
+        mine = context["portal"]=="mine"
+        if workspace!="local" and (role!="employee" if mine else role not in ("auditor","admin")):
+            raise CaseError("无权记录这个报销入口的意见。",403)
+        if "claim_id" in context:
+            owner = local_claim_owner if workspace=="local" else author
+            with store.connect() as db:
+                where = "workspace=? AND id=?" + (" AND owner=?" if mine else "")
+                args = (workspace,context["claim_id"],owner) if mine else (workspace,context["claim_id"])
+                if not db.execute("SELECT 1 FROM reimbursements WHERE "+where,args).fetchone():
+                    raise CaseError("找不到意见所指的报销单。",404)
+    if role=="legal" and "case_id" in context:
+        raise CaseError("法务账号无法访问付款底稿。",403)
     if "contract_id" in context:
         from contract_reviews import owned_contract
         with store.connect() as db:

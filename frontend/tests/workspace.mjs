@@ -80,6 +80,7 @@ const sampleDesk = process.argv.includes('--sample-desk');
 const product = process.argv.includes('--product');
 const publicRelease=process.argv.includes('--public-release');
 const walkthroughLocal=process.argv.includes('--walkthrough-local');
+const companyLocal=process.argv.includes('--company-local'),companyTeam=process.argv.includes('--company-team');
 const itemized=process.argv.includes('--itemized-payment');
 const walkthroughTeam=process.argv.includes('--walkthrough-team');
 const publicPurchase=process.argv.includes('--public-purchase-preview');
@@ -254,7 +255,7 @@ try {
     else pointWorkspace=JSON.parse(result);
   }
   if (!seeded) start(process.env.AUDIT_PYTHON || 'server/.venv/bin/python', ['server/main.py'], {...process.env,
-    PORT:String(port), AUDIT_BIND:'127.0.0.1', AUDIT_ACCESS_MODE:walkthroughLocal || itemized?'local':'saas', AUDIT_PUBLIC_ORIGIN:walkthroughLocal || itemized?'':root,
+    PORT:String(port), AUDIT_BIND:'127.0.0.1', AUDIT_ACCESS_MODE:walkthroughLocal || itemized || companyLocal?'local':'saas', AUDIT_PUBLIC_ORIGIN:walkthroughLocal || itemized || companyLocal?'':root,
     AUDIT_DATA_DIR:join(scratch, 'data')});
   await until(async () => (await fetch(root+'/api/health')).ok,'service');
   const chrome = process.env.CHROME_BIN || (process.platform === 'darwin'
@@ -311,6 +312,10 @@ try {
       const {checkPaymentChatProgress}=await import('./payment-chat.mjs');
       await checkPaymentChatProgress({root,call,evaluate,wait});
     }
+  } else if (companyLocal || companyTeam) {
+    assert.ok(!seeded && !['8000','8010'].includes(new URL(root).port));
+    const {checkCompanySystems}=await import('./company-systems.mjs');
+    await checkCompanySystems({root,call,evaluate,wait},companyTeam);
   } else if (itemized) {
     const {checkPaymentExpenses}=await import('./payment-expenses.mjs');
     await checkPaymentExpenses({root,call,evaluate,wait},itemizedCase);

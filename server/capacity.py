@@ -60,6 +60,10 @@ def storage_bytes(db, workspace):
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='contract_files'").fetchone():
         size += db.execute("""SELECT coalesce(sum(d.size),0) FROM contract_files d JOIN contract_reviews c ON c.id=d.contract_id
                               WHERE c.workspace=?""",(workspace,)).fetchone()[0]
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='reimbursement_files'").fetchone():
+        size += db.execute("""SELECT coalesce(sum(f.size),0) FROM reimbursement_files f
+                              JOIN reimbursement_versions v ON v.batch=f.batch JOIN reimbursements c ON c.id=v.claim
+                              WHERE c.workspace=?""",(workspace,)).fetchone()[0]
     return size
 
 
