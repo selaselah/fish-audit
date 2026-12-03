@@ -7,5 +7,31 @@
 .review-entry-title time,.review-entries small { color:var(--muted); font-size:.82rem; }
 .review-entries p { margin:4px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
 #finding-review-dialog { width:min(460px,94vw); }
+#finding-review-sources:not([hidden]) { display:grid; gap:5px; min-width:0; }
+#finding-source-choice { width:100%; min-width:0; text-overflow:ellipsis; }
+.review-source-list { display:grid; gap:6px; max-height:28dvh; overflow:auto; }
+.review-source { display:grid; grid-template-columns:minmax(0,1fr) auto; position:relative; gap:2px 6px; padding:8px 10px;
+  border:1px solid var(--line,#d5dce7); border-radius:6px; background:#f7f9fc; color:#28374c; font-size:.8rem; }
+.review-source > strong,.review-source-link,.review-source blockquote { grid-column:1; overflow-wrap:anywhere; }
+.review-source-link { width:fit-content; color:var(--accent,#2851c5); text-underline-offset:2px; }
+.review-source > button { grid-area:1/2/3/3; align-self:start; }
+.review-source-hashes { grid-column:1/-1; color:var(--muted,#56637a); font-size:.74rem; }
+.review-source-hashes summary { width:fit-content; cursor:pointer; }
+.review-source-hashes dl { margin:4px 0; }
+.review-source-hashes dt { margin-top:4px; font-weight:600; }
+.review-source-hashes dd { margin:0; font-family:monospace; overflow-wrap:anywhere; user-select:all; }
+.review-source blockquote { margin:3px 0 0; padding-inline-start:7px; border-inline-start:2px solid #b3c7e4; white-space:pre-wrap; }
+.review-source-receipt { width:100%; min-width:0; margin-block:4px; }
+.review-source-receipt > summary { width:fit-content; cursor:pointer; font-size:.8rem; color:var(--accent,#2851c5); }
+.review-source-receipt .review-source { margin-top:5px; }
+.finding-history { width:100%; min-width:0; }
+.finding-history > summary { cursor:pointer; font-size:.8rem; font-weight:600; }
+.finding-history .review-entries { margin:2px 0; }
+.finding-history .review-entries li { padding:6px 0; }
+.finding-history .review-entry-title { font-size:.78rem; }
+@media(max-width:620px) {
+  #finding-review-dialog { max-height:90dvh; overflow:auto; }
+  #finding-source-choice,.review-source-list button { min-height:44px; }
+}
 .reviewed-mark { display:inline-block; margin-inline-start:8px; color:var(--accent); font-weight:500; white-space:nowrap; }
 .review-gate { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; margin:8px 0; }

@@ -9,6 +9,7 @@ from config import CaseError, RULE_VERSION
 from controls import execute
 from graph import build_graph
 import payment_expenses as expenses
+import payment_review_log
 from payment_request import PROFILE, attach, checksum, normalize, verify
 from payment_rows import locations
 from walkthrough import verify_expense_line
@@ -41,6 +42,25 @@ def paper(*, printed=PRINTED, items=None, total="5200", seller=SELLER, image=Fal
 
 
 class PaymentExpenseTests(unittest.TestCase):
+    def test_legacy_review_entries_retain_their_signed_bytes_after_upgrade(self):
+        from storage import encode
+        db=sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.row_factory=sqlite3.Row
+        db.execute("""CREATE TABLE payment_review_entries(seq INTEGER PRIMARY KEY,case_id,rev,report_hash,request_key,
+                   finding,action,note,reviewer,actor,created)""")
+        fingerprint="a"*64
+        db.execute("INSERT INTO payment_review_entries VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                   (1,"case",1,fingerprint,"old-entry-key","","note","已核对原件","经办人",None,"2026-11-01T00:00:00+00:00"))
+        rows=db.execute("SELECT seq,finding,action,note,reviewer,actor,created FROM payment_review_entries").fetchall()
+        previous={"case_id":"case","rev":1,"sha256":fingerprint,"entries":[dict(r) for r in rows]}
+        signed=hashlib.sha256(encode(previous).encode()).hexdigest()
+        for _ in range(2):
+            payment_review_log.install(db)
+            restored=payment_review_log.archive(db,"case",1,fingerprint)
+            self.assertEqual(hashlib.sha256(encode(restored).encode()).hexdigest(),signed)
+            self.assertNotIn("sources",restored["entries"][0])
+
     def test_feedback_checks_the_issued_fee_and_original_page_digest(self):
         originals = {"original.pdf":b"original document","1.jpg":b"rendered invoice page"}
         hashes = [hashlib.sha256(data).hexdigest() for data in originals.values()]

@@ -67,11 +67,19 @@
 
 `GET /api/cases/{id}/reports/{rev}/review-log` 返回本版底稿摘要、各项最近复核状态及最近 40 条记录。用末条的序号作为 `?before=序号` 可向前翻页。企业路径沿用工作区前缀。复核签收版可读到转交底稿上的完整处理记录。
 
+传入 `?finding={检查编号}` 可单独翻阅该项的说明、复核和重开记录，支持同时传 `before`。响应的 `counts` 按检查编号统计人工记录条数，`states` 保留最近一次复核或重开的状态。
+
+`GET /api/cases/{id}/reports/{rev}/review-sources?finding={检查编号}` 返回这项检查可引用的原件、来源底稿的 `rev`、`sha256` 和单次选取上限 `limit`。逐项 POST 可传 `sources` 数组。普通原页或字段传 `{"ref":"…"}`，费用发票的行或表头传 `{"ref":"…","expense":"…"}`。一次最多八处。引用归属、原文、文件名、页行和摘要均由服务端从该版底稿及原件核对。整笔备注沿用文本记录。
+
+处理记录中的 `sources` 存放 `payment-review-citation/v1` 快照。每项保留原件及页图 SHA-256，可定位的原行还包括页文字 SHA-256、物理行号和原文。合同、验收字段及整页凭证用 `/workpaper/{id}?rev={rev}&review_finding={检查编号}&review_ref={引用}` 回访。唯一归属某付款行的凭证另带 `payrow`。费用原行沿用含 `expense`、`expense_rule` 和 `walkraw` 的原件链接。第二人签收后，凭证仍指向当时核过的来源版本。
+
 质检清单读取同版报告的 `findings` 和 `review_log`。付款工作台的原件链接使用 `/workpaper/{id}?rev={rev}&walktab=report&preview={ref}`，可加 `payrow` 指定原始付款行。企业使用 `/w/{wid}/workpaper/{id}`。页引用与字段引用分别定位整页和具体读数。字段型走查意见会核对版次、所属付款行、页和原行。
 
 `POST` 同一地址追加处理。传入 `key`（一次提交的唯一编号）、`sha256`、`action`（`review`、`reopen` 或 `note`）、`finding`、`expected`（上次复核或重开的序号，首次为 0）及 `note`。整笔备注的 `finding` 为空字符串。本机填写 `reviewer`，企业使用当前审计账号。新记录返回 201，原样重试返回 200，版本或复核状态落后返回 409。
 
 所有收款行和整笔范围内的风险、问题、缺件都须完成人工复核才能通过。退回或转交可带着未处理项提交。最终签收绑定处理记录摘要，证据包在 `review/entries.json` 保存逐项记录，与原底稿、原判定和签收摘要一起校验。
+
+保存带引证的记录和作出最终决定时，服务端重新校验相应原件、页图及所引原行。材料与底稿不一致时返回 409。从网页下载签收证据包后，`python server/verify.py <证据包.zip> --rules` 可离线校验原件、人工所引原文及签收摘要，并复算随当前安装提供的规则。
 
 ### 付款底稿追问
 

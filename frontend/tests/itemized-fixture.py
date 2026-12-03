@@ -8,15 +8,23 @@ import sys
 root=Path(__file__).resolve().parents[2]
 sys.path[:0]=[str(root/"server"),str(root/"docs"/"samples")]
 from itemized_payment import generate, TITLE, REFERENCE, INVOICE
-from generate import BUYER, SELLER
+from generate import BUYER, SELLER, draw_pdf_page, embedded_font
+from reportlab.pdfgen import canvas
 from jobs import Worker
 from main import create_app
 from storage import Store
 
-def extract(_):
-    readings=[("invoice","增值税普通发票","增值税普通发票"),("invoice_id",INVOICE,"发票号码："+INVOICE),
-              ("buyer",BUYER,"采购方："+BUYER),("seller",SELLER,"供应方："+SELLER),("contract_id",REFERENCE,"合同编号："+REFERENCE),
-              ("total","4,900.00","含税总额：4,900.00")]
+parties=[("buyer","采购方",BUYER),("seller","供应方",SELLER),("contract_id","合同编号",REFERENCE),
+         ("total","含税总额","4,900.00"),("currency","币种","人民币"),("unit","金额单位","元")]
+contract=[*parties,("payment_term","结算条款","验收合格后一次性全额结算"),("effect_clause","生效条件","双方签字盖章后生效"),
+          ("buyer_signature","甲方签署栏","已签字盖章"),("seller_signature","乙方签署栏","待盖章")]
+acceptance=[*parties,("acceptance_result","验收结论","不合格，安装待整改")]
+documents={"d01":("invoice","增值税普通发票",[*parties,("invoice_id","发票号码",INVOICE)]),
+           "d02":("contract","设备采购合同",contract),"d03":("acceptance","设备验收单",acceptance)}
+
+def extract(page):
+    kind,title,items=documents[page.parent.name]
+    readings=[(kind,title,title),*((field,value,label+"："+value) for field,label,value in items)]
     facts=[{"field":k,"value":v,"quote":q,"region":"top"} for k,v,q in readings]
     out={"quality":"readable","facts":facts}
     return out, {"model":"fixture","output":out,"check":{"model":"fixture","output":{"checks":[
@@ -24,6 +32,14 @@ def extract(_):
 
 folder=Path(sys.argv[1])
 req,path=generate(folder.parent/"invoice")
+files=[(BytesIO(path.read_bytes()),path.name)]
+for _,title,items in (documents["d02"],documents["d03"]):
+    pdf=BytesIO()
+    sheet=canvas.Canvas(pdf,pagesize=(595,842),invariant=1)
+    draw_pdf_page(sheet,title,[(label,value) for _,label,value in items],font=embedded_font("ExpenseReviewSources"),spacing=29)
+    sheet.save()
+    pdf.seek(0)
+    files.append((pdf,title+".pdf"))
 store=Store(folder)
 worker=Worker(store,extract,lambda graph,findings:([],{"model":"fixture","output":{"followups":[]}}))
 app=create_app(store,worker)
@@ -33,26 +49,26 @@ prefix="/api"
 workspace=None
 headers={"Idempotency-Key":"single-itemized-payment-browser"}
 review_headers={}
-def register(login,invite=None):
+def register(login,name,invite=None):
     account=app.test_client()
-    result=account.post("/api/auth/register",json={"login":login,"name":login,"password":"synthetic-expenses-17",
+    result=account.post("/api/auth/register",json={"login":login,"name":name,"password":"synthetic-expenses-17",
                         "workspace":"费用行验收企业","invite":invite})
     assert result.status_code==201,result.json
     return account,result.json["selected"],{"X-CSRF-Token":result.json["csrf"]}
 
 if team:
-    admin,workspace,admin_headers=register("expense-admin")
+    admin,workspace,admin_headers=register("expense-admin","演练负责人陆宁")
     prefix+="/w/"+workspace
     members={}
-    for role in ("employee","auditor","legal"):
+    for role,name in (("employee","演练员工林悦"),("auditor","演练财务陈珂"),("legal","演练法务许衡")):
         response=admin.post("/api/workspaces/"+workspace+"/invites",headers=admin_headers,json={"role":role})
         assert response.status_code==201,response.json
-        members[role]=register("expense-"+role,response.json["token"])
+        members[role]=register("expense-"+role,name,response.json["token"])
     submitter,_,employee_headers=members["employee"]
     client,_,review_headers=members["auditor"]
     headers.update(employee_headers)
 form={"title":TITLE,"submitter_department":"演练财务部","payment_request":json.dumps(req),
-      "files":(BytesIO(path.read_bytes()),path.name)}
+      "files":files}
 if not team:
     form["submitter_name"]="演练人员"
 post=submitter.post(prefix+"/payment-requests",headers=headers,data=form)
@@ -72,11 +88,15 @@ if team:
     context={"screen":"case","case_id":cid,"rev":1,"tab":"report","payrow":"1","expense":fee["key"],
              "expense_rule":fee["checks"][1],"dialog":"page-dialog","doc":source["doc"],"page":source["page"],"line":source["line"],
              "raw_ref":f"expense-item/{source['doc']}/p{source['page']}/l{source['line']}"}
-    outside=register("expense-outside")
+    outside=register("expense-outside","演练外部账号")
     for account,wid,csrf in [members["employee"],members["legal"],outside]:
         base="/api/w/"+wid
         expected=403 if wid==workspace else 404
         assert account.get(base+report_url).status_code==expected
+        assert account.get(base+report_url+"/review-sources",query_string={"finding":fee["checks"][1]}).status_code==expected
+        mark={"key":"restricted-source-review","sha256":result["sha256"],"finding":fee["checks"][1],"action":"note","expected":0,
+              "note":"合成凭证","sources":[{"expense":fee["key"],"ref":context["raw_ref"]}]}
+        assert account.post(base+report_url+"/review-log",headers=csrf,json=mark).status_code==expected
         reply=account.post(base+"/walkthrough",headers=csrf,json={"id":"a"*32,"text":"测试费用引文","context":context})
         assert reply.status_code==expected,(reply.status_code,reply.json)
     assert admin.get(prefix+report_url).status_code==200

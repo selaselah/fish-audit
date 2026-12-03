@@ -80,6 +80,7 @@ from work_progress import checkpoints, install as install_progress, set_activity
 from workbench import prepare_index, project
 import payment_request as payment_instructions
 import payment_review_log
+import payment_review_sources
 import payment_expense_period
 
 
@@ -1271,7 +1272,10 @@ class Store:
             if row:
                 log=payment_review_log.archive(db,case_id,source_rev,row["hash"])
                 try:
-                    payment_review_log.verify_archive(log,json.loads(row["content"]),source_rev,row["hash"],approved=signoff["decision"]=="approve")
+                    paper=json.loads(row["content"])
+                    cited=payment_review_log.verify_archive(log,paper,source_rev,row["hash"],approved=signoff["decision"]=="approve")
+                    if cited:
+                        payment_review_sources.verify_files(db,self.files/case_id,case_id,paper["graph"],cited)
                 except (ValueError,KeyError,TypeError) as exc:
                     raise CaseError(str(exc),409) from exc
                 signoff={**signoff,"review_log_hash":hashlib.sha256(encode(log).encode()).hexdigest()}

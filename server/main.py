@@ -32,6 +32,7 @@ from controls import CATALOG, VERSION
 from contract_reviews import register_contract_reviews
 from payment_chat import register_payment_chat
 import payment_review_log
+import payment_review_sources
 from original_files import save_original, text_field, verified_download, verified_stream
 from documents import digest
 from evidence import export_bundle
@@ -298,6 +299,12 @@ def create_app(store, worker):
             if len(request.args.getlist("rev"))!=1 or len(request.args.getlist("payrow"))!=1 or not re.fullmatch(payment_rows.ROW_KEY,row):
                 raise CaseError("请选择有效的底稿版次和付款行。",400)
             args["payrow"] = row
+        if "review_ref" in request.args or "review_finding" in request.args:
+            if (set(request.args)-{"payrow"}!={"rev","review_finding","review_ref"} or any(len(request.args.getlist(k))!=1 for k in request.args)
+                    or not payment_review_sources.FINDING.fullmatch(request.args["review_finding"])
+                    or not payment_review_sources.PAGE_OR_FIELD.fullmatch(request.args["review_ref"])):
+                raise CaseError("请选择固定底稿的检查和原文位置。",400)
+            args.update(request.args.to_dict())
         if {"expense","expense_rule"}.intersection(request.args) or request.args.get("walkraw","").startswith("expense-item/"):
             fee = EXPENSE_ID.fullmatch(request.args.get("expense",""))
             raw = re.fullmatch(r"expense-item/(d[0-9]{2,8})/p([1-9][0-9]{0,7})/l([1-9][0-9]{0,7})",request.args.get("walkraw",""))
@@ -595,6 +602,20 @@ def create_app(store, worker):
         rows=payment_rows.locations(bundle["report"])
         return jsonify(**bundle,payment_rows=rows,expense_review=payment_expenses.hierarchy(bundle["report"],rows))
 
+    def source_finding(case_id,bundle):
+        finding=request.args.get("finding","")
+        if len(request.args.getlist("finding"))!=1 or not payment_review_sources.FINDING.fullmatch(finding):
+            raise CaseError("请选择具体的付款检查。",400)
+        source_rev,digest=payment_review_log.source(bundle)
+        if source_rev!=bundle["rev"]:
+            bundle=store.report(case_id,source_rev)
+            if bundle["sha256"]!=digest:
+                raise CaseError("转交复核所据底稿的摘要不一致。",409)
+        item=next((f for f in bundle["report"]["findings"] if f["id"]==finding),None)
+        if not item or not bundle["report"]["graph"].get("payment_request"):
+            raise CaseError("该版付款底稿没有这项检查。",404)
+        return bundle,item
+
     @business.route("/cases/<case_id>/reports/<int:rev>/review-log", methods=["GET","POST"])
     def payment_review_entries(case_id,rev):
         if request.method=="POST":
@@ -607,9 +628,20 @@ def create_app(store, worker):
         before=request.args.get("before")
         if before is not None and not re.fullmatch(r"[1-9][0-9]{0,17}",before):
             raise CaseError("无效的记录位置。",400)
+        finding=None
+        if "finding" in request.args:
+            bundle,item=source_finding(case_id,bundle)
+            finding=item["id"]
         with store.connect() as db:
             db.execute("BEGIN")
-            return jsonify(payment_review_log.snapshot(db,case_id,*payment_review_log.source(bundle),before=int(before) if before else None))
+            return jsonify(payment_review_log.snapshot(db,case_id,*payment_review_log.source(bundle),
+                                                       before=int(before) if before else None,finding=finding))
+
+    @business.get("/cases/<case_id>/reports/<int:rev>/review-sources")
+    def review_sources(case_id,rev):
+        bundle,item=source_finding(case_id,store.report(case_id,rev))
+        choices=payment_review_sources.Originals(bundle["report"]).choices(item)
+        return jsonify(rev=bundle["rev"],sha256=bundle["sha256"],finding=item["id"],sources=list(choices.values()),limit=payment_review_sources.MAX_SELECTED)
 
     @business.get("/cases/<case_id>/reports/<int:rev>/comparison/<int:prior>")
     def compare_revisions(case_id, rev, prior):

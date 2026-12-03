@@ -641,7 +641,8 @@ def verify(source, strict_rules=False, *, rule_checker=None, render_addenda=Fals
             original=json.loads(bundle.read("review/source-report.json")) if peer else report
             payment_review_log.verify_archive(json.loads(bundle.read("review/entries.json")),original,
                                               peer["source_rev"] if peer else revision,peer["source_hash"] if peer else hashes["report.json"],
-                                              approved=bool(seal) and decision.get("decision")=="approve")
+                                              approved=bool(seal) and decision.get("decision")=="approve",
+                                              read_text=lambda doc,page:bundle.read(f"pages/{doc}/{page}.txt").decode())
         require(case_id == report["case_id"] == journal["id"], "底稿归属不一致")
         if report["policy"]["profile"]==payment_request.PROFILE or "payment_request" in journal or "payment_request" in report["graph"]:
             require(isinstance(journal.get("payment_request"),dict),"付款提单记录缺失")

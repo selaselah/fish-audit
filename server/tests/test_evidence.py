@@ -296,6 +296,11 @@ class LocalFlowTests(unittest.TestCase):
         self.assertTrue(last["older"])
         previous=self.client.get(log+"?before="+str(last["entries"][-1]["seq"])).json
         self.assertEqual([r["action"] for r in previous["entries"]],["reopen","review"])
+        one=self.client.get(log,query_string={"finding":finding}).json
+        self.assertEqual([e["action"] for e in one["entries"]],["reopen","review"])
+        self.assertEqual(one["counts"],{finding:2})
+        self.assertFalse(one["older"])
+        self.assertEqual(self.client.get(log,query_string={"finding":"H03-9999"}).status_code,404)
         self.assertFalse(previous["older"])
         self.assertEqual(self.client.get(log+"?before=-1").status_code,400)
         with self.store.connect() as db:
@@ -308,6 +313,58 @@ class LocalFlowTests(unittest.TestCase):
         self.assertFalse(new["review_log"]["entries"])
         self.assertEqual(submit(self.client,action="note").status_code,409)
         self.assertEqual(self.client.get(log).json,last)
+
+    def test_manual_scan_citation_is_page_only_and_rechecked_at_final_return(self):
+        import payment_review_log
+        request={"payer":"演练企业","currency":"CNY","total":"10","recipients":[{"name":"演练供应商","amount":"10"}]}
+        reply=self.client.post("/api/payment-requests",headers={"Idempotency-Key":"scanned-manual-citation"},data={
+            "title":"合成扫描凭证","submitter_name":"经办人","submitter_department":"采购","payment_request":json.dumps(request),
+            "files":(io.BytesIO(self.photo),"扫描凭证.jpg")})
+        cid=reply.json["id"]
+        self.worker.run(self.store.claim())
+        case="/api/cases/"+cid
+        base=case+"/reports/1"
+        bundle=self.client.get(base).json
+        finding=next(f["id"] for f in bundle["report"]["findings"] if f["rule"]=="E01")
+        choices=self.client.get(base+"/review-sources",query_string={"finding":finding}).json
+        page,=choices["sources"]
+        self.assertEqual((page["kind"],page["ref"],page["name"]),("page","d01/p1","扫描凭证.jpg"))
+        self.assertFalse({"line","quote","text_sha256"}.intersection(page))
+        note={"key":"scan-human-citation","reviewer":"合成财务","note":"已对照扫描整页影像。","action":"note","expected":0,
+              "sha256":bundle["sha256"],"finding":finding,"sources":[{"ref":page["ref"]}]}
+        def save(**changes):
+            return self.client.post(base+"/review-log",json={**note,**changes})
+        self.assertEqual(save(sources=[{"ref":page["ref"],"quote":"模型猜测"}]).status_code,400)
+        self.assertEqual(save(sources=[{"ref":page["ref"]}]*2).status_code,400)
+        self.assertEqual(save(sources=[{"ref":page["ref"]}]*9).status_code,400)
+        self.assertEqual(save(sources=[{"ref":"d01/p1/f1"}]).status_code,404)
+        saved=save()
+        self.assertEqual(saved.status_code,201,saved.json)
+        self.assertEqual(saved.json["entries"][0]["sources"],[page])
+        self.assertEqual(saved.json["states"],{})
+        self.assertEqual(save(sources=[]).status_code,409)
+        signature={"rev":1,"reviewer":"合成财务","decision":"return","note":"请补清晰的验收签字资料。"}
+        for name in ("original.jpg","1.jpg"):
+            path=self.store.files/cid/"d01"/name
+            raw=path.read_bytes()
+            path.write_bytes(raw+b"changed")
+            self.assertEqual(save(key="a-fresh-scan-note").status_code,409)
+            self.assertEqual(save().status_code,200)
+            self.assertEqual(self.client.post(case+"/signoff",json=signature).status_code,409)
+            path.write_bytes(raw)
+        self.assertEqual(self.client.post(case+"/signoff",json=signature).status_code,200)
+        self.assertEqual(save().status_code,200)
+        with self.client.get(base+"/bundle") as response:
+            self.assertEqual(verify(io.BytesIO(response.data),True)[:2],(cid,1))
+            with zipfile.ZipFile(io.BytesIO(response.data)) as zipped:
+                log=json.loads(zipped.read("review/entries.json"))
+        self.assertEqual(log["entries"][0]["sources"],[page])
+        log["entries"][0]["sources"][0]["quote"]="补写的所谓原文"
+        with self.assertRaises(ValueError):
+            payment_review_log.verify_archive(log,bundle["report"],1,bundle["sha256"])
+        log["entries"][0]["sources"]=[{**page,"page":True}]
+        with self.assertRaises(ValueError):
+            payment_review_log.verify_archive(log,bundle["report"],1,bundle["sha256"])
 
     def test_invoice_period_checks_real_pdf_and_seals_peer_review_with_its_sources(self):
         from reportlab.pdfbase import pdfmetrics
@@ -340,6 +397,9 @@ class LocalFlowTests(unittest.TestCase):
         bundle=self.client.get(base+"/reports/1").json
         f06=next(f for f in bundle["report"]["findings"] if f["rule"]=="F06")
         self.assertEqual(f06["status"],"risk",f06)
+        options=self.client.get(base+"/reports/1/review-sources",query_string={"finding":f06["id"]}).json["sources"]
+        native=next(s for s in options if s.get("field")=="service_on")
+        self.assertEqual(native["quote"],"费用发生日期：2026-12-01")
         sign={"rev":1,"reviewer":"初核员","decision":"escalate","note":"请核对发生日在费用期间之外。"}
         self.assertEqual(self.client.post(base+"/signoff",json=sign).status_code,200)
         pin=self.client.get(base).json["referrals"][0]
@@ -350,7 +410,12 @@ class LocalFlowTests(unittest.TestCase):
             if f["status"]!="ok":
                 payload={"key":"period-reviewed-"+f["id"],"sha256":bundle["sha256"],"finding":f["id"],"action":"review",
                          "expected":0,"reviewer":"第二审核员","note":"已核对该项原页并记录演练处置。"}
-                self.assertEqual(self.client.post(base+"/reports/1/review-log",json=payload).status_code,201)
+                if f["id"]==f06["id"]:
+                    payload["sources"]=[{"ref":native["ref"]}]
+                saved=self.client.post(base+"/reports/1/review-log",json=payload)
+                self.assertEqual(saved.status_code,201,saved.json)
+                if f["id"]==f06["id"]:
+                    self.assertEqual(saved.json["entries"][0]["sources"],[native])
         source=self.store.files/cid/"d01"/"original.pdf"
         original=source.read_bytes()
         source.write_bytes(original+b"changed")
@@ -362,6 +427,14 @@ class LocalFlowTests(unittest.TestCase):
         self.assertEqual(self.client.get(base+"/reports/2/review-log").json,self.client.get(base+"/reports/1/review-log").json)
         with self.client.get(base+"/reports/2/bundle") as archive:
             self.assertEqual(verify(io.BytesIO(archive.data),True)[:2],(cid,2))
+            with zipfile.ZipFile(io.BytesIO(archive.data)) as zipped:
+                import payment_review_log
+                records=json.loads(zipped.read("review/entries.json"))
+                self.assertEqual(records["rev"],1)
+                self.assertEqual(next(e["sources"] for e in records["entries"] if e["finding"]==f06["id"]),[native])
+                with self.assertRaisesRegex(ValueError,"摘要"):
+                    payment_review_log.verify_archive(records,bundle["report"],1,bundle["sha256"],
+                        read_text=lambda doc,page:zipped.read(f"pages/{doc}/{page}.txt").decode()+"\n")
         with self.store.connect(True) as db:
             db.execute("UPDATE payment_review_entries SET note=? WHERE case_id=?",("改写后的说明",cid))
         self.assertEqual(self.client.get(base+"/reports/2/bundle").status_code,409)

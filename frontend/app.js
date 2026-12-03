@@ -618,6 +618,14 @@ function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,r
       section.classList.add('located');
       focusRow=section;
     }
+    if (raw?.quality==='payment_expense_line' && raw.expense_rule && PaymentReviewLog.writable(state.bundle)) {
+      const finding=paper.findings.find(f=>f.id===raw.expense_rule);
+      const cite=action('引用作复核凭证',()=>{
+        const reviewed=state.bundle.review_log.states[finding.id]?.action==='review';
+        PaymentReviewLog.open(finding,reviewed?'note':'review',raw);
+      },'text-button');
+      cite.dataset.citeReview=raw.ref;section.append(cite);
+    }
     const field = ['mandate_clause','addendum_clause','acceptance_authority_clause','delivery_batch_clause'].includes(gap.quality) ? null : gap.field || gap.title_hint;
     const signing=word?.readings.find(r=>r.row.doc===docId && r.row.page===pageNumber &&
       r.row.line===gap.line && r.row.quote===gap.quote);
@@ -1711,10 +1719,11 @@ async function refresh() {
         bundle = await api(Team.cases() + '/' + data.id + '/reports/' + rev);
       if (epoch !== state.epoch) return;
       state.detail = data; state.bundle = rev ? bundle : null;
-      const requestedFinding = route.params.get('finding');
-      const requestedView=route.params.get('view');
-      const savedTab=route.params.get('walktab');
-      const walkTab=route.params.has('preview') && !bundle?.report.graph.payment_request?'evidence':
+      const reviewOriginal=route.params.has('review_finding') || route.params.has('review_ref');
+      const requestedFinding = reviewOriginal?null:route.params.get('finding');
+      const requestedView=reviewOriginal?null:route.params.get('view');
+      const savedTab=reviewOriginal?null:route.params.get('walktab');
+      const walkTab=reviewOriginal?null:route.params.has('preview') && !bundle?.report.graph.payment_request?'evidence':
         (savedTab==='graph'?'report':savedTab) || (route.params.has('preview')?'evidence':null);
       let focusFinding, inspectionFinding;
       if (state.bundle && Object.hasOwn(tabs,walkTab) && !requestedView && !requestedFinding && state.openedCitation!==location.hash) {
@@ -1750,7 +1759,7 @@ async function refresh() {
         state.openedCitation=location.hash; state.tab='activity'; focusFinding='#execution-trace-page';
       } else if (['warranty-register','warranty-certificate','addendum-signing','payment-release'].includes(requestedView) && state.openedCitation!==location.hash && state.bundle) {
         state.openedCitation=location.hash; state.tab='report'; focusFinding='#case-panel';
-      } else if (route.params.get('view')==='replay' && state.openedCitation!==location.hash && state.bundle) {
+      } else if (requestedView==='replay' && state.openedCitation!==location.hash && state.bundle) {
         state.openedCitation=location.hash; state.tab='activity'; focusFinding='.rule-replay button';
       } else if (['reinspection','trial'].includes(route.params.get('view')) && state.openedCitation!==location.hash &&
                  bundle?.report.findings.some(f=>f.rule==='H02' && f.reinspection)) {
@@ -1852,11 +1861,27 @@ async function refresh() {
       }
       const target = route.params.get('fact');
       const rawExpense=route.params.get('walkraw')?.startsWith('expense-item/') || route.params.has('expense') || route.params.has('expense_rule');
-      if (target && !rawExpense && state.openedCitation !== location.hash && state.bundle) {
+      if (target && !rawExpense && !reviewOriginal && state.openedCitation !== location.hash && state.bundle) {
         const fact = state.bundle.report.graph.facts.find(f => f.id === target);
         if (fact) { state.openedCitation = location.hash; openPage(fact.doc,fact.page,fact.id); }
       }
-      if (rawExpense) {
+      if (reviewOriginal) {
+        if (state.openedCitation!==location.hash) {
+          const original=await PaymentReviewLog.fromRoute(state.bundle,route.params);
+          if (epoch!==state.epoch) return;
+          if (original) {
+            state.openedCitation=location.hash;
+            const {source,finding}=original;
+            PaymentChat.openInspection(finding);
+            const history=$('#chat-inspection [data-handling-history="'+CSS.escape(finding.id)+'"]');
+            if (history) history.open=true;
+            openPage(source.doc,source.page,source.kind==='field'?source.ref:undefined);
+          } else {
+            const message=$('#payment-sheet .payment-row-message');
+            if (message) {message.textContent='这版检查未引用所选原文位置。';message.hidden=false;}
+          }
+        }
+      } else if (rawExpense) {
         const source=PaymentExpenses.fromRoute(state.bundle,route.params);
         if (source && state.openedCitation!==location.hash) {
           state.openedCitation=location.hash;

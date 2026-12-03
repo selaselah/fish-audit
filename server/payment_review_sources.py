@@ -1,0 +1,169 @@
+"""Originals a person may cite when disposing of an issued payment finding."""
+
+import hashlib
+import re
+from functools import cached_property
+
+import payment_expenses
+import payment_rows
+from advance_guarantee import rectangles
+from config import CaseError
+from field_sources import check_cited_files
+
+
+EXPENSE = re.compile(r"payment/expense/([1-9][0-9]{0,2})/[1-9][0-9]{0,2}")
+PAGE_OR_FIELD = re.compile(r"d[0-9]{2,8}/p[1-9][0-9]{0,7}(?:/(?:[ft][1-9][0-9]{0,7}|h[a-f0-9]{12}))?")
+REF = re.compile(r"(?:expense-item/d[0-9]{2,8}/p[1-9][0-9]{0,7}/l[1-9][0-9]{0,7}|"+PAGE_OR_FIELD.pattern+")")
+FINDING = re.compile(r"[A-Z][0-9]{2}-(?:[1-9][0-9]{0,7}|invalid)")
+MAX_SELECTED = 8
+
+
+def key(source):
+    return (source.get("expense",""),source["ref"])
+
+
+def requested(values):
+    if not isinstance(values,list) or len(values)>MAX_SELECTED:
+        raise CaseError("每条处理记录最多引用八处原文。",400)
+    result = []
+    for point in values:
+        if (not isinstance(point,dict) or not isinstance(point.get("ref"),str) or not REF.fullmatch(point["ref"])):
+            raise CaseError("请选择本项检查可引用的原文。",400)
+        if point["ref"].startswith("expense-item/"):
+            if set(point)!={"ref","expense"} or not isinstance(point["expense"],str) or not EXPENSE.fullmatch(point["expense"]):
+                raise CaseError("发票原行需要对应的付款费用行。",400)
+        elif set(point)!={"ref"}:
+            raise CaseError("原件读数由服务端从所选版本取得。",400)
+        result.append(key(point))
+    if len(set(result))!=len(result):
+        raise CaseError("同一处原文只能引用一次。",400)
+    return sorted(result)
+
+
+class Originals:
+    def __init__(self, report, rows=None):
+        self.report = report
+        self.graph = report["graph"]
+        self.rows = rows
+        self.docs = {d["id"]:d for d in self.graph["documents"]}
+        self.nodes = {n["id"]:n for n in self.graph["nodes"]}
+        self.facts = {f["id"]:f for f in self.graph["facts"]}
+
+    @cached_property
+    def locations(self):
+        return self.rows if self.rows is not None else payment_rows.locations(self.report)
+
+    @cached_property
+    def fees(self):
+        ledger = self.graph.get(payment_expenses.SOURCE_KEY,{})
+        if ledger.get("format")!=payment_expenses.FORMAT:
+            return {}
+        review = payment_expenses.hierarchy(self.report,self.locations)
+        return {fee["key"]:(group["row"],fee) for group in (review or {}).get("groups",[]) for fee in group["lines"]}
+
+    @cached_property
+    def invoice_pages(self):
+        return {(p["doc"],p["page"]):p for p in self.graph.get(payment_expenses.SOURCE_KEY,{}).get("pages",[])}
+
+    def page(self, doc, number):
+        page_id = f"{doc}/p{number}"
+        file, page = self.docs.get(doc), self.nodes.get(page_id)
+        if not file or not page or page.get("type")!="page" or self.nodes.get(doc,{}).get("sha256")!=file["sha256"]:
+            raise CaseError("原件或页图与这版底稿不一致。",409)
+        return {"format":"payment-review-citation/v1","doc":doc,"page":number,"name":file["name"],
+                "source_sha256":file["sha256"],"page_sha256":page["sha256"]}
+
+    def expense(self, expense, finding=None):
+        group = self.fees.get(expense)
+        if not group:
+            return []
+        row,fee = group
+        if finding and finding["id"] not in fee["checks"]:
+            return []
+        result = {}
+        for s in fee["sources"]:
+            doc,page = s["doc"],s["page"]
+            page_id = f"{doc}/p{page}"
+            if finding and page_id not in finding["evidence"]:
+                continue
+            base = self.page(doc,page)
+            issued = self.invoice_pages.get((doc,page),{})
+            if any(issued.get(k)!=base[k] for k in ("source_sha256","page_sha256")):
+                raise CaseError("费用引文和原件的归档摘要不一致。",409)
+            for number,quote,kind in (("line","quote","expense_line"),("header_line","header_quote","expense_header")):
+                if number not in s:
+                    continue
+                ref = f"expense-item/{page_id}/l{s[number]}"
+                entry = {**base,"kind":kind,"ref":ref,"payrow":row,"expense":expense,"description":fee["description"],
+                         "line":s[number],"quote":s[quote],"text_sha256":self.nodes[page_id]["text_sha256"]}
+                if ref in result and result[ref]!=entry:
+                    raise CaseError("同一费用引用了不一致的发票原文。",409)
+                result[ref] = entry
+        return list(result.values())
+
+    def choices(self, finding):
+        result = {}
+        owners = [row for row in self.locations if finding["id"] in row["checks"] or finding["id"] in row.get("terms",())]
+        row = owners[0] if len(owners)==1 else None
+        for ref in finding["evidence"]:
+            if ref.startswith("payment/expense/") and finding["rule"] in payment_expenses.DIRECT:
+                for entry in self.expense(ref,finding):
+                    result[key(entry)] = entry
+        for ref in finding["evidence"]:
+            fact = self.facts.get(ref)
+            if fact:
+                doc,page = fact["doc"],fact["page"]
+            elif self.nodes.get(ref,{}).get("type")=="page":
+                doc,n = ref.split("/p")
+                page = int(n)
+            else:
+                continue
+            base = self.page(doc,page)
+            if fact and any(not fact.get(k) for k in ("source_sha256","page_sha256")):
+                continue
+            if fact and any(fact.get(k)!=base[k] for k in ("source_sha256","page_sha256")):
+                raise CaseError("字段的来源摘要与该版原页不符。",409)
+            page_id = f"{doc}/p{page}"
+            if row and (ref in row["facts"] or page_id in row.get("cited_pages",()) or any(r.startswith(page_id+"/") for r in row["facts"])):
+                base["payrow"] = row["key"]
+            node = self.nodes[page_id]
+            line = (fact or {}).get("source_line") or {}
+            if (node.get("layer")=="text" and node.get("text_sha256") and type(line.get("number")) is int and line["number"]>0
+                    and isinstance(line.get("text"),str) and line["text"].strip() and rectangles(line.get("rects"))):
+                entry = {**base,"kind":"field","ref":ref,"field":fact["field"],"label":fact.get("label") or fact["field"],"line":line["number"],
+                         "quote":line["text"],"text_sha256":node["text_sha256"]}
+            else:
+                entry = {**base,"kind":"page","ref":page_id}
+            result[key(entry)] = entry
+        return result
+
+
+def selected(choices, keys):
+    if any(k not in choices for k in keys):
+        raise CaseError("所选原文未归属本版检查或费用行。",404)
+    return [choices[k] for k in keys]
+
+
+def verify_text(sources, read_text):
+    pages = {}
+    for s in sources:
+        if "line" not in s:
+            continue
+        address = (s["doc"],s["page"])
+        if address not in pages:
+            text = read_text(*address)
+            if not isinstance(text,str):
+                raise CaseError("缺少所引原页的文字层。",409)
+            pages[address] = (text.splitlines(),hashlib.sha256(text.encode()).hexdigest())
+        lines,digest = pages[address]
+        if s["text_sha256"]!=digest or not 1<=s["line"]<=len(lines) or lines[s["line"]-1]!=s["quote"]:
+            raise CaseError("所引原文与这版页文字的摘要或物理行不一致。",409)
+
+
+def verify_files(db, folder, case_id, graph, sources):
+    def read(doc,page):
+        row = db.execute("SELECT text FROM pages WHERE case_id=? AND doc=? AND number=?",(case_id,doc,page)).fetchone()
+        return row["text"] if row else None
+    verify_text(sources,read)
+    pages = {(s["doc"],s["page"]):s for s in sources}
+    check_cited_files(db,case_id,folder,graph,pages.values())

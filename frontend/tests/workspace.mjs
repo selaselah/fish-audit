@@ -325,7 +325,15 @@ try {
       assert.ok(account.workspaces.some(w=>w.id===itemizedCase.workspace && w.role==='auditor'));
     }
     const {checkPaymentExpenses}=await import('./payment-expenses.mjs');
-    await checkPaymentExpenses({root,call,evaluate,wait},itemizedCase.case,itemizedCase.workspace);
+    await call('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:scratch});
+    async function checkArchive() {
+      const archive=join(scratch,'fish-audit-'+itemizedCase.case.slice(0,10)+'-R2.zip');
+      await until(()=>readFile(archive),'signed payment evidence ZIP');
+      const verified=execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',['server/verify.py','--rules',archive],{encoding:'utf8'});
+      assert.ok(verified.includes(itemizedCase.case));
+      console.log('PASS · 网页下载的签收证据包通过离线原件核验与规则复算');
+    }
+    await checkPaymentExpenses({root,call,evaluate,wait,checkArchive},itemizedCase.case,itemizedCase.workspace);
   } else if (pointCase) {
     await checkPagePoints({root,call,evaluate,wait},pointCase);
   } else if (isolatedEntry) {

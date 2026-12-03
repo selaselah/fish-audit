@@ -1,6 +1,7 @@
 // Human follow-up stays attached to the issued finding and its original report hash.
 const PaymentReviewLog=(()=>{
   const names={review:'完成复核',reopen:'重新打开',note:'添加备注'};
+  const catalogs=new WeakMap();
   let draft;
 
   function writable(bundle) {
@@ -13,6 +14,144 @@ const PaymentReviewLog=(()=>{
     return bundle.report.findings.filter(f=>f.status!=='ok' && states[f.id]?.action!=='review');
   }
   function address(bundle) {return Team.cases()+'/'+bundle.report.case_id+'/reports/'+bundle.rev+'/review-log';}
+  function sourceName(s) {
+    if (s.expense) return s.description+' · '+(s.kind==='expense_header'?'金额表头':'发票原行');
+    return s.kind==='field'?s.label:'整页影像';
+  }
+  function sourceLink(s,caseId,rev,finding,separate=false) {
+    const p=new URLSearchParams({rev});
+    if (s.payrow) p.set('payrow',s.payrow);
+    if (s.expense) {
+      for (const [key,value] of Object.entries({payrow:s.payrow,expense:s.expense,expense_rule:finding,walktab:'report',
+        walkdoc:s.doc,walkpage:s.page,walkline:s.line,walkraw:s.ref})) p.set(key,value);
+    } else {p.set('review_finding',finding);p.set('review_ref',s.ref);}
+    const where=s.name+' · 第 '+s.page+' 页'+(s.line?'第 '+s.line+' 行':'');
+    const a=Team.paperLink(where,caseId,'review-source-link',p);
+    if (separate) {a.target='_blank';a.rel='noopener';a.setAttribute('aria-label',where+' · 在新标签页核对');}
+    return a;
+  }
+  function sourceCard(s,caseId,rev,finding,remove) {
+    const card=box('review-source',el('strong',sourceName(s)),sourceLink(s,caseId,rev,finding,!!remove));
+    card.dataset.reviewSource=s.ref;
+    if (s.quote) card.append(el('blockquote',s.quote));
+    if (remove) {
+      const button=action('',remove,'icon-button');button.append(glyph('x-lg'));
+      button.setAttribute('aria-label','移除'+sourceName(s));card.append(button);
+    } else {
+      const proof=el('details','','review-source-hashes');proof.append(el('summary','核验摘要'));
+      const values=el('dl');
+      for (const [label,digest] of [['原件',s.source_sha256],['页图',s.page_sha256],['页文字',s.text_sha256]]) {
+        if (digest) values.append(el('dt',label+' SHA-256'),el('dd',digest));
+      }
+      proof.append(values);card.append(proof);
+    }
+    return card;
+  }
+  function catalog(bundle,finding) {
+    let saved=catalogs.get(bundle);
+    if (!saved) {saved=new Map();catalogs.set(bundle,saved);}
+    if (!saved.has(finding)) {
+      const url=Team.cases()+'/'+bundle.report.case_id+'/reports/'+bundle.rev+'/review-sources?finding='+encodeURIComponent(finding);
+      saved.set(finding,api(url).then(data=>{
+        if (data.sha256!==bundle.sha256 || data.rev!==bundle.rev || data.finding!==finding) throw Error('底稿版本已变化。');
+        return data;
+      }).catch(error=>{saved.delete(finding);throw error;}));
+    }
+    return saved.get(finding);
+  }
+  async function fromRoute(bundle,p) {
+    const keys=['rev','payrow','review_finding','review_ref'];
+    if (!bundle || p.get('rev')!==String(bundle.rev) || [...p.keys()].some(k=>!keys.includes(k) || p.getAll(k).length!==1)) return null;
+    const finding=bundle.report.findings.find(f=>f.id===p.get('review_finding'));
+    if (!finding || !p.get('review_ref') || bundle.review_log?.rev!==bundle.rev) return null;
+    const choices=await catalog(bundle,finding.id);
+    const source=choices.sources.find(s=>!s.expense && s.ref===p.get('review_ref') && (s.payrow || null)===p.get('payrow'));
+    return source?{source,finding}:null;
+  }
+  function receipts(sources,caseId,rev,finding) {
+    const group=el('details','','review-source-receipt');
+    group.append(el('summary','复核凭证 · '+sources.length+' 处'));
+    for (const s of sources) group.append(sourceCard(s,caseId,rev,finding));
+    return group;
+  }
+  function findingHistory(item,bundle,count) {
+    const group=el('details','','finding-history'),list=el('ol','','review-entries'),info=el('small');
+    group.dataset.handlingHistory=item.id;info.setAttribute('role','status');
+    group.append(el('summary','人工处理记录 · '+count+' 条'),list,info);
+    let cursor=0,loaded=false,busy=false;
+    const more=action('更早记录',()=>load(),'text-button');group.append(more);more.hidden=true;
+    function add(entries,older) {
+      for (const entry of entries) {
+        const li=el('li'),when=el('time',time(entry.created));when.dateTime=entry.created;
+        li.append(box('review-entry-title',el('strong',names[entry.action]+' · '+entry.reviewer),when),el('p',entry.note));
+        if (entry.sources?.length) li.append(receipts(entry.sources,bundle.report.case_id,bundle.review_log.rev,entry.finding));
+        list.append(li);cursor=entry.seq;
+      }
+      loaded=true;more.hidden=!older;
+    }
+    async function load() {
+      if (busy) return;
+      const log=bundle.review_log;
+      const recent=log.entries.filter(e=>e.finding===item.id);
+      if (!loaded && count===recent.length) {add(recent,false);return;}
+      busy=true;more.disabled=true;info.textContent='正在读取…';
+      try {
+        const params=new URLSearchParams({finding:item.id});if (cursor) params.set('before',cursor);
+        const page=await api(address(bundle)+'?'+params);
+        if (!group.isConnected || state.bundle!==bundle) return;
+        if (page.rev!==log.rev || page.sha256!==log.sha256) throw Error('处理记录与当前底稿版本不符。');
+        add(page.entries,page.older);info.textContent='';more.textContent='更早记录';
+      } catch (error) {
+        if (group.isConnected) {info.textContent=error.message;more.hidden=false;more.textContent='重新读取';}
+      } finally {busy=false;more.disabled=false;}
+    }
+    group.addEventListener('toggle',()=>{if (group.open && !loaded) load();});
+    return group;
+  }
+  function drawSelection(edit) {
+    const host=$('#finding-review-sources');
+    const select=el('select');select.id='finding-source-choice';
+    select.setAttribute('aria-label','选择已核对的原文');
+    select.add(new Option('选择已核对的原文…',''));
+    for (const [i,s] of edit.choices.entries()) {
+      const option=new Option(sourceName(s)+' · '+s.name+' · '+s.page+' 页'+(s.line?' '+s.line+' 行':''),String(i));
+      option.dataset.sourceRef=s.ref;
+      option.disabled=edit.selected.has(s);select.add(option);
+    }
+    const atLimit=edit.selected.size>=edit.limit;
+    select.disabled=atLimit || edit.saving;
+    const title=el('label','复核凭证（选填）');title.htmlFor=select.id;
+    const list=box('review-source-list');
+    const update=()=>{edit.key=crypto.randomUUID();drawSelection(edit);$('#finding-source-choice')?.focus();};
+    for (const s of edit.selected) list.append(sourceCard(s,edit.bundle.report.case_id,edit.bundle.rev,edit.finding,()=>{
+      if (!edit.saving) {edit.selected.delete(s);update();}
+    }));
+    select.onchange=()=>{
+      if (!edit.saving && select.value!=='' && !atLimit) {edit.selected.add(edit.choices[Number(select.value)]);update();}
+    };
+    host.replaceChildren(title,select,list);
+    if (atLimit) host.append(el('small','已选 '+edit.limit+' 处原文'));
+    host.hidden=!edit.choices.length;
+  }
+  async function loadChoices(edit,pin) {
+    const host=$('#finding-review-sources');
+    host.replaceChildren(el('small','正在读取这项检查的原文…'));host.hidden=false;
+    try {
+      const data=await catalog(edit.bundle,edit.finding);
+      if (draft!==edit || state.bundle!==edit.bundle) return;
+      edit.choices=data.sources;edit.limit=data.limit;
+      if (pin) {
+        const cited=edit.choices.find(s=>s.ref===pin.ref && s.expense===pin.expense);
+        if (!cited) throw Error('当前检查未引用所选原文。');
+        edit.selected.add(cited);edit.awaitingPin=false;
+      }
+      $('#finding-review-save').disabled=!!edit.saving;
+      drawSelection(edit);
+    } catch (error) {
+      if (draft!==edit) return;
+      host.replaceChildren(el('small',error.message),action('重新读取原文',()=>loadChoices(edit,pin),'text-button'));
+    }
+  }
   function notice(items,dialog) {
     return box('review-gate',el('span','整笔还有 '+items.length+' 项待复核，通过前需逐项记录依据。'),
       action('查看待复核项',()=>{
@@ -20,36 +159,47 @@ const PaymentReviewLog=(()=>{
         PaymentChat.openInspection(items[0]);
       },'text-button'));
   }
-  function open(item,kind) {
+  function open(item,kind,pin,fromChat=false) {
     const bundle=state.bundle;
     if (!writable(bundle)) return;
     const finding=item?.id || '';
-    draft={bundle,finding,kind,expected:bundle.review_log.states[finding]?.seq || 0,key:crypto.randomUUID()};
+    draft={bundle,finding,kind,expected:bundle.review_log.states[finding]?.seq || 0,key:crypto.randomUUID(),
+      selected:new Set(),awaitingPin:!!pin,saving:false,fromChat};
     const user=Team.current?Team.session.user:null;
     $('#finding-review-title').textContent=names[kind];
     $('#finding-review-context').textContent='R'+bundle.rev+' · '+(item?item.id+' '+item.title:'整笔付款');
     $('#finding-reviewer').value=user?.name || $('#reviewer').value;
     $('#finding-reviewer').readOnly=!!user;
     $('#finding-note-label').textContent={review:'已核对的依据与处理结论',reopen:'重新打开的原因',note:'备注内容'}[kind];
-    $('#finding-note').value='';
+    $('#finding-note').value='';$('#finding-note').readOnly=false;
     $('#finding-review-error').hidden=true;
-    $('#finding-review-save').disabled=false;
+    $('#finding-review-save').disabled=!!pin;
+    $('#finding-review-sources').hidden=true;
+    if (finding) loadChoices(draft,pin);
     $('#finding-review-dialog').showModal();
     $(user || $('#finding-reviewer').value?'#finding-note':'#finding-reviewer').focus();
   }
   async function save(event) {
     event.preventDefault();
     const edit=draft, submit=$('#finding-review-save'), message=$('#finding-review-error');
-    if (!edit || state.bundle!==edit.bundle || submit.disabled) return;
-    submit.disabled=true;message.hidden=true;
+    if (!edit || state.bundle!==edit.bundle || edit.awaitingPin || submit.disabled) return;
+    edit.saving=true;submit.disabled=true;message.hidden=true;
+    $('#finding-note').readOnly=true;$('#finding-reviewer').readOnly=true;
+    if (edit.choices) drawSelection(edit);
     const payload={key:edit.key,sha256:edit.bundle.sha256,finding:edit.finding,action:edit.kind,expected:edit.expected,
-      note:$('#finding-note').value.trim(),reviewer:$('#finding-reviewer').value.trim()};
+      note:$('#finding-note').value.trim(),reviewer:$('#finding-reviewer').value.trim(),
+      sources:[...edit.selected].map(s=>s.expense?{ref:s.ref,expense:s.expense}:{ref:s.ref})};
     try {
       const log=await post(address(edit.bundle),payload);
       if (edit!==draft || state.bundle!==edit.bundle) return;
       edit.bundle.review_log=log;
       $('#finding-review-dialog').close();
       renderCase(true);
+      if (edit.fromChat && edit.selected.size) {
+        PaymentChat.openInspection(edit.bundle.report.findings.find(f=>f.id===edit.finding));
+        const history=$('#chat-inspection [data-handling-history="'+CSS.escape(edit.finding)+'"]');
+        if (history) history.open=true;
+      }
     } catch (error) {
       if (edit!==draft || state.bundle!==edit.bundle) return;
       message.textContent=error.message;message.hidden=false;
@@ -69,7 +219,12 @@ const PaymentReviewLog=(()=>{
           }
         } catch { /* The saved text stays in the dialog. */ }
       }
-    } finally {if (edit===draft) submit.disabled=false;}
+    } finally {
+      if (edit===draft) {
+        edit.saving=false;submit.disabled=false;$('#finding-note').readOnly=false;$('#finding-reviewer').readOnly=!!Team.current;
+        if (edit.choices) drawSelection(edit);
+      }
+    }
   }
   function bind() {
     $('#finding-review-form').addEventListener('submit',save);
@@ -81,13 +236,16 @@ const PaymentReviewLog=(()=>{
     if (!bundle?.review_log) return controls;
     const entry=bundle.review_log.states[item.id];
     if (entry?.action==='review') controls.append(el('small','已复核 · '+entry.reviewer,'reviewed-by'));
+    const count=bundle.review_log.counts?.[item.id];
+    if (count) controls.append(findingHistory(item,bundle,count));
     if (writable(bundle)) {
       const next=entry?.action==='review'?'reopen':'review';
+      const start=(event,kind)=>open(item,kind,undefined,!!event.currentTarget.closest('#payment-chat-content'));
       if (item.status!=='ok' || ['F08','F09'].includes(item.rule)) {
-        const button=action(names[next],()=>open(item,next),'outline');button.dataset.reviewFinding=item.id;
+        const button=action(names[next],event=>start(event,next),'outline');button.dataset.reviewFinding=item.id;
         controls.append(button);
       }
-      controls.append(action('写备注',()=>open(item,'note'),'text-button'));
+      controls.append(action('写备注',event=>start(event,'note'),'text-button'));
     }
     return controls;
   }
@@ -98,7 +256,9 @@ const PaymentReviewLog=(()=>{
     let cursor,older, records=[];
     const refresh=action('刷新',()=>load(),'text-button');
     const more=action('更早记录',()=>load(cursor),'text-button');
-    controls.append(refresh);
+    const archive=link('下载证据包',Team.cases()+'/'+detail.id+'/reports/'+bundle.rev+'/bundle','text-button');
+    archive.dataset.reviewBundle=String(bundle.rev);archive.setAttribute('aria-label','下载 R'+bundle.rev+' 底稿和复核凭证');
+    controls.append(refresh,archive);
     if (writable(bundle)) controls.append(action('写付款备注',()=>open(null,'note'),'outline'));
     panel.append(box('panel-head',title,controls),info,list,more);
     const entries=new Map(bundle.report.findings.map(f=>[f.id,f]));
@@ -114,10 +274,12 @@ const PaymentReviewLog=(()=>{
       ].sort((a,b)=>b.created.localeCompare(a.created) || (b.seq || 0)-(a.seq || 0));
       list.replaceChildren(...timeline.map(entry=>{
         const li=el('li'), when=el('time',time(entry.created));when.dateTime=entry.created;
+        if (entry.finding) li.dataset.reviewEntryFinding=entry.finding;
         li.append(box('review-entry-title',el('strong',entry.label),when),el('small',entry.reviewer));
         if (entry.note) li.append(el('p',entry.note));
+        if (entry.sources?.length) li.append(receipts(entry.sources,detail.id,log.rev,entry.finding));
         const finding=entries.get(entry.finding);
-        if (finding) li.append(Team.paperLink(finding.title,detail.id,'text-button',new URLSearchParams({rev:log.rev,finding:finding.id})));
+        if (finding) li.append(Team.paperLink(finding.title,detail.id,'text-button',new URLSearchParams({rev:log.rev,walktab:'report',finding:finding.id})));
         return li;
       }));
     }
@@ -135,5 +297,5 @@ const PaymentReviewLog=(()=>{
     queueMicrotask(()=>{if (panel.isConnected) load();});
     return panel;
   }
-  return {bind,open,pending,writable,notice,findingControls,historyPanel};
+  return {bind,open,pending,writable,notice,findingControls,historyPanel,fromRoute};
 })();

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {inspect,openFeedback,requestTestSummary,size} from './review-screen.mjs';
+import {inspect,openFeedback,requestTestSummary,selectPaperView,size} from './review-screen.mjs';
 
 export async function checkPaymentExpenses(ctx,cid,wid) {
   const {root,call,evaluate,wait}=ctx;
@@ -113,6 +113,18 @@ export async function checkPaymentExpenses(ctx,cid,wid) {
   await wait(q(branch)+'?.open && '+q(expenseRule)+'?.getAttribute("aria-current")==="true"','returned to the original right-hand expense rule');
   await call('Page.navigate',{url:paper+'?rev=2'});
   await wait('state.bundle?.rev===2 && '+q('#payment-sheet [data-expense-row]')+'?.isConnected','current workpaper can be signed');
+  const current=await load('/cases/'+cid+'/reports/2');
+  const endpoint=apiBase+'/cases/'+cid+'/reports/2/review-log';
+  const sourceRefs=(id)=>load('/cases/'+cid+'/reports/2/review-sources?finding='+id);
+  async function chooseSource(ref) {
+    const option=q('#finding-source-choice option[data-source-ref="'+ref+'"]');
+    await wait(option+' && !'+option+'.disabled','available review original '+ref);
+    await evaluate(q('#finding-source-choice')+'.value='+option+'.value;'+q('#finding-source-choice')+'.dispatchEvent(new Event("change"))');
+  }
+  async function storeReview(id,note) {
+    await evaluate(q('#finding-reviewer')+'.value="走查人员";'+q('#finding-note')+'.value='+JSON.stringify(note)+';'+q('#finding-review-form')+'.requestSubmit()');
+    await wait('!'+q('#finding-review-dialog')+'.open && state.bundle.review_log.states['+JSON.stringify(id)+']?.action==="review"','signed rule '+id);
+  }
   async function confirm(line) {
     await click('#payment-sheet [data-expense-row="'+line.key+'"] button');
     const id=line.checks[1], rule='#chat-inspection [data-expense-key="'+line.key+'"] [data-expense-rule="'+id+'"]';
@@ -120,18 +132,97 @@ export async function checkPaymentExpenses(ctx,cid,wid) {
     await click(rule);
     const button='#chat-inspection [data-review-finding="'+id+'"]';
     await wait(q(button)+'?.getClientRects().length','review this expense rule');
-    await click(button);
-    await evaluate('document.querySelector("#finding-reviewer").value="走查人员";document.querySelector("#finding-note").value="逐项核对该费用的发票原行";document.querySelector("#finding-review-form").requestSubmit()');
-    await wait('!'+q('#finding-review-dialog')+'.open && state.bundle.review_log.states['+JSON.stringify(id)+']?.action==="review"','record one independent review');
+    const note=line===installation?'安装费申请 1,200 元，发票含税金额为 900 元，差额 300 元待补依据。':'设备款申请与发票所列金额均为 4,000 元。';
+    if (line===installation) {
+      await click(ruleSource);await wait(currentQuote(source.quote),'reviewer reads the current original');
+      await click('#page-content .located [data-cite-review]');
+      await wait(q('#finding-review-dialog')+'.open && '+q('#finding-review-sources .review-source blockquote')+'?.textContent==='+JSON.stringify(source.quote),'invoice row selected from original');
+      await chooseSource('expense-item/'+source.doc+'/p'+source.page+'/l'+source.header_line);
+      await evaluate(q('#finding-note')+'.value='+JSON.stringify(note));
+      await inspect(ctx,1440,'#finding-review-dialog','signed-invoice-citations');
+    } else await click(button);
+    await storeReview(id,note);
+    if (await evaluate(q('#page-dialog')+'.open')) await click('#page-dialog [data-close]');
   }
   await confirm(installation);
   assert.equal(await evaluate('state.bundle.review_log.states['+JSON.stringify(equipment.checks[1])+']?.action || null'),null);
   await confirm(equipment);
+  const versions=await sourceRefs(installation.checks[1]);
+  const printing=versions.sources.find(s=>s.kind==='expense_line');
+  assert.equal(printing.quote,source.quote);
+  const seed={key:'bound-fee-evidence-test',sha256:current.sha256,action:'note',expected:0,reviewer:'走查人员',note:'合成测试',finding:installation.checks[1]};
+  for (const [body,expected] of [
+    [{...seed,finding:equipment.checks[1],sources:[{ref:printing.ref,expense:installation.key}]},404],
+    [{...seed,sources:[{ref:printing.ref,expense:equipment.key}]},404],
+    [{...seed,sources:[{ref:printing.ref,expense:installation.key,quote:'自行填入的文字'}]},400],
+    [{...seed,finding:'',sources:[{ref:printing.ref,expense:installation.key}]},400]]) {
+    const status=await evaluate('api('+JSON.stringify(endpoint)+',{method:"POST",headers:{"Content-Type":"application/json"},body:'+
+      JSON.stringify(JSON.stringify(body))+'}).then(()=>201,e=>e.status)');
+    assert.equal(status,expected);
+  }
   await call('Page.reload',{ignoreCache:true});
   await wait('document.querySelectorAll("#chat-inspection .expense-branch").length===2','reload preserved lines');
   assert.ok(await evaluate('[...document.querySelectorAll("#chat-inspection .expense-branch")].every(n=>n.textContent.includes("人工已复核 1/2 项"))'));
+  await size(ctx,390);
+  for (const [rule,fields] of [['H01',['effect_clause','seller_signature']],['H02',['acceptance_result']]]) {
+    const item=current.report.findings.find(f=>f.rule===rule),choices=await sourceRefs(item.id);
+    const selected=fields.map(field=>choices.sources.find(s=>s.field===field));
+    assert.ok(selected.every(s=>s && s.kind==='field'));
+    if (rule==='H02') selected.push(choices.sources.find(s=>s.kind==='page' && s.doc===selected[0].doc));
+    await call('Page.navigate',{url:paper+'?rev=2&walktab=report&finding='+item.id});
+    const button='#chat-inspection [data-review-finding="'+item.id+'"]';
+    await wait(q(button)+'?.getClientRects().length && '+q('#payment-chat-drawer')+'.open','mobile contract or acceptance inspection');
+    await click(button);
+    for (const s of selected) await chooseSource(s.ref);
+    await storeReview(item.id,'核对'+selected.map(s=>s.label || '验收整页').join('、'));
+    const proof='#chat-inspection [data-chat-finding="'+item.id+'"] .review-source-receipt';
+    await wait(q(proof)+'?.isConnected','reviewer receipt on the rule');
+    await evaluate(q(proof)+'.open=true');
+    assert.ok((await evaluate(q(proof)+'.textContent')).includes(rule==='H01'?'待盖章':'不合格'));
+    if (rule==='H01') await inspect(ctx,390,proof,'signed-contract-citations');
+    const s=selected.at(-1),card=proof+' [data-review-source="'+s.ref+'"]';
+    await click(card+' .review-source-hashes summary');
+    assert.ok((await evaluate(q(card+' .review-source-hashes')+'.textContent')).includes(s.source_sha256));
+    const original=new URL(await evaluate(q(card+' a')+'.href'));
+    assert.equal(original.searchParams.get('review_finding'),item.id);
+    assert.equal(original.searchParams.get('review_ref'),s.ref);
+    assert.equal(original.searchParams.get('payrow'),s.payrow || null);
+    await call('Page.navigate',{url:original.href});
+    const pageLoaded=q('#page-dialog')+'.open && '+q('#page-content .page-view')+'?.dataset.doc==='+JSON.stringify(s.doc)+' && '+q('#page-content img.page-image')+'?.naturalWidth>0';
+    const found=s.kind==='field'?pageLoaded+' && '+q('#page-content .located[data-fact="'+s.ref+'"]')+'?.isConnected':pageLoaded;
+    await wait(found,'human receipt opens the cited contract field or whole acceptance page');
+    await call('Page.reload',{ignoreCache:true});await wait(found,'original review location survives mobile reload');
+    if (s.kind==='page') assert.equal(await evaluate('document.querySelectorAll("#page-content .located").length'),0);
+    await click('#page-dialog [data-close]');
+    await wait(q('#payment-chat-drawer')+'.open && '+q('#chat-inspection [data-handling-history="'+item.id+'"]')+'?.open','original closes to the originating rule history');
+    if (rule==='H01') {
+      original.searchParams.set('review_finding',current.report.findings.find(f=>f.rule==='H02').id);
+      await call('Page.navigate',{url:original.href});
+      await wait(q('#payment-sheet .payment-row-message')+'?.textContent.includes("未引用")','unrelated contract clause cannot be opened as acceptance evidence');
+      assert.equal(await evaluate(q('#page-dialog')+'.open'),false);
+    }
+  }
+  await size(ctx,1440);
+  await selectPaperView(ctx,'reviewlog');
+  const history='.review-entries [data-review-entry-finding="'+id+'"]';
+  await wait(q(history+' .review-source-receipt')+'?.isConnected','official history with two original locations');
+  await click(history+' .review-source-receipt summary');
+  const header=history+' [data-review-source$="/l'+source.header_line+'"] a';
+  assert.equal(new URL(await evaluate(q(header)+'.href')).searchParams.get('rev'),'2');
+  await click(header);await wait(currentQuote(source.header_quote),'official history returns to the signed amount header');
+  assert.equal(await evaluate(q('#reader-revision')+'.textContent'),'R2');
+  await click('#page-dialog [data-close]');
+  await click('#payment-outcome .payment-return');
+  await wait(q('#review-dialog')+'.open && '+q('#review-decision input[value=return]')+'.checked','return the whole payment');
+  if (!wid) await evaluate(q('#reviewer')+'.value="走查人员"');
+  await evaluate(q('#review-note')+'.value="乙方待盖章，安装验收不合格，请补件。";'+q('#review-form')+'.requestSubmit()');
+  await wait('state.detail?.decisions?.some(s=>s.rev===2 && s.decision==="return")','signed return with original receipts');
+  await selectPaperView(ctx,'reviewlog');
+  await wait(q('[data-review-bundle="2"]')+'?.getClientRects().length','evidence export on signed history');
+  await click('[data-review-bundle="2"]');
+  await ctx.checkArchive();
   if (wid) {
-    console.log('PASS · 企业财务从右侧费用行到 R1 发票，R2 独立复核，员工、法务和其他企业访问隔离');
+    console.log('PASS · 企业 R1 回访、R2 逐项凭证、合同待盖章和验收整改、历史原行、员工法务及企业隔离');
     return;
   }
   await call('Page.navigate',{url:app+'apply'});
