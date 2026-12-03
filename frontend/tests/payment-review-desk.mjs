@@ -21,18 +21,18 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
         const r=node.getBoundingClientRect();return r.left===0 && Math.abs(r.right-document.documentElement.clientWidth)<1;
       });
       return {flow:tabs.bottom<=sheet.top && sheet.bottom<=outcome.top && outcome.bottom<=original.top && original.left===sheet.left,
-        full,split:rail.left===original.left && rail.right===preview.left && rail.top===preview.top && preview.width>rail.width && preview.right===original.right,
-        fieldsBelow:fields.top>=original.bottom && fields.width===original.width,
+        full,split:rail.left===original.left && rail.right<=preview.left && preview.left-rail.right<=12 && rail.top===preview.top && preview.width>rail.width,
+        fieldsBeside:fields.top===preview.top && fields.left>=preview.right && fields.left-preview.right<=12 && Math.abs(fields.width-preview.width)<1,
         chatColumn:rect('payment-chat').width>0 && rect('payment-chat').left>=sheet.right,
         chatTrigger:rect('payment-chat-open').width>0, back:rect('case-back').height>0 && document.getElementById('payment-subnav').hidden};
     })()`);
-    assert.deepEqual(layout,{flow:true,full:true,split:true,fieldsBelow:true,chatColumn:width>1000,chatTrigger:width<=1000,back:true},'edge-to-edge payment workbench, file list, original and global assistant at '+width);
+    assert.deepEqual(layout,{flow:true,full:true,split:true,fieldsBeside:true,chatColumn:width>1000,chatTrigger:width<=1000,back:true},'edge-to-edge payment workbench, file list, original and global assistant at '+width);
     const inView=await evaluate('["#payment-request-summary","#payment-row-content tr","#payment-outcome .primary"].every(s=>{const r=document.querySelector(s).getBoundingClientRect();return r.top>=0 && r.height>0 && r.bottom<=innerHeight})');
     if (!inView) assert.fail('付款主体、附件或签收按钮离开首屏 '+width+' · '+await evaluate(
       'JSON.stringify([".bar","#payment-request-summary","#payment-row-content tr","#payment-original .payment-original-frame","#payment-outcome .primary"].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [s,r.top,r.bottom]}))'));
     const clickable=await evaluate('["#payment-original .original-zoom-label","#payment-outcome .primary"].every(s=>{const b=document.querySelector(s),r=b.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("button")===b})');
     assert.ok(clickable,'reviewer can read and sign without overlays covering the controls at '+width);
-    assert.ok(await evaluate('["#payment-original-page","#payment-original .original-zoom-label"].every(s=>document.querySelector(s).getBoundingClientRect().height>=44)'),'original page controls at '+width);
+    assert.ok(await evaluate('document.querySelector("#payment-original-page").tagName==="OUTPUT" && document.querySelector("#payment-original .original-zoom-label").getBoundingClientRect().height>=44'),'page counter and enlarge control at '+width);
     if ([390,1440].includes(width)) await inspect(ctx,width,'#case-actions','payment-inspection-desk','start');
   }
   const picker=q('#payment-original-page');
@@ -40,11 +40,13 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
   await input.click(lastFile);
   const selectedDoc=await evaluate(lastFile+'.dataset.paymentFile');
   assert.equal(await evaluate(lastFile+'.ariaPressed'),'true');
-  assert.ok(await evaluate('[...'+picker+'.options].every(o=>o.value.split("/")[0]==='+JSON.stringify(selectedDoc)+')'));
-  await evaluate(picker+'.selectedIndex='+picker+'.options.length-1;'+picker+'.dispatchEvent(new Event("change"))');
-  const ref=await evaluate(picker+'.value');
+  const pages=await evaluate('[...document.querySelectorAll("#payment-original [data-native-page]")].map(p=>p.dataset.nativePage)');
+  assert.ok(pages.length && pages.every(ref=>ref.split('/')[0]===selectedDoc));
+  const ref=pages.at(-1);
+  await evaluate('document.querySelector(".payment-original-scroll").scrollTop=document.querySelector(".payment-original-scroll").scrollHeight');
+  await wait(picker+'?.dataset.page==='+JSON.stringify(ref),'continuous scroll selects the last physical page');
   await call('Page.reload',{ignoreCache:true});
-  await wait(picker+'?.value==='+JSON.stringify(ref)+' && '+q('.payment-original-scroll img')+'?.naturalWidth>0 && '+q('#tabs [data-tab=report]')+'?.ariaPressed==="true"','same original page and report after refresh');
+  await wait(picker+'?.dataset.page==='+JSON.stringify(ref)+' && '+q('.payment-original-scroll img')+'?.naturalWidth>0 && '+q('#tabs [data-tab=report]')+'?.ariaPressed==="true"','same original page and report after refresh');
   if (disposable) {
     assert.ok(!['8000','8010'].includes(new URL(root).port),'save feedback only in isolated workspaces');
     await openFeedback(ctx);
@@ -55,7 +57,7 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
     await wait(q('#walk-dialog')+'.open && !'+q('#walk-saved')+'.disabled','open saved notes');await input.click(q('#walk-saved'));
     const link=q('#walk-history a[href*="walkat=payment-original"]');
     await wait(link+'?.getClientRects().length','workpaper note in history');await input.click(link);
-    await wait(q('#payment-original')+'?.matches(".walk-mark") && '+picker+'?.value==='+JSON.stringify(ref)+' && '+q('#tabs [data-tab=report]')+'?.ariaPressed==="true"','return to the same original in the workpaper');
+    await wait(q('#payment-original')+'?.matches(".walk-mark") && '+picker+'?.dataset.page==='+JSON.stringify(ref)+' && '+q('#tabs [data-tab=report]')+'?.ariaPressed==="true"','return to the same original in the workpaper');
   }
   await input.click(q('#payment-original .original-zoom-label'));
   const [doc,page]=ref.split('/p');
@@ -68,7 +70,7 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
   await wait(q('#review-dialog')+'.open','human review opens directly on the workpaper');
   assert.equal(await evaluate('document.querySelectorAll("#review-context .review-payees tbody tr").length'),recipients);
   if (!disposable) {
-    await input.key('Escape');console.log('PASS · 九种视口满宽双栏选文件、翻页、刷新、放大原件并审核整笔付款');return;
+    await input.key('Escape');console.log('PASS · 九种视口三栏核对、连续滚页、刷新、放大原件并审核整笔付款');return;
   }
   assert.ok(!['8000','8010'].includes(new URL(root).port),'sign only an isolated test payment');
   assert.ok(await evaluate(q('#review-context .application-facts')+'?.textContent.includes("演练设备尾款")'));

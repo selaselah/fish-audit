@@ -21,10 +21,11 @@ export async function checkDocuments(ctx,cid) {
     const second=q('[data-payment-file="'+fileButtons[1]+'"]'),picker=q('#payment-original-page');
     await input.click(second);
     await wait(second+'.ariaPressed==="true" && '+q('.payment-original-scroll img')+'?.naturalWidth>0','second file opened in the adjacent preview');
-    const selectable=await evaluate('[...'+picker+'.options].map(o=>o.value)');
+    const selectable=await evaluate('[...document.querySelectorAll("#payment-original [data-native-page]")].map(p=>p.dataset.nativePage)');
     assert.ok(selectable.length && selectable.every(ref=>ref.split('/')[0]===fileButtons[1]));
     const last=selectable.at(-1);
-    await evaluate(picker+'.value='+JSON.stringify(last)+';'+picker+'.dispatchEvent(new Event("change"))');
+    await evaluate('document.querySelector(".payment-original-scroll").scrollTop=document.querySelector(".payment-original-scroll").scrollHeight');
+    await wait(picker+'?.dataset.page==='+JSON.stringify(last),'continuous scroll follows the physical page');
     await call('Page.reload',{ignoreCache:true});
     await wait(second+'?.ariaPressed==="true" && '+q('#payment-original')+'?.dataset.reviewPage==='+JSON.stringify(last)+' && '+q('.payment-original-scroll img')+'?.naturalWidth>0','chosen file and physical page survive reload');
     await inspect(ctx,width,'#payment-original','payment-file-preview','start');
@@ -130,4 +131,43 @@ export async function checkDocuments(ctx,cid) {
   assert.deepEqual(await evaluate('PaymentApplication.read().application'),{purpose:'离线填表走查',period_start:'2026-12-02',period_end:'2026-12-03'});
   assert.equal((await (await fetch(address)).json()).sha256,saved.sha256);
   console.log('PASS · 从质检定位原页和字段、反查所选付款行的质检、刷新与手机抽屉、两张发票独立核对');
+}
+
+export async function checkContinuous(ctx,cid) {
+  const {root,call,evaluate,wait}=ctx,input=browserInput(ctx);
+  const url=root+'/workpaper/'+cid+'?rev=1', origin=q('#payment-original');
+  await call('Page.navigate',{url});await wait(q('.stream-sheet img')+'?.naturalWidth>0','workpaper original loads');
+  await size(ctx,1440);await evaluate(origin+'.scrollIntoView({block:"center"})');
+  const widths=()=>evaluate('[".payment-file-rail",".payment-file-preview","#payment-information"].map(s=>document.querySelector(s).getBoundingClientRect().width)');
+  const first=await widths();assert.ok(first[0]<first[1] && Math.abs(first[1]-first[2])<1);
+  const bar=q('.attachment-resizer'),next=q('.attachment-resizer:nth-of-type(4)');
+  const point=await input.pointAt(bar);
+  for (const [type,x] of [['mousePressed',point.x],['mouseMoved',point.x+35],['mouseReleased',point.x+35]]) {
+    await call('Input.dispatchMouseEvent',{type,button:'left',buttons:type==='mouseReleased'?0:1,clickCount:1,x,y:point.y});
+  }
+  const changed=await widths();assert.ok(changed[0]-first[0]>25);
+  await evaluate(next+'.focus()');await input.key('ArrowLeft');
+  const keyed=await widths();assert.ok(keyed[1]<changed[1] && keyed[2]>changed[2]);
+  await call('Page.reload',{ignoreCache:true});await wait(q('.stream-sheet img')+'?.naturalWidth>0','reload saved proportions');
+  assert.deepEqual(await widths(),keyed);
+  await evaluate(bar+'.dispatchEvent(new MouseEvent("dblclick"))');
+  const leaves=()=>evaluate('[...document.querySelectorAll("#payment-original [data-native-page]")].map(p=>p.dataset.nativePage)');
+  assert.ok((await leaves()).length>=2);
+  const last=(await leaves()).at(-1),scroller=q('.payment-original-scroll');
+  await evaluate(scroller+'.scrollTop='+scroller+'.scrollHeight');
+  await wait(origin+'?.dataset.reviewPage==='+JSON.stringify(last)+' && location.hash.includes(encodeURIComponent('+JSON.stringify(last)+'))','page scroll pins the last page');
+  const values=await evaluate('document.querySelectorAll("#payment-information [data-page-fact]").length');
+  assert.ok(values>0,'selected page supplies fields');
+  await call('Page.reload',{ignoreCache:true});await wait(origin+'?.dataset.reviewPage==='+JSON.stringify(last)+' && '+scroller+'?.scrollTop>0','restored multi-page document position');
+  const format=await evaluate('getComputedStyle(document.querySelector(".payment-preview-tools")).backgroundColor');
+  assert.match(format,/rgba\(/);
+  await inspect(ctx,1440,'#payment-original','continuous-payment-desktop','start');
+  await size(ctx,390);
+  await input.click(q('.attachment-pane-shortcuts button:last-child'));
+  assert.ok(await evaluate(q('.attachment-column-scroll')+'.scrollLeft>0'));
+  await input.click(q('.attachment-pane-shortcuts button:first-child'));
+  assert.equal(await evaluate(q('.attachment-column-scroll')+'.scrollLeft'),0);
+  assert.equal(await evaluate('document.querySelector("#payment-original select")!==null && document.querySelector("#payment-original select[aria-label*=页码]")!==null'),false);
+  await inspect(ctx,390,'#payment-original','continuous-payment-mobile','start');
+  console.log('PASS · 可拖动的三栏、键盘改宽与刷新保留、PDF 连续滚页与页码、移动端字段定位');
 }

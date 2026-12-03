@@ -132,3 +132,48 @@
   #payment-information .document-detail { max-height:19rem; }
   .combined #payment-outcome > .payment-return { margin-inline-start:auto; font-size:.84rem; min-height:44px; padding-inline:6px; }
 }
+
+.combined #payment-original { display:block; container-type:inline-size; }
+.attachment-columns { display:grid; grid-template-columns:minmax(0,var(--pane-0,17fr)) 10px minmax(0,var(--pane-1,41.5fr)) 10px minmax(0,var(--pane-2,41.5fr)); min-width:560px; align-items:stretch; }
+.attachment-columns.no-fields { min-width:0; grid-template-columns:clamp(5rem,18%,13rem) minmax(0,1fr); }
+.attachment-column-scroll { overflow-x:auto; max-width:100%; scrollbar-width:thin; overscroll-behavior-x:contain; }
+.attachment-column-scroll:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.attachment-resizer { position:relative; cursor:col-resize; background:var(--surface); touch-action:none; outline-offset:-2px; }
+.attachment-resizer::before { content:''; position:absolute; inset-block:0; inset-inline-start:calc(50% - .5px); width:1px; background:var(--line); }
+.attachment-resizer::after { content:''; position:absolute; width:3px; height:26px; inset-inline-start:calc(50% - 1.5px); top:calc(50% - 13px); border-radius:2px; background:#99a7bb; }
+.attachment-resizer:hover::after,.attachment-resizer:focus-visible::after,.attachment-resizer.dragging::after { background:var(--accent); }
+.attachment-resizer.dragging { background:var(--accent-soft); }
+.attachment-columns .payment-file-rail { border:0; }
+.attachment-pane-shortcuts { display:none; }
+.payment-file-preview { position:relative; }
+.payment-file-preview .payment-preview-tools { position:absolute; inset:8px 8px auto; z-index:1; gap:4px; min-height:0; padding:2px 4px 2px 8px;
+  border:1px solid rgba(121,137,160,.32); border-radius:12px; background:rgba(247,249,252,.65); color:#24354f;
+  -webkit-backdrop-filter:blur(16px) saturate(1.15); backdrop-filter:blur(16px) saturate(1.15); box-shadow:0 2px 8px #13243a13; }
+.payment-preview-tools h3 { font-size:.8rem; }
+.payment-preview-tools #payment-original-page { flex:none; display:inline-flex; align-items:center; min-height:0; max-width:none; padding:0 2px;
+  color:#37465a; font-size:.74rem; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.payment-preview-tools #payment-original-page[hidden],.payment-preview-tools .original-zoom-label[hidden] { display:none; }
+.payment-preview-tools .original-zoom-label { background:transparent; border:0; min-height:38px; }
+.payment-preview-tools .original-zoom-label span { display:none; }
+.payment-file-preview .payment-original-frame { height:clamp(12rem,32dvh,21rem); }
+.combined:has(#payment-information:not([hidden])) .payment-original-frame { height:clamp(18rem,52dvh,42rem); }
+.payment-original-scroll { padding:54px 6px 8px; }
+.payment-original-scroll .stream-sheet { position:relative; width:100%; aspect-ratio:210 / 297; background:white; box-shadow:0 1px 5px #17262c24; }
+.payment-original-scroll .stream-sheet + .stream-sheet { margin-top:9px; }
+.stream-sheet img { width:100%; height:100%; object-fit:contain; }
+.stream-error { position:absolute; inset:52px 6px auto; padding:6px; background:white; color:var(--issue); }
+.payment-file-preview .original-status:not([hidden]) { position:relative; z-index:1; background:var(--surface); font-size:.75rem; }
+.attachment-columns #payment-information .payment-documents { height:100%; max-height:clamp(18rem,52dvh,42rem); padding:0 6px 0 3px; border:0; }
+.attachment-columns #payment-information .document-detail { flex:1; max-height:none; }
+.attachment-columns .document-views { min-height:48px; }
+.attachment-columns .document-views button { padding-inline:6px; }
+@container (max-width:565px) {
+  .attachment-pane-shortcuts { display:flex; gap:5px; padding-inline:5px; border-bottom:1px solid var(--line); }
+  .attachment-pane-shortcuts button { min-height:36px; padding:2px 8px; font-size:.8rem; }
+  .payment-file-preview .payment-preview-tools { inset:5px 4px auto; }
+  .payment-preview-tools .original-zoom-label { min-height:44px; }
+}
+@media (prefers-reduced-transparency:reduce), (forced-colors:active) {
+  .payment-file-preview .payment-preview-tools { background:var(--surface); backdrop-filter:none; }
+}
+.payment-preview-tools .original-zoom-label { min-height:44px; }

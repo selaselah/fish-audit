@@ -1,9 +1,11 @@
 // Keep the submitted payment, the original page and the human decision accessible on every workpaper tab.
 const PaymentReviewDesk = (() => {
-  let sourceKey, outcomeKey, request, selectPage;
+  let sourceKey, outcomeKey, stream, selectPage;
 
   function clear() {
-    request?.abort();request=null;selectPage=null;sourceKey=null;outcomeKey=null;
+    stream?.dispose();stream=null;selectPage=null;sourceKey=null;outcomeKey=null;
+    const info=$('#payment-information');
+    if (info.closest('#payment-original')) $('#payment-original').after(info);
     $('#payment-review-desk').classList.remove('combined');
     for (const id of ['payment-original','payment-information','payment-outcome']) {
       const panel=$('#'+id);panel.hidden=true;panel.replaceChildren();
@@ -16,8 +18,9 @@ const PaymentReviewDesk = (() => {
     const desk=state.tab==='report' && !!bundle;
     const key=JSON.stringify([detail.id,bundle?.sha256,scope?.key,desk,canReviewCurrentPaper(),bundle?null:detail.documents.map(d=>[d.id,d.pages,d.sha256])]);
     if (key===sourceKey) return;
-    sourceKey=key;request?.abort();selectPage=null;delete panel.dataset.reviewPage;delete panel.dataset.reviewFact;
+    sourceKey=key;stream?.dispose();stream=null;selectPage=null;delete panel.dataset.reviewPage;delete panel.dataset.reviewFact;
     const info=$('#payment-information');info.hidden=!desk;info.replaceChildren();
+    if (!desk && panel.contains(info)) panel.after(info);
     const fields=desk?PaymentDocuments.panel(bundle,detail,scope,(doc,page,fact)=>{
       selectPage?.(doc+'/p'+page,fact,true);
       viewport.focus({preventScroll:true});viewport.scrollIntoView({block:'nearest'});
@@ -31,6 +34,10 @@ const PaymentReviewDesk = (() => {
       const first=pages.length?doc.id+'/p'+pages[0]:'';
       const button=AttachmentPreview.fileButton(doc,pages,graph,()=>{
         if (button.getAttribute('aria-pressed')!=='true') selectPage(first,null,true);
+        else if (bundle && panel.dataset.reviewPage) {
+          PaymentRows.pinTab(state.tab,panel.dataset.reviewFact || panel.dataset.reviewPage);
+          dispatchEvent(new Event('payment-original-change'));
+        }
       });
       button.dataset.paymentFile=doc.id;
       if (first) button.dataset.firstPage=first;
@@ -39,69 +46,56 @@ const PaymentReviewDesk = (() => {
       for (const page of pages) options.set(doc.id+'/p'+page,{doc,page});
     }
     const heading=box('review-pane-heading',el('h2',scope?'本行附件':'付款附件'),el('small',docs.length+' 份'));
-    const picker=el('select');picker.id='payment-original-page';picker.setAttribute('aria-label','原件页码');
+    const position=el('output');position.id='payment-original-page';position.setAttribute('aria-label','当前原件页码');
     const zoom=action('',()=>{
-      const {doc,page}=options.get(picker.value);
-      openPage(doc.id,page,panel.dataset.reviewFact);
+      const current=options.get(panel.dataset.reviewPage);
+      if (current) openPage(current.doc.id,current.page,panel.dataset.reviewFact);
     },'original-zoom-label');
     zoom.append(glyph('arrows-angle-expand'),el('span','放大原页'));zoom.title='放大原页';
     const name=el('h3','原页预览');
-    const toolbar=box('payment-preview-tools',name,picker,zoom);
+    const toolbar=box('payment-preview-tools',name,position,zoom);
     const viewport=box('payment-original-scroll');viewport.tabIndex=0;
-    viewport.setAttribute('role','region');viewport.setAttribute('aria-label','付款原页，可滚动阅读');
+    viewport.setAttribute('role','region');viewport.setAttribute('aria-label','付款原页，可连续滚动阅读');
     const frame=box('payment-original-frame',viewport),message=el('p','','original-status');message.setAttribute('role','status');
-    const preview=box('payment-file-preview',toolbar,frame,message);preview.id='payment-original-preview';
-    panel.replaceChildren(box('payment-file-rail',heading,nav),preview);
-    picker.hidden=true;zoom.hidden=true;
+    const preview=box('payment-file-preview',frame,toolbar,message);preview.id='payment-original-preview';
+    const rail=box('payment-file-rail',heading,nav);
+    const layout=PaymentAttachmentLayout.layout(rail,preview,desk?info:null);
+    panel.replaceChildren(layout);
+    position.hidden=true;zoom.hidden=true;
     if (!options.size) {
       message.textContent=scope?'本行尚无可定位的附件。':docs.length?(graph?'此版未留存页图。':'等待附件分页。'):'尚无附件。';
       if (scope) message.append(PaymentRows.wholeButton());
       frame.hidden=true;return;
     }
     let selectedFile;
-    selectPage=(ref,fact=null,pin=false)=>{
+    function select(ref,fact=null,pin=false,fromScroll=false) {
       if (!options.has(ref) || fact && (ref!==fact.doc+'/p'+fact.page || scope && !scope.refs.has(fact.id))) return;
-      const {doc,page}=options.get(ref);
-      const file=files.get(doc.id);
+      const {doc,page}=options.get(ref), file=files.get(doc.id);
       if (selectedFile!==file) {
-        selectedFile?.button.setAttribute('aria-pressed','false');
-        file.button.setAttribute('aria-pressed','true');selectedFile=file;
+        selectedFile?.button.setAttribute('aria-pressed','false');file.button.setAttribute('aria-pressed','true');selectedFile=file;
         const listRect=nav.getBoundingClientRect(),fileRect=file.button.getBoundingClientRect();
         if (fileRect.top<listRect.top) nav.scrollTop+=fileRect.top-listRect.top;
         else if (fileRect.bottom>listRect.bottom) nav.scrollTop+=fileRect.bottom-listRect.bottom;
-        picker.replaceChildren(...file.pages.map(n=>new Option('第 '+n+' 页',doc.id+'/p'+n)));
-        picker.disabled=file.pages.length===1;name.textContent=doc.name;name.title=doc.name;
+        name.textContent=doc.name;name.title=doc.name;stream.mount(doc,file.pages);
       }
-      picker.value=ref;picker.hidden=false;zoom.hidden=false;frame.hidden=false;
+      const line=fact && !MandateOriginals.images.has(doc.ext) && fact.source_line;
+      position.dataset.page=ref;position.value='第 '+page+' 页 / 共 '+OriginalReader.pageNumbers(doc,graph).length+' 页';
+      position.hidden=false;zoom.hidden=false;frame.hidden=false;
       if (fact) panel.dataset.reviewFact=fact.id;
       else delete panel.dataset.reviewFact;
       fields?.follow(doc.id,page,!!fact,fact);
       panel.dataset.reviewPage=ref;zoom.setAttribute('aria-label','放大原页 · '+doc.name+' 第 '+page+' 页');
-      const image=el('img');image.alt=doc.name+' · 第 '+page+' 页';
-      const plane=box('attachment-plane',image), overlay=document.createElementNS('http://www.w3.org/2000/svg','svg');
-      overlay.setAttribute('viewBox','0 0 1000 1000');overlay.setAttribute('preserveAspectRatio','none');overlay.setAttribute('aria-hidden','true');
-      const line=fact && !MandateOriginals.images.has(doc.ext) && fact.source_line;
-      markPageRects(overlay,line?.rects || []);plane.append(overlay);
-      viewport.replaceChildren(plane);viewport.scrollTop=0;
       message.hidden=!fact;message.textContent=fact?[fact.label || fact.field,line?.number?'原文第 '+line.number+' 行':'第 '+page+' 页',statusName(fact.status)].join(' · '):'';
-      request?.abort();
-      const controller=new AbortController();request=controller;
-      loadReviewImage(image,workpaperSource(doc.id,'pages/'+page),controller.signal).then(()=>{
-        if (controller.signal.aborted) return;
-        const mark=overlay.querySelector('rect');
-        if (mark) viewport.scrollTop+=mark.getBoundingClientRect().top-viewport.getBoundingClientRect().top-viewport.clientHeight*.35;
-      }).catch(error=>{
-        if (controller.signal.aborted) return;
-        message.hidden=false;message.textContent=error.message;
-        message.append(action('重试',()=>selectPage(ref,fact),'text-button'));
-      });
+      if (!fromScroll) stream.show(ref,line?.rects);
+      else stream.clearMark();
       if (pin && bundle) {
         PaymentRows.pinTab(state.tab,fact?.id || ref);
-        if (state.tab==='evidence') renderCase(true);
+        if (state.tab==='evidence' && !fromScroll) renderCase(true);
         dispatchEvent(new Event('payment-original-change'));
       }
-    };
-    picker.addEventListener('change',()=>selectPage(picker.value,null,true));
+    }
+    stream=PaymentPageStream.create(viewport,ref=>{if (panel.dataset.reviewPage!==ref) select(ref,null,true,true);});
+    selectPage=select;
     const params=Team.route().params, requested=params.get('preview');
     const preferred=requested || scope?.preferred || '', pageRef=preferred.split('/').slice(0,2).join('/');
     const fact=graph && graphIndex(graph).facts.get(preferred);
@@ -150,7 +144,7 @@ const PaymentReviewDesk = (() => {
   }
   addEventListener('attachment-preview-change',()=>{
     const ref=$('#attachment-preview')?.dataset.preview?.split('/').slice(0,2).join('/');
-    if (ref && $('#payment-original-page')?.value!==ref) selectPage?.(ref);
+    if (ref && $('#payment-original')?.dataset.reviewPage!==ref) selectPage?.(ref);
   });
   return {render,clear};
 })();
