@@ -835,14 +835,8 @@ function sourceList() {
   let preview;
   for (const item of documents) {
     const pages = OriginalReader.pageNumbers(item,graph).filter(n=>!scope || scope.pages.get(item.id).has(n));
-    const open = action('',()=>preview?preview.openDocument(item,pages[0]):openPage(item.id,pages[0]),'archive-open');
+    const open = AttachmentPreview.fileButton(item,pages,graph,()=>preview?preview.openDocument(item,pages[0]):openPage(item.id,pages[0]));
     open.dataset.attachment=item.id;open.id='attachment-nav-'+item.id;
-    open.disabled = !pages.length;
-    const format = item.ext.slice(1).toUpperCase();
-    const icon = box('archive-icon',glyph('file-earmark-text'),el('small',format));
-    icon.setAttribute('aria-hidden','true');
-    const count = pages.length ? pages.length+' 页' : graph?'此版未留存页图':'等待分页';
-    open.append(el('span','阅览','visually-hidden'),icon,box('archive-name',el('strong',item.name),el('small',count+' · '+fileSize(item.size))),glyph('chevron-down'));
     const download = link('下载',workpaperSource(item.id,'original'),'archive-download');
     download.setAttribute('aria-label','下载原件 '+item.name);
     const receipt = box('archive-hash',el('small','原件 SHA-256'),el('code',item.sha256));

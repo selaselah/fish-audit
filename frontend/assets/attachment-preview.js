@@ -1,6 +1,18 @@
 const AttachmentPreview = (() => {
   const choices=new WeakMap();
   function remembered(graph,key) {return choices.get(graph)?.get(key || '');}
+  function fileButton(doc, pages, graph, activate) {
+    const button=action('',activate,'archive-open');
+    button.disabled=!pages.length;button.title=doc.name;
+    const format=(doc.ext || '').replace(/^\./,'').toUpperCase();
+    const icon=box('archive-icon',glyph('file-earmark-text'),el('small',format));
+    icon.setAttribute('aria-hidden','true');
+    const count=pages.length?pages.length+' 页':graph?'此版未留存页图':'等待分页';
+    const meta=el('small',count);
+    if (doc.size) meta.append(el('span',' · '+fileSize(doc.size),'archive-file-size'));
+    button.append(el('span','阅览','visually-hidden'),icon,box('archive-name',el('strong',doc.name),meta),glyph('chevron-down'));
+    return button;
+  }
   function create(nav,graph,docs,scope) {
     const root=el('section','','attachment-workspace');
     root.setAttribute('aria-label','附件与原页预览');
@@ -125,5 +137,5 @@ const AttachmentPreview = (() => {
     }
     return {root,openDocument};
   }
-  return {create,remembered};
+  return {create,remembered,fileButton};
 })();

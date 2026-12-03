@@ -20,41 +20,59 @@ const PaymentReviewDesk = (() => {
     const info=$('#payment-information');info.hidden=!desk;info.replaceChildren();
     const fields=desk?PaymentDocuments.panel(bundle,detail,scope,(doc,page,fact)=>{
       selectPage?.(doc+'/p'+page,fact,true);
-      panel.focus({preventScroll:true});panel.scrollIntoView({block:'nearest'});
+      viewport.focus({preventScroll:true});viewport.scrollIntoView({block:'nearest'});
     },{workbench:true}):null;
     if (fields) info.append(fields.root);
     const docs=(graph?.documents || detail.documents).filter(d=>!scope || scope.pages.has(d.id));
-    const options=new Map();
+    const options=new Map(), files=new Map();
+    const nav=el('nav','','payment-file-list');nav.setAttribute('aria-label','付款附件列表');
     for (const doc of docs) {
-      for (const page of OriginalReader.pageNumbers(doc,graph)) {
-        if (!scope || scope.pages.get(doc.id).has(page)) options.set(doc.id+'/p'+page,{doc,page});
-      }
+      const pages=OriginalReader.pageNumbers(doc,graph).filter(page=>!scope || scope.pages.get(doc.id).has(page));
+      const first=pages.length?doc.id+'/p'+pages[0]:'';
+      const button=AttachmentPreview.fileButton(doc,pages,graph,()=>{
+        if (button.getAttribute('aria-pressed')!=='true') selectPage(first,null,true);
+      });
+      button.dataset.paymentFile=doc.id;
+      if (first) button.dataset.firstPage=first;
+      button.setAttribute('aria-pressed','false');button.setAttribute('aria-controls','payment-original-preview');
+      nav.append(button);files.set(doc.id,{button,pages});
+      for (const page of pages) options.set(doc.id+'/p'+page,{doc,page});
     }
-    const title=el('h2'), caption=el(options.size?'label':'span',scope?'本行附件':'付款附件');
-    if (options.size) caption.htmlFor='payment-original-page';
-    title.append(caption);
-    const heading=box('review-pane-heading',title,el('small',docs.length+' 份'));
-    panel.replaceChildren(heading);
-    if (!options.size) {
-      panel.append(el('p',scope?'本行尚无可定位的附件。':docs.length?docs.map(d=>d.name).join('、')+' · 等待分页':'尚无附件。','small'));
-      if (scope) panel.append(PaymentRows.wholeButton());
-      return;
-    }
-    const picker=el('select');picker.id='payment-original-page';picker.title='选择付款附件及页码';
-    for (const [ref,{doc,page}] of options) picker.add(new Option(doc.name+' · 第 '+page+' 页',ref));
-    const zoom=action('放大原页',()=>{
+    const heading=box('review-pane-heading',el('h2',scope?'本行附件':'付款附件'),el('small',docs.length+' 份'));
+    const picker=el('select');picker.id='payment-original-page';picker.setAttribute('aria-label','原件页码');
+    const zoom=action('',()=>{
       const {doc,page}=options.get(picker.value);
       openPage(doc.id,page,panel.dataset.reviewFact);
-    },'original-zoom-label');zoom.prepend(glyph('arrows-angle-expand'));
+    },'original-zoom-label');
+    zoom.append(glyph('arrows-angle-expand'),el('span','放大原页'));zoom.title='放大原页';
+    const name=el('h3','原页预览');
+    const toolbar=box('payment-preview-tools',name,picker,zoom);
     const viewport=box('payment-original-scroll');viewport.tabIndex=0;
     viewport.setAttribute('role','region');viewport.setAttribute('aria-label','付款原页，可滚动阅读');
-    const message=el('p','','small');message.setAttribute('role','status');
-    heading.append(zoom,picker);
-    panel.append(box('payment-original-frame',viewport),message);
+    const frame=box('payment-original-frame',viewport),message=el('p','','original-status');message.setAttribute('role','status');
+    const preview=box('payment-file-preview',toolbar,frame,message);preview.id='payment-original-preview';
+    panel.replaceChildren(box('payment-file-rail',heading,nav),preview);
+    picker.hidden=true;zoom.hidden=true;
+    if (!options.size) {
+      message.textContent=scope?'本行尚无可定位的附件。':docs.length?(graph?'此版未留存页图。':'等待附件分页。'):'尚无附件。';
+      if (scope) message.append(PaymentRows.wholeButton());
+      frame.hidden=true;return;
+    }
+    let selectedFile;
     selectPage=(ref,fact=null,pin=false)=>{
       if (!options.has(ref) || fact && (ref!==fact.doc+'/p'+fact.page || scope && !scope.refs.has(fact.id))) return;
-      picker.value=ref;zoom.hidden=false;
       const {doc,page}=options.get(ref);
+      const file=files.get(doc.id);
+      if (selectedFile!==file) {
+        selectedFile?.button.setAttribute('aria-pressed','false');
+        file.button.setAttribute('aria-pressed','true');selectedFile=file;
+        const listRect=nav.getBoundingClientRect(),fileRect=file.button.getBoundingClientRect();
+        if (fileRect.top<listRect.top) nav.scrollTop+=fileRect.top-listRect.top;
+        else if (fileRect.bottom>listRect.bottom) nav.scrollTop+=fileRect.bottom-listRect.bottom;
+        picker.replaceChildren(...file.pages.map(n=>new Option('第 '+n+' 页',doc.id+'/p'+n)));
+        picker.disabled=file.pages.length===1;name.textContent=doc.name;name.title=doc.name;
+      }
+      picker.value=ref;picker.hidden=false;zoom.hidden=false;frame.hidden=false;
       if (fact) panel.dataset.reviewFact=fact.id;
       else delete panel.dataset.reviewFact;
       fields?.follow(doc.id,page,!!fact,fact);
@@ -90,8 +108,7 @@ const PaymentReviewDesk = (() => {
     if (requested && (params.getAll('preview').length!==1 || params.getAll('rev').length!==1 || params.getAll('payrow').length>1 ||
         !options.has(pageRef) || params.get('rev')!==String(bundle?.rev) || (params.get('payrow') || '')!==(scope?.key || '') ||
         requested!==pageRef && (!fact || scope && !scope.refs.has(requested)))) {
-      const empty=new Option('选择原件页','');empty.disabled=true;picker.add(empty,0);picker.value='';
-      zoom.hidden=true;message.textContent='此位置未列入当前版本或付款行。';
+      frame.hidden=true;message.textContent='此位置未列入当前版本或付款行。请选择左侧文件。';
       return;
     }
     selectPage(options.has(pageRef)?pageRef:options.keys().next().value,requested?fact:null);

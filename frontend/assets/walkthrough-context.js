@@ -67,7 +67,9 @@ export function captureContext(owner, element, pagePoint) {
   }
   const desk=document.getElementById('payment-original')?.dataset;
   const field=element?.closest('#payment-information [data-page-fact]')?.dataset.pageFact;
-  const compact=context.rev && !context.dialog && (field || (context.tab==='report' && desk?.reviewFact) || desk?.reviewPage);
+  const file=element?.closest('[data-payment-file][aria-pressed=false]');
+  const compact=context.rev && !context.dialog && (file?file.dataset.firstPage:
+    field || (context.tab==='report' && desk?.reviewFact) || desk?.reviewPage);
   if (compact && (field || element?.closest('#payment-original') || !element && !owner && context.tab!=='evidence' && Team.route().params.get('preview')===compact)) {
     const [doc,page]=compact.split('/');
     context.params={preview:compact};context.doc=doc;context.page=Number(page.slice(1));

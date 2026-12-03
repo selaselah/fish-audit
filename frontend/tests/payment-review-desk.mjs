@@ -9,19 +9,24 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
   await wait(q('#payment-outcome .primary')+'?.getClientRects().length && '+q('.payment-original-scroll img')+'?.naturalWidth>0','application, original and pending decision');
   await size(ctx,1440);await input.click(q('#chat-inspect-view'));
   const rev=await evaluate('state.bundle.rev'), recipients=await evaluate('state.bundle.report.graph.payment_request.recipients.length');
-  for (const [width,height] of [[1440],[1280,720],[1024],[820],[768],[390],[375,667],[320]]) {
+  for (const [width,height] of [[1920],[1440],[1280,720],[1024],[820],[768],[390],[375,667],[320]]) {
     await size(ctx,width);
     if (height) await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<600});
     await evaluate('scrollTo({top:0,behavior:"instant"})');
     const layout=await evaluate(`(()=>{
       const rect=id=>document.getElementById(id).getBoundingClientRect();
       const tabs=rect('payment-row-nav'), sheet=rect('payment-sheet'), original=rect('payment-original'), outcome=rect('payment-outcome'), fields=rect('payment-information');
+      const rail=document.querySelector('.payment-file-rail').getBoundingClientRect(), preview=rect('payment-original-preview');
+      const full=[document.getElementById('case'),document.querySelector('.header-inner')].every(node=>{
+        const r=node.getBoundingClientRect();return r.left===0 && Math.abs(r.right-document.documentElement.clientWidth)<1;
+      });
       return {flow:tabs.bottom<=sheet.top && sheet.bottom<=outcome.top && outcome.bottom<=original.top && original.left===sheet.left,
-        fieldsAlongside:fields.left>=original.right && fields.top===original.top,
+        full,split:rail.left===original.left && rail.right===preview.left && rail.top===preview.top && preview.width>rail.width && preview.right===original.right,
+        fieldsBelow:fields.top>=original.bottom && fields.width===original.width,
         chatColumn:rect('payment-chat').width>0 && rect('payment-chat').left>=sheet.right,
         chatTrigger:rect('payment-chat-open').width>0, back:rect('case-back').height>0 && document.getElementById('payment-subnav').hidden};
     })()`);
-    assert.deepEqual(layout,{flow:true,fieldsAlongside:width>=720,chatColumn:width>1000,chatTrigger:width<=1000,back:true},'originals, fields, whole-payment signoff and the global assistant at '+width);
+    assert.deepEqual(layout,{flow:true,full:true,split:true,fieldsBelow:true,chatColumn:width>1000,chatTrigger:width<=1000,back:true},'edge-to-edge payment workbench, file list, original and global assistant at '+width);
     const inView=await evaluate('["#payment-request-summary","#payment-row-content tr","#payment-outcome .primary"].every(s=>{const r=document.querySelector(s).getBoundingClientRect();return r.top>=0 && r.height>0 && r.bottom<=innerHeight})');
     if (!inView) assert.fail('付款主体、附件或签收按钮离开首屏 '+width+' · '+await evaluate(
       'JSON.stringify([".bar","#payment-request-summary","#payment-row-content tr","#payment-original .payment-original-frame","#payment-outcome .primary"].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [s,r.top,r.bottom]}))'));
@@ -31,6 +36,11 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
     if ([390,1440].includes(width)) await inspect(ctx,width,'#case-actions','payment-inspection-desk','start');
   }
   const picker=q('#payment-original-page');
+  const lastFile=q('.payment-file-list button:enabled:last-of-type');
+  await input.click(lastFile);
+  const selectedDoc=await evaluate(lastFile+'.dataset.paymentFile');
+  assert.equal(await evaluate(lastFile+'.ariaPressed'),'true');
+  assert.ok(await evaluate('[...'+picker+'.options].every(o=>o.value.split("/")[0]==='+JSON.stringify(selectedDoc)+')'));
   await evaluate(picker+'.selectedIndex='+picker+'.options.length-1;'+picker+'.dispatchEvent(new Event("change"))');
   const ref=await evaluate(picker+'.value');
   await call('Page.reload',{ignoreCache:true});
@@ -58,7 +68,7 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
   await wait(q('#review-dialog')+'.open','human review opens directly on the workpaper');
   assert.equal(await evaluate('document.querySelectorAll("#review-context .review-payees tbody tr").length'),recipients);
   if (!disposable) {
-    await input.key('Escape');console.log('PASS · 付款申请、可读原页与人工结论八种视口同屏，跨页原件可刷新、放大并审核整笔付款');return;
+    await input.key('Escape');console.log('PASS · 九种视口满宽双栏选文件、翻页、刷新、放大原件并审核整笔付款');return;
   }
   assert.ok(!['8000','8010'].includes(new URL(root).port),'sign only an isolated test payment');
   assert.ok(await evaluate(q('#review-context .application-facts')+'?.textContent.includes("演练设备尾款")'));

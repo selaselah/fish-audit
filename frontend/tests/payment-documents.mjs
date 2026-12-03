@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {accessibility,browserInput,inspect,size} from './review-screen.mjs';
+import {accessibility,browserInput,inspect,openFeedback,size} from './review-screen.mjs';
 
 const q=s=>'document.querySelector('+JSON.stringify(s)+')';
 export async function checkDocuments(ctx,cid) {
@@ -16,6 +16,25 @@ export async function checkDocuments(ctx,cid) {
     await size(ctx,width);
     await call('Page.navigate',{url:root+'/workpaper/'+cid+'?rev='+task.rev});
     await wait(q('#payment-information [data-page-fact]')+'?.getClientRects().length && '+q('#chat-inspect-view')+'?.ariaPressed==="true"','default payment workbench');
+    const fileButtons=await evaluate('[...document.querySelectorAll("[data-payment-file]")].map(b=>b.dataset.paymentFile)');
+    assert.deepEqual(fileButtons,graph.documents.map(d=>d.id));
+    const second=q('[data-payment-file="'+fileButtons[1]+'"]'),picker=q('#payment-original-page');
+    await input.click(second);
+    await wait(second+'.ariaPressed==="true" && '+q('.payment-original-scroll img')+'?.naturalWidth>0','second file opened in the adjacent preview');
+    const selectable=await evaluate('[...'+picker+'.options].map(o=>o.value)');
+    assert.ok(selectable.length && selectable.every(ref=>ref.split('/')[0]===fileButtons[1]));
+    const last=selectable.at(-1);
+    await evaluate(picker+'.value='+JSON.stringify(last)+';'+picker+'.dispatchEvent(new Event("change"))');
+    await call('Page.reload',{ignoreCache:true});
+    await wait(second+'?.ariaPressed==="true" && '+q('#payment-original')+'?.dataset.reviewPage==='+JSON.stringify(last)+' && '+q('.payment-original-scroll img')+'?.naturalWidth>0','chosen file and physical page survive reload');
+    await inspect(ctx,width,'#payment-original','payment-file-preview','start');
+    if (width===390) {
+      await openFeedback(ctx);await wait(q('#walk-dialog')+'.open && !'+q('#walk-pick')+'.disabled','mark a different file in the list');
+      await input.click(q('#walk-pick'));await input.click(q('[data-payment-file="'+fileButtons[0]+'"]'));
+      await wait(q('#walk-dialog')+'.open && '+q('#walk-location')+'.textContent.includes('+JSON.stringify(graph.documents[0].name)+')','feedback names the pointed file');
+      await input.click(q('#walk-close'));
+      assert.equal(await evaluate(second+'.ariaPressed'),'true');
+    }
     if (width===390) await input.click(q('#payment-chat-open'));
     assert.equal(await evaluate('Number('+q('#chat-inspection [data-queue=all] strong')+'.textContent)'),saved.report.findings.length);
     await input.click(q('#chat-inspection [data-queue=all]'));
@@ -36,6 +55,9 @@ export async function checkDocuments(ctx,cid) {
       q('#payment-information [aria-current=true]')+'?.dataset.pageFact==='+JSON.stringify(ref)+' && !'+q('#payment-chat-drawer')+'.open';
     await wait(located,'right-side check opens its exact field and original on the left');
     assert.equal(await evaluate('PaymentRows.scope()?.key'),rows[1].key);
+    assert.equal(await evaluate(q('[data-payment-file][aria-pressed=true]')+'.dataset.paymentFile'),f.doc);
+    const visibleDocs=new Set([...(rows[1].cited_pages || []),...rows[1].facts].map(r=>r.split('/')[0]));
+    assert.deepEqual(await evaluate('[...document.querySelectorAll("[data-payment-file]")].map(b=>b.dataset.paymentFile)'),graph.documents.map(d=>d.id).filter(id=>visibleDocs.has(id)));
     if (f.source_line?.rects?.length) assert.ok(await evaluate(q('#payment-original svg rect')+'?.isConnected'));
     await call('Page.navigate',{url:permalink});await wait(located,'opening the original citation as a standalone payment workpaper');
     await call('Page.reload',{ignoreCache:true});await wait(located,'original field and highlight survive reload');
@@ -49,6 +71,15 @@ export async function checkDocuments(ctx,cid) {
     await input.click(q('.inspection-source button'));
     assert.equal(await evaluate('Number('+q('#chat-inspection [data-queue=all] strong')+'.textContent)'),saved.report.findings.length);
     if (width===390) await input.click(q('#chat-dismiss'));
+    const other=graph.documents.find(d=>!visibleDocs.has(d.id));
+    if (other) {
+      const params=new URLSearchParams({rev:task.rev,payrow:rows[1].key,walktab:'report',preview:other.id+'/p1'});
+      await call('Page.navigate',{url:root+'/app#case/'+cid+'?'+params});
+      await wait(q('#payment-original .original-status')+'?.textContent.includes("未列入当前版本或付款行")','out-of-row file reference is unselected');
+      assert.equal(await evaluate('document.querySelectorAll("#payment-original img, [data-payment-file][aria-pressed=true]").length'),0);
+      await input.click(q('[data-payment-file="'+f.doc+'"]'));
+      await wait(q('#payment-original img')+'?.naturalWidth>0 && '+q('[data-payment-file][aria-pressed=true]')+'?.dataset.paymentFile==='+JSON.stringify(f.doc),'choose an eligible file after an invalid link');
+    }
   }
   assert.deepEqual((await (await fetch(historyUrl)).json()).turns,history);
   const url=root+'/app#case/'+cid+'?rev='+task.rev+'&walktab=evidence';
