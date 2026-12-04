@@ -5,6 +5,7 @@ import re
 from functools import cached_property
 
 import payment_expenses
+import payment_roster
 import payment_delivery_scope as delivery_scope
 import payment_fee_acceptance
 import payment_mail_citations as mail_citations
@@ -19,7 +20,7 @@ from field_sources import check_cited_files
 
 EXPENSE = re.compile(r"payment/expense/([1-9][0-9]{0,2})/[1-9][0-9]{0,2}")
 PAGE_OR_FIELD = re.compile(r"d[0-9]{2,8}/p[1-9][0-9]{0,7}(?:/(?:[ft][1-9][0-9]{0,7}|h[a-f0-9]{12}))?")
-REF = re.compile(r"(?:(?:expense-item|delivery-scope|fee-acceptance)/d[0-9]{2,8}/p[1-9][0-9]{0,7}/l[1-9][0-9]{0,7}|"+PAGE_OR_FIELD.pattern+")")
+REF = re.compile(r"(?:(?:expense-item|delivery-scope|fee-acceptance|payment-roster)/d[0-9]{2,8}/p[1-9][0-9]{0,7}/l[1-9][0-9]{0,7}|"+PAGE_OR_FIELD.pattern+")")
 FINDING = re.compile(r"[A-Z][0-9]{2}-(?:[1-9][0-9]{0,7}|invalid)")
 MAX_SELECTED = 8
 
@@ -35,7 +36,7 @@ def requested(values):
     for point in values:
         if (not isinstance(point,dict) or not isinstance(point.get("ref"),str) or not (REF.fullmatch(point["ref"]) or mail_citations.REF.fullmatch(point["ref"]))):
             raise CaseError("请选择本项检查可引用的原文。",400)
-        if point["ref"].startswith(("expense-item/","delivery-scope/","fee-acceptance/")):
+        if point["ref"].startswith(("expense-item/","delivery-scope/","fee-acceptance/","payment-roster/")):
             if set(point)!={"ref","expense"} or not isinstance(point["expense"],str) or not EXPENSE.fullmatch(point["expense"]):
                 raise CaseError("原行需要对应的付款费用行。",400)
         elif set(point)!={"ref"}:
@@ -91,6 +92,12 @@ class Originals:
         row,fee = group
         if finding and finding["id"] not in fee["checks"]:
             return []
+        if finding and finding["rule"] == "F17":
+            expected = self.roster_checks.get(expense)
+            if not expected or any(expected[k] != finding.get(k) for k in expected):
+                raise CaseError("具名清单所引原行与这笔分配不符。", 409)
+            candidates = [self.roster_lines[ref] for ref in finding["roster"]["lines"]]
+            return self.scoped_lines(finding,row,fee,candidates,payment_roster.PREFIX,"roster_line")
         if finding and finding["rule"]=="F14":
             return self.acceptance(finding,row,fee)
         if finding and finding["rule"]=="F13":
@@ -119,6 +126,14 @@ class Originals:
                     raise CaseError("同一费用引用了不一致的发票原文。",409)
                 result[ref] = entry
         return list(result.values())
+
+    @cached_property
+    def roster_lines(self):
+        return payment_roster.line_index(self.graph)
+
+    @cached_property
+    def roster_checks(self):
+        return {f["roster"]["expense"]: f for f in payment_roster.issued(self.graph)}
 
     @cached_property
     def delivery_lines(self):
@@ -224,7 +239,7 @@ class Originals:
         owners = [row for row in self.locations if finding["id"] in row["checks"] or finding["id"] in row.get("terms",())]
         row = owners[0] if len(owners)==1 else None
         for ref in finding["evidence"]:
-            if ref.startswith("payment/expense/") and (finding["rule"] in payment_expenses.INVOICE_RULES or finding["rule"] in {"F13","F14"}):
+            if ref.startswith("payment/expense/") and (finding["rule"] in payment_expenses.INVOICE_RULES or finding["rule"] in {"F13","F14","F17"}):
                 for entry in self.expense(ref,finding):
                     result[key(entry)] = entry
         for ref in finding["evidence"]:

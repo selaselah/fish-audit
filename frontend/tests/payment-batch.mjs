@@ -8,7 +8,8 @@ import {checkBatchOriginal} from './payment-page-citations.mjs';
 const js=JSON.stringify;
 const q=selector=>'document.querySelector('+js(selector)+')';
 
-export async function checkBatchAllocations(ctx,fixture,initialReturn=false) {
+export async function checkBatchAllocations(ctx,fixture,scenario) {
+  const initialReturn=scenario==='initial';
   const {root,call,evaluate,wait,scratch}=ctx,{click,fill}=controls(ctx);
   const {request,files,workspace}=fixture,[line]=request.expense_lines;
   const prefix=workspace?'w/'+workspace+'/':'',app=root+'/app#'+prefix;
@@ -41,6 +42,11 @@ export async function checkBatchAllocations(ctx,fixture,initialReturn=false) {
     if(i) await click('[data-add-allocation]');
     for(const [key,value] of Object.entries(part)) await fill('.batch-member:nth-child('+(i+1)+') [data-batch-field='+key+']',value);
     assert.equal(await evaluate(q('#payment-entry-type')+'.textContent'),i?'批量付款':'通用付款');
+  }
+  if(scenario==='roster') {
+    await writeFile(join(scratch,'release-allocations'),'');
+    const {checkPaymentRoster}=await import('./payment-roster.mjs');
+    await checkPaymentRoster(ctx,fixture,{app,workpaper,signedIn,upload,designate});return;
   }
   if(initialReturn) {
     await writeFile(join(scratch,'release-allocations'),'');
@@ -102,7 +108,7 @@ export async function checkBatchAllocations(ctx,fixture,initialReturn=false) {
   await wait(q(invoiceFile)+'?.getClientRects().length','verified positions in the chosen allocation');
   const picker='.declared-review-file:has([data-declared-doc="d02"]) select';
   assert.equal(await evaluate(q(picker)+'.selectedOptions[0].textContent'),'本笔分配 · F09 问题 · 第 2 页 3 行');
-  assert.ok(await evaluate(q(rosterFile)+'.parentElement.textContent.includes("整单引用") && !'+q(rosterFile)+'.parentElement.textContent.includes("本笔分配")'));
+  assert.ok(await evaluate(q(rosterFile)+'.parentElement.textContent.includes("本笔分配 · F17 相符 · 第 1 页 4 行")'));
   await click(rosterFile);
   await wait(q('#payment-original')+'.dataset.reviewPage==="d03/p1" && '+q('.file-declared-use')+'?.innerText.includes("具名清单") && '+
     q('.citation-summary')+' && !'+q('.citation-summary')+'.innerText.includes("正在核对")','declared roster is readable in the allocation');

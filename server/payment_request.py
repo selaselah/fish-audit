@@ -10,6 +10,7 @@ from decimal import Decimal
 
 import payment_identity
 import payment_batch
+import payment_roster
 import payment_expense_period
 import payment_expenses
 import payment_categories
@@ -45,6 +46,7 @@ RULES = {
     "F14": payment_fee_acceptance.RULE,
     "F15": payment_mail.RULE,
     "F16": payment_batch.RULE,
+    "F17": payment_roster.RULE,
     **payment_expenses.RULES,
 }
 MONEY = re.compile(r"(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?")
@@ -353,7 +355,7 @@ def contract_links(graph, request, identities):
     return links
 
 
-def attach(graph,request,read_text=None,*,version=None,category_policy=None,read_layout=None):
+def attach(graph,request,read_text=None,*,version=None,category_policy=None,read_layout=None,read_original=None):
     check_attachment_uses(request, graph.get("documents", ()))
     graph["payment_request"]=request
     graph["payment_request_sha256"]=checksum(request)
@@ -364,6 +366,9 @@ def attach(graph,request,read_text=None,*,version=None,category_policy=None,read
     graph["edges"].extend(contract_links(graph,request,payment_identity.PaymentIdentities(graph)))
     graph["payment_account_comparison"]=ACCOUNT_FORMAT
     graph["edges"].extend(shared_account_edges(shared_accounts(request)))
+    if payment_roster.requested(request) and (not version or version >= payment_roster.SINCE):
+        word = payment_roster.word_reviews(graph, read_original)
+        graph[payment_roster.KEY] = payment_roster.sources(graph, read_text, read_layout, word)
     if any(row.get("expenses") for row in request["recipients"]):
         graph[payment_expenses.SOURCE_KEY] = payment_expenses.sources(graph,read_text)
     if payment_categories.applicable(request,category_policy,version) and (version is None or version>=payment_categories.SINCE):
@@ -381,6 +386,7 @@ def attach(graph,request,read_text=None,*,version=None,category_policy=None,read
 
 
 def verify(graph,request,version="",*,signing=False,findings=None,read_text=None):
+    payment_roster.verify(graph,findings,version,read_text)
     payment_categories.verify(graph,findings,version)
     payment_delivery_scope.verify(graph,findings,version,read_text)
     payment_fee_acceptance.verify(graph,findings,version,read_text)

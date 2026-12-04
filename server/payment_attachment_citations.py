@@ -57,7 +57,7 @@ def within_scope(owner, binding):
 def reading_order(owner, finding, source):
     scope = {"allocation": 0, "shared": 1, "payment": 2}[owner["kind"]]
     section = source.get("section")
-    if source["kind"] in {"expense_line", "period_line"} or section in {"table_issue", "table_opinion", "clause", "subject", "result", "note"}:
+    if source["kind"] in {"expense_line", "period_line"} or section in {"roster_row", "table_issue", "table_opinion", "clause", "subject", "result", "note"}:
         position = 0
     elif source["kind"] in {"delivery_scope_line", "fee_acceptance_line"} and section != "table_header":
         position = 1

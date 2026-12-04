@@ -139,11 +139,18 @@ const PaymentBatchDesk=(()=>{
         const delta=amount.difference==='0.00'?'':' · '+(below?'低于':'超出')+'票面 '+money(amount.difference.replace(/^-/u,''));
         where.append(el('small','票面该项 '+money(amount.invoice_amount)+delta,'expense-invoice-number'));
       }
+      const roster=member.fee.checks.map(id=>ctx.findings.get(id)).find(f=>f?.rule==='F17' && f.status==='issue');
+      const row=roster && ctx.bundle.roster_sources?.[roster.id]?.find(s=>s.section==='roster_row');
+      if(row) {
+        const jump=action('清单列示 '+money(roster.roster.amount),()=>PaymentPageCitations.openCheck(ctx.bundle,
+          {kind:'allocation',expense:member.fee.key},roster,row),'text-button');
+        jump.title=row.name+' · 第 '+row.page+' 页第 '+row.line+' 行';where.append(jump);
+      }
       host.append(where);return host;
     }
     if(line) {
       for(const a of line.allocations) {
-        const btn=action('',()=>PaymentChat.openExpense(a.key),'batch-tree-row');
+        const btn=action('',()=>PaymentChat.followExpense(a.row,a.key),'batch-tree-row');
         btn.dataset.splitKey=a.key;
         const who=el('span',a.name);
         const first=priorityFindings((a.attention || []).map(id=>ctx.findings.get(id)).filter(Boolean))[0];

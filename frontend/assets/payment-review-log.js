@@ -16,7 +16,7 @@ const PaymentReviewLog=(()=>{
   function address(bundle) {return Team.cases()+'/'+bundle.report.case_id+'/reports/'+bundle.rev+'/review-log';}
   function sourceName(s) {
     if (s.kind==='mail_line') return s.attachment?'邮件原行与附件':'邮件原行';
-    if (['delivery_scope_line','fee_acceptance_line'].includes(s.kind)) return s.description+' · '+s.label;
+    if (['delivery_scope_line','fee_acceptance_line','roster_line'].includes(s.kind)) return s.description+' · '+s.label;
     if (s.expense) return s.description+' · '+(s.kind==='expense_header'?'金额表头':'发票原行');
     return s.kind==='field'?s.label:'整页影像';
   }

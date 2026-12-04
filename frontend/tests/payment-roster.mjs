@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import {writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {controls,inNewTab} from './payment-service-period.mjs';
+import {checkVisiblePageTools,inspect,openFeedback,size} from './review-screen.mjs';
+import {verifyArchive} from './payment-signoff-holds.mjs';
+
+const js=JSON.stringify;
+const q=s=>'document.querySelector('+js(s)+')';
+
+export async function checkPaymentRoster(ctx,fixture,{app,workpaper,signedIn,upload,designate}) {
+  const {root,call,evaluate,wait}=ctx,{click,fill}=controls(ctx);
+  const parts=fixture.request.expense_lines[0].allocations,pins={};
+  async function finance(id) {
+    await signedIn('auditor');await call('Page.navigate',{url:workpaper(id)+'?rev=1&expense_line=1&quality_tab=rules'});
+    await wait('state.bundle?.report.case_id==='+js(id),'finance sees the issued batch payment',45000);
+    return evaluate('state.bundle');
+  }
+  async function archive(id,name) {
+    const bundle=await evaluate('state.bundle');
+    pins[name]=[bundle.sha256,bundle.payment_signoff.sha256];
+    await verifyArchive(ctx,root+await evaluate('Team.cases()')+'/'+id+'/reports/1/bundle',name,pins[name]);
+  }
+  await upload([fixture.files[0],fixture.files[2],fixture.short_roster]);
+  await designate(0,'invoice','[data-use-allocation="1"]');await designate(1,'invoice','[data-use-allocation="2"]');
+  await designate(2,'roster','[data-use-expense="1"]:not([data-use-allocation])');
+  await click('#submit-files');await wait('state.detail?.id && state.detail.can_review===false','employee submits both invoices and one roster');
+  const first=await evaluate('state.detail.id'),bundle=await finance(first);
+  const [good,bad]=bundle.report.findings.filter(f=>f.rule==='F17');
+  assert.deepEqual([good.status,bad.status],['ok','issue']);
+  assert.deepEqual(bundle.report.findings.filter(f=>f.rule==='F09').map(f=>f.status),['ok','ok']);
+  assert.deepEqual(bundle.expense_review.approval_holds,[bad.id]);
+  for(const [i,check] of [good,bad].entries()) {
+    const member=check.roster.expense,declared='#chat-inspection .declared-review-files';
+    await click('.batch-sheet [data-split-key="'+member+'"] td:last-child button');
+    await wait(q('#chat-inspection .quality-scope select')+'?.value==='+js(member),'selected the recipient');
+    if(i) await wait(q('#payment-original')+'.dataset.reviewPage==="d03/p2" && '+q('#chat-inspection [data-chat-finding="'+bad.id+'"]')+'?.open','one click opens the incorrect roster line and its rule');
+    if(!await evaluate(q(declared)+'.open')) await click(declared+' > summary');
+    const file=declared+' [data-declared-doc="d03"]';
+    await wait(q(file)+'?.getClientRects().length','the selected payee has an exact reference in the shared roster');
+    assert.ok(await evaluate(q(file)+'.parentElement.textContent.includes('+js('本笔分配 · F17 '+(i?'问题':'相符')+' · 第 '+(i+1)+' 页 3 行')+')'));
+    await click(file);
+    await wait(q('#payment-original')+'.dataset.reviewPage==="d03/p'+(i+1)+'" && '+q('.page-citations [data-citation-finding="'+check.id+'"]')+'?.getClientRects().length','reverse references appear on the correct roster page');
+    const choice='.page-citations [data-citation-ref="payment-roster/d03/p'+(i+1)+'/l3"] [data-citation-finding="'+check.id+'"]';
+    await click(choice);
+    await wait(q('#chat-inspection [data-payment-roster="'+check.id+'"]')+'?.innerText.includes('+js(parts[i].name)+')','original points back to the same payee rule');
+    if(!i) continue;
+    const card='#chat-inspection [data-payment-roster="'+bad.id+'"]';
+    assert.ok(await evaluate(q(card)+'.textContent.includes("1700.00") && '+q(card)+'.textContent.includes("人民币元")'));
+    await inspect(ctx,1440,'#payment-sheet','roster-row-workbench','start');
+    await size(ctx,390);
+    if(!await evaluate(q('#payment-chat-drawer')+'.open')) await click('#payment-chat-open');
+    const row=card+' [data-scope-source="payment-roster/d03/p2/l3"]';
+    await inspect(ctx,390,card,'roster-row-chat');
+    await click(row);
+    await wait(q('#page-dialog[open] .located')+'?.textContent.includes("1700.00")','mobile opens the roster amount on page two, line three');
+    await checkVisiblePageTools(ctx,'#page-dialog');
+    await wait(q('#page-dialog .page-image')+'?.naturalWidth>0 && '+q('#page-dialog .source-plane svg')+'?.childElementCount>0','page image and physical row highlight');
+    const onScreen=await evaluate("(()=>{const r=document.querySelector('#page-dialog .source-plane svg rect').getBoundingClientRect(),v=document.querySelector('#page-dialog .viewer-nav').getBoundingClientRect();return r.top>=v.bottom && r.bottom<innerHeight && r.width>0})()");
+    assert.ok(onScreen,'the selected printed amount is visible below the mobile reader controls');
+    await inspect(ctx,390,'#page-dialog','roster-row-original','center');
+    await openFeedback(ctx);await wait(q('#walk-dialog')+'.open','global feedback opens above the roster original');
+    await fill('#walk-text','合成走查，请核对乙方的清单原行。');await click('#walk-save');
+    await wait('!'+q('#walk-dialog')+'.open && '+q('#page-dialog')+'.open','feedback saved on the roster page');
+    const feedback=await evaluate('api(Team.apiPath("/walkthrough")).then(r=>r.notes.find(n=>n.text.includes("核对乙方的清单原行")))');
+    assert.deepEqual([feedback.context.raw_ref,feedback.context.expense,feedback.context.expense_rule],
+      ['payment-roster/d03/p2/l3',bad.roster.expense,bad.id]);
+  }
+  await size(ctx,1440);await finance(first);
+  await click('#payment-outcome .payment-return');
+  const chooser='#review-return-items [data-return-finding="'+bad.id+'"]';
+  await wait(q(chooser+' input')+'?.checked','the exact roster discrepancy blocks signoff');
+  assert.ok(await evaluate(q(chooser)+'.innerText.includes("高出清单 300.00")'));
+  await inNewTab(ctx,()=>click(chooser+' .review-source-link'),async tab=>{
+    await tab.wait(q('#page-dialog[open] .located')+'?.textContent.includes("1700.00")','return preview opens the named roster row');
+  });
+  if(!fixture.workspace) await fill('#reviewer','演练财务');
+  await fill('#review-note','请补交乙方的具名金额依据。');await click('#submit-review');
+  await wait('state.bundle?.payment_signoff?.decision==="return"','whole payment returned');await archive(first,'roster-return');
+  await signedIn('employee');await call('Page.navigate',{url:app+'reimbursements'});
+  await click('#reimbursements [data-returned-payment="'+first+'"]');
+  await wait('state.detail?.decisions.at(-1)?.return_items?.length===1','employee receives only the incorrect transfer');
+  const item=await evaluate('state.detail.decisions.at(-1).return_items[0]');
+  assert.equal(item.payee,parts[1].name);assert.equal(item.sources[0].section,'roster_row');
+  await click('#supplement-family .panel-head button');
+  const employee='#return-expense [data-return-finding="'+bad.id+'"] .return-source';
+  await click(employee+' summary');await wait(q(employee+' figure img')+'?.naturalWidth>0','employee sees the issued roster page');
+  assert.ok(await evaluate(q(employee)+'.innerText.includes("清单具名行") && '+q(employee)+'.innerText.includes("1700.00")'));
+  await click('#retain-files input[value=d03]');await upload([fixture.roster]);
+  await designate(2,'roster','[data-use-expense="1"]:not([data-use-allocation])');
+  await fill('#supplement-note','保留两张发票，补交更正后的乙方具名清单。');await click('#submit-files');
+  await wait('state.detail?.supplement_of?.id==='+js(first),'replacement roster submitted');
+  const child=await evaluate('state.detail.id'),corrected=await finance(child);
+  assert.deepEqual(corrected.expense_review.approval_holds,[]);
+  const [follow]=corrected.report.supplement.return_items_followup.items;
+  assert.deepEqual([follow.status,follow.returned.sources[0].quote,follow.sources[0].quote],['ok',parts[1].name+' | 1700.00',parts[1].name+' | 2000.00']);
+  const panel='#chat-inspection .peer-return-comparison';
+  await click(panel+' > summary');await click(panel+' [data-return-comparison="'+bad.id+'"] > summary');
+  await inspect(ctx,1440,panel,'roster-corrected-followup');
+  for(const f of corrected.report.findings.filter(f=>f.status!=='ok')) {
+    const entry={key:crypto.randomUUID(),sha256:corrected.sha256,finding:f.id,expected:0,action:'review',note:'演练财务已对照资料核实此项。',reviewer:'演练财务'};
+    await evaluate('post(Team.cases()+"/"+state.detail.id+"/reports/1/review-log",'+js(entry)+')');
+  }
+  await call('Page.reload',{ignoreCache:true});await wait('state.bundle?.report.case_id==='+js(child)+' && !PaymentReviewLog.pending(state.bundle).length','other finance reviews recorded');
+  await click('#payment-outcome .primary');await click('#review-decision input[value=approve]');
+  if(!fixture.workspace) await fill('#reviewer','演练财务');
+  await fill('#review-note','已对照更正后的清单与每笔分配。');await click('#submit-review');
+  await wait('state.bundle?.payment_signoff?.decision==="approve"','whole payment signed');await archive(child,'roster-approved');
+  if(process.env.AUDIT_UI_SHOTS) await writeFile(join(process.env.AUDIT_UI_SHOTS,'roster-pins.json'),JSON.stringify(pins));
+  await signedIn('employee');await call('Page.navigate',{url:app+(fixture.workspace?'':'employee/')+'apply'});
+  await fill('#upload-title','同名与缺行的具名清单');await fill('#upload-department','运营');
+  await fill('#payment-payer',fixture.request.payer);await fill('#payment-total','5000');
+  await fill('.batch-line-head [data-batch-field=description]','现场服务费');await fill('.batch-line-head [data-batch-field=amount]','5000');
+  for(const [i,part] of parts.entries()) {
+    if(i) await click('[data-add-allocation]');
+    for(const [key,value] of Object.entries(part)) await fill('.batch-member:nth-child('+(i+1)+') [data-batch-field='+key+']',value);
+  }
+  await upload([fixture.files[0],fixture.files[2],fixture.duplicate_roster]);
+  await designate(2,'roster','[data-use-expense="1"]:not([data-use-allocation])');
+  await click('#submit-files');await wait('state.detail?.id && state.detail.id!=='+js(child)+' && state.detail.can_review===false','employee submits a roster with a duplicate and a missing payee');
+  const unclear=await evaluate('state.detail.id'),report=await finance(unclear);
+  assert.deepEqual(report.expense_review.approval_holds,[]);
+  const uncertain=report.report.findings.filter(f=>f.rule==='F17');
+  assert.deepEqual(uncertain.map(f=>f.status),['missing','missing']);
+  for(const [i,check] of uncertain.entries()) {
+    await call('Page.navigate',{url:workpaper(unclear)+'?rev=1&walktab=report&finding='+check.id});
+    const finding='#chat-inspection [data-chat-finding="'+check.id+'"]',card=finding+' [data-payment-roster]';
+    await wait(q(finding)+'?.open && '+q(card)+'?.getClientRects().length','finance sees why this allocation needs manual reconciliation');
+    assert.ok(await evaluate(q(finding)+'.innerText.includes('+js(i?'缺少可对应':'2 行同名记录')+')'));
+    assert.equal(await evaluate(q(card)+'.querySelectorAll("[data-scope-source],blockquote").length'),0);
+    const declared='#chat-inspection .declared-review-files';
+    if(!await evaluate(q(declared)+'.open')) await click(declared+' > summary');
+    await wait(q(declared+' [data-declared-doc="d03"]')+'?.parentElement.innerText.includes("具名行待定位")','the file has no verified row for this payee');
+    await click(card+' button');
+    await wait(q('#payment-original')+'.dataset.reviewPage==="d03/p1"','whole roster opens for manual reading');
+    if(!i) await inspect(ctx,1440,card,'roster-duplicate-review');
+  }
+  console.log('PASS · 同一具名清单逐笔核对，单笔差异整单退回，替换清单后签收；重名、缺行可人工查原页 · '+(fixture.workspace?'企业':'本机'));
+}

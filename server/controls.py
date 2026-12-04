@@ -5,6 +5,7 @@ import payment_planned_date
 import payment_categories
 import payment_delivery_scope
 import payment_mail
+import payment_roster
 import payment_fee_acceptance
 from collections import defaultdict
 from datetime import date
@@ -199,6 +200,9 @@ def execute(graph, profile=PROFILE, payment_lookup=None):
         for f in payment_fee_acceptance.issued(graph,performance):
             record(f["rule"],f["status"],f["detail"],f["evidence"],f["scope"])
             findings[-1]["fee_acceptance"]=f["fee_acceptance"]
+        for f in payment_roster.issued(graph):
+            record(f["rule"],f["status"],f["detail"],f["evidence"],f["scope"])
+            findings[-1]["roster"] = f["roster"]
         for f in payment_mail.issued(graph):
             record(f["rule"], f["status"], f["detail"], f["evidence"], f["scope"])
             findings[-1]["mail"] = f["mail"]

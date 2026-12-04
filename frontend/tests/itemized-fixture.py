@@ -41,7 +41,7 @@ batch_allocations="--batch-allocations" in sys.argv
 if batch_allocations:
     sys.path.insert(0,str(root/"server"/"tests"))
     from test_payment_batch import application,invoice,original,PARTIES,NUMBERS,sha
-    from test_payment_attachment_citations import invoice_with_detail_page
+    from test_payment_attachment_citations import invoice_with_detail_page, joined_pages
     directory=Path(sys.argv[1]).parent
     split_files,split_readings=[],{}
     for i,(party,number,amount) in enumerate(zip((*PARTIES,PARTIES[1],PARTIES[0]),(*NUMBERS,NUMBERS[1],NUMBERS[0]),
@@ -54,10 +54,19 @@ if batch_allocations:
         split_readings[sha(pdf.read_bytes())]=reading
     roster=directory/"合成具名分配清单.pdf"
     field={"field":"other","value":"FK-TEST-01","quote":"清单编号：FK-TEST-01","region":"top"}
+    short_roster=directory/"合成现场服务费分配清单.pdf"
+    duplicate_roster=directory/"待核具名分配清单.pdf"
+    header={"quote":"收款人 | 本次金额（人民币元）"}
     if "--serve" not in sys.argv:
-        roster.write_bytes(original([field,{"quote":"收款人 | 本次金额（元）"},
+        front=original([field,header,{"quote":PARTIES[0]+" | 3000.00"}],False)
+        back=original([{"quote":"现场服务费 · 续页"},header,{"quote":PARTIES[1]+" | 1700.00"}],False)
+        short_roster.write_bytes(joined_pages(front,back))
+        duplicate_roster.write_bytes(original([field,header,{"quote":PARTIES[0]+" | 3000.00"},{"quote":PARTIES[0]+" | 2000.00"}],False))
+        roster.write_bytes(original([field,header,
                                      {"quote":PARTIES[0]+" | 3000.00"},{"quote":PARTIES[1]+" | 2000.00"}], False))
     split_readings[sha(roster.read_bytes())]={"facts":[field],"quality":"readable"}
+    split_readings[sha(duplicate_roster.read_bytes())]=split_readings[sha(roster.read_bytes())]
+    split_readings[sha(short_roster.read_bytes())]=(split_readings[sha(roster.read_bytes())],{"facts":[],"quality":"readable"})
 if receipt_marks:
     from receipt_marks_fixture import configure,browser_intake
     configure(documents)
@@ -168,7 +177,7 @@ if team:
     client,_,review_headers=members["auditor"]
     headers.update(employee_headers)
 if batch_allocations:
-    print(json.dumps({"workspace":workspace,"request":application(),"files":split_files[:3],"short_first":split_files[3],"roster":str(roster)}))
+    print(json.dumps({"workspace":workspace,"request":application(),"files":split_files[:3],"short_first":split_files[3],"roster":str(roster),"short_roster":str(short_roster),"duplicate_roster":str(duplicate_roster)}))
     raise SystemExit
 if invoice_number:
     if not team:

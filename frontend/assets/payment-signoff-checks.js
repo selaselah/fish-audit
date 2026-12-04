@@ -35,6 +35,7 @@ const PaymentSignoffChecks=(()=>{
   }
 
   function originals(bundle,f,where) {
+    if(f.rule==='F17') return (bundle.roster_sources[f.id] || []).filter(s=>s.section==='roster_row');
     if(f.rule==='F13') return bundle.delivery_sources[f.id].filter(s=>s.section==='clause');
     if(f.rule==='F14') return bundle.acceptance_sources[f.id].filter(s=>['subject','result','note','table_issue','table_opinion'].includes(s.section));
     if(f.rule==='F09' && where.owner) {
@@ -53,6 +54,10 @@ const PaymentSignoffChecks=(()=>{
     if(f.delivery_scope?.state==='excluded') return '合同明确排除本项目';
     if(f.fee_acceptance?.state==='failed') return '本项验收不合格';
     if(f.rule==='F09' && where.owner) return PaymentExpenses.difference(where.owner.fee) || f.title;
+    if(f.rule==='F17' && f.roster?.difference) {
+      const d=f.roster.difference;
+      return (d.startsWith('-')?'低于清单 ¥':'超出清单 ¥')+PaymentApplication.display(PaymentApplication.cents(d.replace(/^-/u,'')));
+    }
     const totals={F01:'申请总额与收款合计不符',F07:'费用合计与收款金额不符',F16:'本行金额与分配合计不符'};
     return totals[f.rule] || f.title;
   }

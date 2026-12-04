@@ -2,7 +2,7 @@
 const PaymentPageCitations=(()=>{
   const names={expense_line:'发票项目',expense_header:'票面表头',field:'票面字段',page:'整页影像'};
   function priority(use) {
-    if(['expense_line','period_line'].includes(use.kind) || ['subject','clause','invoice'].includes(use.section)) return 0;
+    if(['expense_line','period_line'].includes(use.kind) || ['subject','clause','invoice','roster_row'].includes(use.section)) return 0;
     return use.kind==='field' || use.kind==='page'?2:1;
   }
 
@@ -12,7 +12,7 @@ const PaymentPageCitations=(()=>{
     let fact=source.kind==='field'?graph.facts.get(source.ref):null;
     let original={doc:graph.documents.get(source.doc),page:source.page};
     if(source.expense) {
-      original=source.kind==='delivery_scope_line' || source.kind==='fee_acceptance_line'?
+      original=['delivery_scope_line','fee_acceptance_line','roster_line'].includes(source.kind)?
         PaymentDeliveryScope.locate(bundle,params)?.source:PaymentExpenses.fromRoute(bundle,params);
     } else if(source.kind==='period_line') {
       const held=PaymentInspection.periodLineFromRoute(bundle,params);
@@ -112,5 +112,5 @@ const PaymentPageCitations=(()=>{
       host.append(retry);
     }
   }
-  return {show};
+  return {show,openCheck};
 })();

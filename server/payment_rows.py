@@ -31,7 +31,7 @@ def declared_rows(graph, findings, facts, request):
     known = set(recipients)
     checks = defaultdict(list)
     for finding in findings:
-        if finding["rule"] in ("F02", "F03", "F04", "F05", "F06", "F07", "F08", "F09", "F10", "F11", "F12", "F13", "F14"):
+        if finding["rule"] in ("F02", "F03", "F04", "F05", "F06", "F07", "F08", "F09", "F10", "F11", "F12", "F13", "F14", "F17"):
             addressed = known.intersection(finding["evidence"])
             if len(addressed) == 1 or finding["rule"] == "F05":
                 for recipient in addressed:
@@ -76,6 +76,8 @@ def declared_rows(graph, findings, facts, request):
         delivery_pages = {f"{p['doc']}/p{p['page']}": p["unit"] for p in graph.get("payment_delivery_scope", {}).get("pages", [])}
         fee_receipts = {f"{p['doc']}/p{p['page']}":p["unit"] for p in graph.get("payment_fee_acceptance",{}).get("pages",())}
         for f in direct:
+            if f["rule"] == "F17":
+                pages.update(dict.fromkeys(ref for ref in f["evidence"] if ref.split("/p")[0] in f["scope"]))
             if f["rule"]=="F14":
                 pages.update(dict.fromkeys(ref for ref in f["evidence"] if ref in fee_receipts and fee_receipts[ref] in f["scope"]))
             if f["rule"]=="F13":

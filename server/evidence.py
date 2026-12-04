@@ -19,6 +19,7 @@ import payment_categories
 import payment_delivery_scope
 import payment_fee_acceptance
 import payment_expenses
+import payment_roster
 from cn_workdays import SOURCE as WORKDAY_NOTICE, SOURCE_KEY as WORKDAY_KEY
 from peer_review import journal_decision, verify_referrals, verify_review
 from protocol import canonical as encode
@@ -27,7 +28,7 @@ from protocol import canonical as encode
 def contract_date_checks(report, request=None):
     graph = report["graph"]
     modules = []
-    for module,rule in ((payment_service_period,"F10"),(payment_planned_date,"F11"),(payment_categories,"F12"),(payment_delivery_scope,"F13"),(payment_fee_acceptance,"F14")):
+    for module,rule in ((payment_service_period,"F10"),(payment_planned_date,"F11"),(payment_categories,"F12"),(payment_delivery_scope,"F13"),(payment_fee_acceptance,"F14"),(payment_roster,"F17")):
         current = report.get("policy",{}).get("version","") >= module.SINCE
         required = (current or rule=="F10" or module.__name__+".py" in report.get("policy",{}).get("code_sha256",{}))
         applies = required and (module.requested(request) or module.requested(graph.get("payment_request")))
@@ -55,6 +56,9 @@ def verify_contract_dates(report, history, revision, read_text, read_original, r
     checks = contract_date_checks(report, request)
     required_methods = {"evidence.py", *(module.__name__+".py" for module in checks)}
     subject = "费用服务期" if payment_service_period in checks else "计划付款日" if payment_planned_date in checks else "费用交付范围" if payment_delivery_scope in checks else "费用类别"
+    if payment_roster in checks:
+        subject = "具名清单"
+        required_methods.update({"payment_request.py","graph.py","controls.py","payment_expenses.py","payment_batch.py","documents.py","acceptance_comments.py"})
     if payment_fee_acceptance in checks:
         if policy["version"]<payment_fee_acceptance.SINCE or payment_fee_acceptance.KEY not in graph:
             raise ValueError("逐项验收原件与出具时的规则版本不符。")
@@ -118,9 +122,13 @@ def verify_contract_dates(report, history, revision, read_text, read_original, r
     texts = {(p["doc"],p["number"]):p["text"] for p in pages}
     layouts = {(p["doc"],p["number"]):p["layer"] for p in pages}
     payment_request.attach(rebuilt,request,lambda d,n:texts[d,n],version=policy["version"],category_policy=category,
-                           read_layout=lambda d,n:layouts[d,n])
+                           read_layout=lambda d,n:layouts[d,n],read_original=read_original)
     facts = {}
     for module in checks:
+        if module is payment_roster:
+            if encode(rebuilt.get(module.KEY)) != encode(graph.get(module.KEY)):
+                raise ValueError("具名清单的原页、具名行或表头与提交原件不符。")
+            continue
         if module is payment_fee_acceptance:
             if encode(rebuilt.get(module.KEY))!=encode(graph.get(module.KEY)):
                 raise ValueError("逐项验收的项目、日期、签认或归属与提交原件不符。")

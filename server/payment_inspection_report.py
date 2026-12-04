@@ -88,7 +88,7 @@ def issue(bundle, paper):
         source=(category or {}).get("origin") or {}
         sources=(originals.expense(fee["key"],f) if fee and f["rule"] in payment_expenses.INVOICE_RULES and source.get("kind")!="fact"
                  else originals.choices(f).values())
-        if f["rule"] in {"F13","F14"} and fee:
+        if f["rule"] in {"F13","F14","F17"} and fee:
             sources=originals.expense(fee["key"],f) or sources
         pages_with_lines={(s["doc"],s["page"]) for s in sources if "line" in s}
         refs=[]

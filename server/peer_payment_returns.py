@@ -15,6 +15,7 @@ MATERIALS = {
     "F12": "请核实本项费用的申报类别，并提供相应的票面项目依据。",
     "F13": "请补交本项费用属于合同交付范围的依据。",
     "F14": "请补交本项目的验收依据。",
+    "F17": "请核实清单的收款人和金额，更正申报或补交对应的具名清单。",
 }
 
 
@@ -63,6 +64,10 @@ def options(report, selected=None, *, include_difference=False):
                 direction = "高出" if difference > 0 else "低于"
                 requirement = (f"票面 {Decimal(comparison['invoice_amount']):,.2f} 元，申报{direction}票面 {abs(difference):,.2f} 元。"
                                "请核实申报或补交凭证。")
+        if f["rule"] == "F17" and f["status"] == "issue" and sources:
+            delta = Decimal(f["roster"]["difference"])
+            requirement = (f"清单 {Decimal(f['roster']['amount']):,.2f} 元，申报{'高出' if delta > 0 else '低于'}清单 {abs(delta):,.2f} 元。"
+                           "请核实申报或补交对应的具名清单。")
         if f.get("fee_acceptance", {}).get("state") == "failed":
             requirement = "请补交本项目整改后的合格复验记录。"
         recipient = recipients[int(part["row"])-1]

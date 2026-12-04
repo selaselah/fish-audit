@@ -33,6 +33,7 @@
 .allocation-attention[data-issue="true"] { color:var(--issue); font-weight:600; }
 .batch-tree-row .allocation-attention { display:block; margin-inline-start:0; }
 .batch-member-focus { display:grid; gap:3px; padding:8px; }
+.batch-member-focus .text-button { justify-self:start; }
 @media(max-width:650px) {
  #case #payment-request-summary { grid-template-columns:auto minmax(0,1fr) auto; align-items:start; }
  #case #payment-request-summary:has(#payment-payee-field:not([hidden])) { grid-template-columns:repeat(2,minmax(0,1fr)); }

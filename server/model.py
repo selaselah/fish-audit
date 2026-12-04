@@ -16,6 +16,7 @@ import inspection_coverage
 import payment_mail
 import payment_execution
 import payment_delivery_scope
+import payment_roster
 import payment_fee_acceptance
 import signer_timing
 from performance import FIELD_NAMES as PERFORMANCE_FIELDS, compute as performance_checks
@@ -357,6 +358,8 @@ def audit_graph(graph, controls):
             procedure["joint_acceptance_timing"] = timing
         if requirement := finding.get("final_signature_condition"):
             procedure["final_signature_condition"] = requirement
+        if roster := finding.get("roster"):
+            procedure["roster"] = roster
         if acceptance := finding.get("fee_acceptance"):
             procedure["fee_acceptance"]=acceptance
         if scope := finding.get("delivery_scope"):
@@ -433,6 +436,9 @@ def audit_graph(graph, controls):
               "relations": relations, "evidence": facts, "eligible_citations": references, "procedures": procedures,
               "methods": {key: SOURCES[key] for key in sorted(method_ids)}}
     scope_refs = {ref for f in controls if (scope:=f.get("delivery_scope")) for ref in (*scope["lines"],*scope["bindings"])}
+    roster_refs = {ref for f in controls for ref in f.get("roster", {}).get("lines", ())}
+    if roster_refs:
+        packet["roster_lines"] = {ref: line["quote"] for ref, (_, line, _, _) in payment_roster.line_index(graph).items() if ref in roster_refs}
     if "payment_mail" in graph:
         packet["submitted_mail"] = payment_mail.expert_sources(graph)
     if scope_refs:

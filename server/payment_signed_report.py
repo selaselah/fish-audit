@@ -116,7 +116,7 @@ def returned_lines(db,store,bundle,target,paper):
         if selected!=target["sources"]:
             raise CaseError("退回的邮件原行与签收时的核实记录不符。",409)
         return [source_link(paper,bundle["rev"],finding["id"],s) for s in selected]
-    prefix = {"F08": "expense-item", "F09": "expense-item", "F13": "delivery-scope", "F14": "fee-acceptance"}.get(finding["rule"])
+    prefix = {"F08": "expense-item", "F09": "expense-item", "F13": "delivery-scope", "F14": "fee-acceptance", "F17": "payment-roster"}.get(finding["rule"])
     if not prefix:
         raise CaseError("退回费用所引的检查没有已归档的原行。", 409)
     choices=originals.Originals(report).choices(finding)

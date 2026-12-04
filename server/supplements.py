@@ -8,6 +8,7 @@ import payment_expenses
 import peer_payment_returns
 from payment_review_sources import Originals
 from payment_identity import literal
+from payment_request import account_key
 
 
 def checksum(value):
@@ -28,7 +29,7 @@ def expense_rows(report):
 
 
 def fee_finding(report, expense, rule):
-    if rule in {"F08","F09"} and payment_batch.allocation_returns(report["graph"].get("payment_request"),report.get("policy",{}).get("version","")):
+    if rule in {"F08","F09","F17"} and payment_batch.allocation_returns(report["graph"].get("payment_request"),report.get("policy",{}).get("version","")):
         return next((f for f in report["findings"] if f["rule"]==rule and expense in f["evidence"]),None)
     field={"F13":"delivery_scope","F14":"fee_acceptance"}.get(rule)
     return next((f for f in report["findings"] if f["rule"]==rule and f.get(field,{}).get("expense")==expense
@@ -37,6 +38,9 @@ def fee_finding(report, expense, rule):
 
 def reported_lines(report, finding):
     graph=report["graph"]
+    if finding["rule"] == "F17":
+        expense = finding["roster"]["expense"]
+        return peer_payment_returns.sources_for(Originals(report),finding,expense,expense.split("/")[2])
     if finding["rule"] in {"F08","F09"}:
         member=next((r for r in expense_rows(report) if r["expense"] in finding["evidence"]),None)
         docs={d["id"]:d for d in graph["documents"]}
@@ -207,6 +211,13 @@ def reply_hash(child,parent,signoff_hash,replies):
     return checksum({"child":child,"parent":parent,"signoff_hash":signoff_hash,"point_replies":replies})
 
 
+def roster_identity(row, account):
+    number = account_key(account)
+    if number:
+        return (number, *(literal(row.get(k, "")) for k in ("payer","payee","description","reference","service_start","service_end")))
+    return None
+
+
 def compare_target(current,previous,target):
     identity=("payer","payee","reference","description","invoice_id","service_start","service_end")
     identifiable=target["reference"] and (target["invoice_id"] or target.get("service_start") and target.get("service_end"))
@@ -214,7 +225,12 @@ def compare_target(current,previous,target):
         identity=tuple(key for key in (*identity,"account") if target.get(key))
         if target["rule"] in {"F08","F09"}:
             identifiable=target["invoice_id"] or target["reference"] and (target.get("account") or target.get("service_start") and target.get("service_end"))
+    roster = roster_identity(target,target.get("account","")) if target["rule"] == "F17" else None
+    if roster:
+        identifiable = True
     def related(report):
+        if roster:
+            return [r for r in expense_rows(report) if roster_identity(r,r.get("account","")) == roster]
         return [r for r in expense_rows(report) if all(literal(r.get(k,""))==literal(target.get(k,"")) for k in identity)]
     before,after=related(previous),related(current)
     if len(before)!=1 or len(after)!=1 or not identifiable:
@@ -228,25 +244,32 @@ def compare_target(current,previous,target):
 
 
 def compare_return_items(current,previous,items):
-    def index(report):
+    def index(report, for_roster=False):
         recipients=(report["graph"].get("payment_request") or {}).get("recipients",[])
         by_key,by_identity={},{}
         for row in expense_rows(report):
             account=recipients[int(row["expense"].split("/")[2])-1].get("account","")
             identity=tuple(literal(value) for value in (row["payer"],row["payee"],account,row["reference"],
                 row["description"],row["invoice_id"],row.get("service_start",""),row.get("service_end","")))
-            if not (row["invoice_id"] or row["reference"] and (account or row.get("service_start") and row.get("service_end"))):
+            roster = roster_identity(row,account) if for_roster else None
+            if roster:
+                identity = roster
+            elif not (row["invoice_id"] or row["reference"] and (account or row.get("service_start") and row.get("service_end"))):
                 continue
             by_key[row["expense"]]=identity
             by_identity.setdefault(identity,[]).append(row["expense"])
         return by_key,by_identity
-    old_keys,before=index(previous)
-    _,after=index(current)
+    comparisons={}
+    for mode in {item["rule"] == "F17" for item in items}:
+        keys,old=index(previous,mode)
+        _,new=index(current,mode)
+        comparisons[mode]=keys,old,new
     originals=Originals(current)
     found={(ref,f["rule"]):f for f in current["findings"] if f["rule"] in peer_payment_returns.MATERIALS
            for ref in f["evidence"] if ref.startswith("payment/expense/")}
     result=[]
     for item in items:
+        old_keys,before,after=comparisons[item["rule"] == "F17"]
         key=old_keys.get(item["expense"])
         old,new=before.get(key,()),after.get(key,())
         change={"returned":item,"state":"ambiguous" if len(old)>1 or len(new)>1 else "unmatched"}

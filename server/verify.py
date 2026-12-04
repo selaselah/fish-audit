@@ -8,6 +8,7 @@ import payment_expenses
 import payment_categories
 import payment_delivery_scope
 import payment_fee_acceptance
+import payment_roster
 import payment_service_period
 import payment_planned_date
 import tempfile
@@ -333,7 +334,7 @@ def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,
     if has_contract_dates(report, (journal or {}).get("payment_request")):
         require(journal is not None and type(revision) is int, "费用服务期缺少提单或出具时的核图日志")
         docs = graph["documents"]
-        if any(m.KEY in graph for m in (payment_planned_date,payment_categories,payment_delivery_scope,payment_fee_acceptance)):
+        if any(m.KEY in graph for m in (payment_planned_date,payment_categories,payment_delivery_scope,payment_fee_acceptance,payment_roster)):
             require(journal.get("documents")==docs, "付款底稿缺少受理时的原件清单")
         paths = originals or {d["id"]:"originals/"+d["id"]+d["ext"] for d in docs}
         local = folder+"originals/"
@@ -622,7 +623,7 @@ def render_addendum_sources(bundle, report, nodes):
     selected.update(p["doc"] for p in graph.get("contract_folio_sources",{}).get("pages",[]))
     selected.update(p["doc"] for p in graph.get("reinspection_wait_sources",{}).get("pages",[]))
     selected.update(p["doc"] for p in graph.get(payment_expenses.SOURCE_KEY,{}).get("pages",[]) if p["lines"])
-    for key in (payment_service_period.KEY,payment_planned_date.KEY,payment_delivery_scope.KEY,payment_fee_acceptance.KEY):
+    for key in (payment_service_period.KEY,payment_planned_date.KEY,payment_delivery_scope.KEY,payment_fee_acceptance.KEY,payment_roster.KEY):
         selected.update(p["doc"] for p in graph.get(key,{}).get("pages",[]))
     selected.update(p["doc"] for p in graph.get("payment_acceptance_sources",{}).get("pages",[]))
     selected.update(r["doc"] for r in graph.get(retest_reference.KEY,{}).get("rows",[]))

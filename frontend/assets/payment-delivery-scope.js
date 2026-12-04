@@ -136,21 +136,45 @@ const PaymentDeliveryScope=(()=>{
     }
     return [pane];
   }
+  function roster(ctx,finding) {
+    const owner=PaymentInspection.findingExpense(ctx.bundle,finding);
+    if(!owner || finding.roster?.expense!==owner.fee.key) return [];
+    const pane=el('section','','delivery-scope-card');
+    pane.dataset.paymentRoster=finding.id;
+    const rows=ctx.bundle.roster_sources?.[finding.id] || [];
+    if(rows.length) {
+      for(const s of rows) pane.append(evidence(ctx,owner,finding,s));
+    } else {
+      const pages=finding.evidence.filter(ref=>/^d[0-9]+\/p[0-9]+$/u.test(ref));
+      for(const ref of pages) {
+        const [id,p]=ref.split('/p'),doc=ctx.index.documents.get(id);
+        if(doc) pane.append(action(doc.name+' · 第 '+p+' 页',()=>PaymentReviewDesk.openDeclared(ctx.bundle,doc,{page:Number(p)}),'text-button'));
+      }
+    }
+    if(finding.status!=='ok' && canReviewCurrentPaper()) {
+      const button=action('按此分配退回补件',()=>draftSupplement(finding.detail+' 请核实申报或补交具名清单。',finding),'text-button');
+      button.dataset.returnAllocation=owner.fee.key;pane.append(button);
+    }
+    return [pane];
+  }
   function locate(bundle,params) {
     if(!bundle || params.size!==keys.length || keys.some(k=>params.getAll(k).length!==1) ||
        params.get('rev')!==String(bundle.rev) || params.get('walktab')!=='report') return null;
-    const finding=bundle.report.findings.find(f=>f.id===params.get('expense_rule') && ['F13','F14'].includes(f.rule));
+    const finding=bundle.report.findings.find(f=>f.id===params.get('expense_rule') && ['F13','F14','F17'].includes(f.rule));
     const owner=finding && PaymentInspection.findingExpense(bundle,finding);
     if(!owner || owner.fee.key!==params.get('expense') || owner.group.row!==params.get('payrow')) return null;
-    const receipt=finding.rule==='F14',prefix=receipt?'fee-acceptance':'delivery-scope';
-    const index=receipt?bundle.acceptance_sources:bundle.delivery_sources;
+    const [prefix,quality,index]={
+      F13:['delivery-scope','delivery_scope_line',bundle.delivery_sources],
+      F14:['fee-acceptance','fee_acceptance_line',bundle.acceptance_sources],
+      F17:['payment-roster','roster_line',bundle.roster_sources]
+    }[finding.rule];
     const s=index?.[finding.id]?.find(s=>s.ref===params.get('walkraw') && s.expense===owner.fee.key &&
       s.payrow===owner.group.row && s.doc===params.get('walkdoc') && String(s.page)===params.get('walkpage') && String(s.line)===params.get('walkline'));
     if(!s || !s.rects?.length || s.ref!==prefix+'/'+s.doc+'/p'+s.page+'/l'+s.line) return null;
     const graph=bundle.report.graph,doc=graph.documents.find(d=>d.id===s.doc && d.sha256===s.source_sha256);
     const ref=s.doc+'/p'+s.page,node=graph.nodes.find(n=>n.id===ref && n.type==='page' && n.layer==='text');
     if(!doc || !node || node.sha256!==s.page_sha256 || node.text_sha256!==s.text_sha256 || !finding.evidence.includes(ref)) return null;
-    return {finding,source:{...s,doc,rawLine:s.line,quality:receipt?'fee_acceptance_line':'delivery_scope_line',expense_rule:finding.id,option:s.label+' · 第 '+s.line+' 行'}};
+    return {finding,source:{...s,doc,rawLine:s.line,quality,expense_rule:finding.id,option:s.label+' · 第 '+s.line+' 行'}};
   }
   function follow(bundle,params) {
     if(state.openedCitation===location.hash) return;
@@ -166,5 +190,5 @@ const PaymentDeliveryScope=(()=>{
       if(message) {message.textContent='这版费用检查未引用所选的原件位置。';message.hidden=false;}
     }
   }
-  return {comparison,receipt,locate,follow};
+  return {comparison,receipt,roster,locate,follow};
 })();
