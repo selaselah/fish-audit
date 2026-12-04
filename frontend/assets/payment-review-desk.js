@@ -7,6 +7,7 @@ const PaymentReviewDesk = (() => {
     selectedReceipt=null;activeExpense=null;
     const info=$('#payment-information');
     if (info.closest('#payment-original')) $('#payment-original').after(info);
+    if ($('#payment-outcome').parentElement!==$('#payment-review-desk')) $('#payment-sheet').after($('#payment-outcome'));
     $('#payment-review-desk').classList.remove('combined');
     for (const id of ['payment-original','payment-information','payment-outcome']) {
       const panel=$('#'+id);panel.hidden=true;panel.replaceChildren();
@@ -202,9 +203,16 @@ const PaymentReviewDesk = (() => {
     }
     const scope=PaymentRows.scope();
     if(selectedReceipt && (selectedReceipt.basis!==bundle?.sha256 || scope && scope.key!==selectedReceipt.row)) selectedReceipt=null;
-    $('#payment-review-desk').classList.add('combined');
-    $('#payment-original').hidden=false;$('#payment-outcome').hidden=false;
+    const desk=$('#payment-review-desk'), sheet=$('#payment-sheet'), original=$('#payment-original'), decision=$('#payment-outcome');
+    desk.classList.add('combined');
+    original.hidden=false;decision.hidden=false;
     originals(detail,bundle,scope);outcome(detail,bundle);
+    // An actionable whole-payment decision belongs beside the title. Signed editions retain their full receipt.
+    const heading=$('#case-paper > .heading'), actionable=!!decision.querySelector('.payment-return');
+    if (actionable && decision.parentElement!==heading) heading.append(decision);
+    if (!actionable && decision.parentElement!==desk) sheet.after(decision);
+    const first=bundle && state.tab==='report' && !scope ? original : sheet;
+    if (desk.firstElementChild!==first) desk.prepend(first);
   }
   addEventListener('attachment-preview-change',()=>{
     const ref=$('#attachment-preview')?.dataset.preview?.split('/').slice(0,2).join('/');

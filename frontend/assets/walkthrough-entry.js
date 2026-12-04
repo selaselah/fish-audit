@@ -237,6 +237,10 @@ function returnToControl() {
         comparison.dataset.rev!==params.get('rev') || comparison.dataset.prior!==params.get('prior') ||
         (params.has('entry') && comparison.dataset.entry!==params.get('entry')))) return false;
     let el = document.getElementById(targetId);
+    if (['tabs','paper-view','report-tools'].includes(anchor) && state.detail?.id===path.split('/').at(-1) &&
+        state.bundle?.report.graph.payment_request && document.getElementById('report-tools').hidden) {
+      el=document.getElementById('case-title');
+    }
     if (quality) {
       if (url.hash!==location.hash || state.bundle?.report.case_id!==path.split('/').at(-1) ||
           params.get('rev')!==String(state.bundle.rev)) return false;

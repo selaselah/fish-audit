@@ -37,7 +37,14 @@ export async function openFeedback(ctx) {
 }
 export async function selectPaperView(ctx,tab) {
   const picker=q('#paper-view');
-  if (await ctx.evaluate(picker+'.getClientRects().length')) {
+  if (await ctx.evaluate(q('#report-tools')+'.hidden')) {
+    if (tab==='report' && await ctx.evaluate('!!'+q('[data-return-to-payment]'))) {
+      await browserInput(ctx).click(q('[data-return-to-payment]'));
+    } else {
+      // Reviewers can reopen an archived view from an existing workpaper link.
+      await ctx.evaluate('(()=>{const params=new URLSearchParams({rev:state.bundle.rev,walktab:'+JSON.stringify(tab)+'});const row=PaymentRows.scope()?.key;if(row) params.set("payrow",row);location.hash=Team.hash("case/"+state.detail.id+"?"+params);})()');
+    }
+  } else if (await ctx.evaluate(picker+'.getClientRects().length')) {
     await ctx.evaluate(picker+'.value='+JSON.stringify(tab)+';'+picker+'.dispatchEvent(new Event("change"))');
   } else {
     await browserInput(ctx).click(q('#tabs [data-tab="'+tab+'"]'));

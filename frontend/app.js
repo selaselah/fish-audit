@@ -1557,6 +1557,42 @@ function paperViewContext(data, rev) {
       return '';
   }
 }
+function selectPaperView(id) {
+  if (!state.bundle || !Object.hasOwn(tabs,id) || id==='reviewlog' && !state.bundle.review_log) return;
+  state.tab=id;
+  PaymentRows.pinTab(id);
+  renderCase();
+  if (id==='activity') revealPaperTarget($('#process-record'));
+}
+function renderPaperNavigation(bundle) {
+  const nav=$('#tabs'), picker=$('#paper-view'), tools=$('#report-tools');
+  tools.hidden=!bundle || !!bundle.report.graph.payment_request;
+  if (tools.hidden) {
+    if (nav.childElementCount) {nav.replaceChildren();picker.replaceChildren();picker.onchange=null;}
+    return;
+  }
+  if (!nav.childElementCount) {
+    const icons = {report:'card-checklist', evidence:'file-earmark-text', reviewlog:'journal-text', activity:'clock-history'};
+    for (const [id, label] of Object.entries(tabs)) {
+      const button = action('', () => selectPaperView(id));
+      button.append(glyph(icons[id]),el('span',label));
+      button.dataset.tab = id; nav.append(button);
+      picker.add(new Option(label,id));
+    }
+    picker.onchange=()=>selectPaperView(picker.value);
+  }
+  const selectedTab=state.tab==='trace'?'report':state.tab;
+  const scopedTabs=PaymentRows.scope() && {evidence:'本行原件'};
+  for (const button of nav.children) {
+    const id=button.dataset.tab, label=scopedTabs?.[id] || tabs[id];
+    if (button.lastElementChild.textContent!==label) button.lastElementChild.textContent=label;
+    const option=picker.querySelector('option[value="'+id+'"]');
+    button.hidden=option.hidden=option.disabled=id==='reviewlog' && !bundle.review_log;
+    if (option.textContent!==label) option.textContent=label;
+    button.setAttribute('aria-pressed',String(selectedTab===id));
+  }
+  picker.value=selectedTab;
+}
 function renderCase(forcePanel = false) {
   const data = state.detail;
   OriginalReader.sync();
@@ -1599,7 +1635,7 @@ function renderCase(forcePanel = false) {
   $('#process-record').hidden=true;
   PageProgress.render(data,bundle?.rev);
   renderSupplementFamily(data,bundle?.rev);
-  $('#report-tools').hidden = !bundle;
+  if (!bundle) renderPaperNavigation(null);
   RevisionComparison.sync(data,bundle);
   const previousLog = $('#case-panel .execution-events');
   const log = previousLog?.dataset.case === data.id ? previousLog : undefined;
@@ -1616,35 +1652,8 @@ function renderCase(forcePanel = false) {
     displayedPaper = {bundle:null,source}; return;
   }
   if (!forcePanel && displayedPaper?.bundle === null && (logFocus || log?.querySelector('details[open]'))) state.tab = 'activity';
-  const nav = $('#tabs'), viewPicker = $('#paper-view');
-  if (!nav.childElementCount) {
-    const icons = {report:'card-checklist', evidence:'file-earmark-text', reviewlog:'journal-text', activity:'clock-history'};
-    function selectView(id) {
-      state.tab=id;
-      PaymentRows.pinTab(id);
-      renderCase();
-      if (id==='activity') revealPaperTarget($('#process-record'));
-    }
-    for (const [id, label] of Object.entries(tabs)) {
-      const button = action('', () => selectView(id));
-      button.append(glyph(icons[id]),el('span',label));
-      button.dataset.tab = id; nav.append(button);
-      viewPicker.add(new Option(label,id));
-    }
-    viewPicker.onchange=()=>selectView(viewPicker.value);
-  }
   if (state.tab==='reviewlog' && !bundle.review_log) state.tab='report';
-  const selectedTab=state.tab==='trace'?'report':state.tab;
-  const scopedTabs=PaymentRows.scope() && {evidence:'本行原件'};
-  for (const button of nav.children) {
-    const id=button.dataset.tab, label=scopedTabs?.[id] || (id==='report' && bundle.report.graph.payment_request?'付款申请':tabs[id]);
-    if (button.lastElementChild.textContent!==label) button.lastElementChild.textContent=label;
-    const option=viewPicker.querySelector('option[value="'+id+'"]');
-    button.hidden=option.hidden=option.disabled=id==='reviewlog' && !bundle.review_log;
-    if (option.textContent!==label) option.textContent=label;
-    button.setAttribute('aria-pressed',String(selectedTab===id));
-  }
-  viewPicker.value=selectedTab;
+  renderPaperNavigation(bundle);
   $('#process-record').hidden=state.tab!=='activity';
   $('#process-rules').href=Team.hash('rules');
   const versions = $('#version');
@@ -1661,6 +1670,11 @@ function renderCase(forcePanel = false) {
   }
   const panel = state.tab==='activity' ? activityPanel(log) : state.tab==='reviewlog' ? PaymentReviewLog.historyPanel(bundle,data) :
     state.tab==='trace' ? provenancePanel(bundle.report) : state.tab==='evidence' ? sourceList() : reportPanel();
+  if (bundle.report.graph.payment_request && state.tab!=='report') {
+    const back=action('回到付款单',()=>{selectPaperView('report');revealPaperTarget($('#case-title'));},'text-button');
+    back.dataset.returnToPayment='';
+    panel.prepend(back);
+  }
   $('#case-panel').replaceChildren(panel);
   if (state.tab === 'activity') logFocus?.focus({preventScroll:true});
   displayedPaper = {bundle, tab: state.tab, context};

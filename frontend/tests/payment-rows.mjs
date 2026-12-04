@@ -122,11 +122,11 @@ export async function checkRowSwitch(ctx,cid,revision) {
   const paperLocation=await evaluate('location.hash');
   await input.click(tab(last.key));
   assert.equal(await evaluate('location.hash'),paperLocation);
-  assert.equal(await evaluate(q('#tabs [data-tab=evidence]')+'.ariaPressed'),'true');
+  assert.equal(await evaluate('state.tab'),'evidence');
   await call('Page.reload',{ignoreCache:true});await selected(last.key);await checkEvidence(last);
   if (rows.length>1) {
     await input.click(tab(rows.at(-2).key));await selected(rows.at(-2).key);
-    assert.equal(await evaluate(q('#tabs [data-tab=evidence]')+'.getAttribute("aria-pressed")'),'true');
+    assert.equal(await evaluate('state.tab'),'evidence');
     await checkEvidence(rows.at(-2));
     await call('Page.reload',{ignoreCache:true});await selected(rows.at(-2).key);
     await checkEvidence(rows.at(-2));

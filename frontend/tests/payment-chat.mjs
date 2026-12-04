@@ -242,7 +242,7 @@ export async function checkPaymentChat(ctx,id) {
   }
   for (const width of [1440,390]) {
     await size(ctx,width);
-    for (const [anchor,target] of [['case-paper','case-actions'],['tabs',width>1000?'tabs':'paper-view'],
+    for (const [anchor,target] of [['case-paper','case-actions'],['tabs',await evaluate('!!state.bundle?.report.graph.payment_request')?'case-title':width>1000?'tabs':'paper-view'],
       ['chat-result',width>1000?'payment-chat-title':'payment-chat-open']]) {
       await call('Page.navigate',{url:root+'/app?walkat='+anchor+'#case/'+id+'?rev=1&payrow=2&walktab=graph'});
       await wait(q('#'+target)+'?.matches(".walk-mark") && PaymentRows.scope()?.key==="2"','saved feedback target '+anchor);

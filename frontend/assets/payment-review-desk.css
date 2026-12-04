@@ -71,6 +71,16 @@
 .payment-signature strong,.payment-signature time { margin-right:6px; font-size:.84rem; }
 .payment-signature p { margin:3px 0 0; white-space:pre-wrap; }
 #payment-outcome > .primary { margin-inline-start:auto; }
+#case-paper > .heading:has(#payment-outcome) { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; }
+#case-paper > .heading:has(#payment-outcome) h1 { flex:1 1 16rem; min-width:0; }
+#case-paper > .heading #payment-outcome { display:flex; flex-direction:row; align-items:center; gap:6px; }
+#case-paper > .heading #payment-outcome :is(.review-pane-heading,.payment-final-status) { display:none; }
+#case-paper > .heading #payment-outcome button { min-height:38px; padding:5px 12px; white-space:nowrap; }
+@media (max-width:600px) {
+  #case-paper > .heading:has(#payment-outcome) h1 { flex-basis:70%; }
+  #case-paper > .heading #payment-outcome { margin-inline-start:auto; }
+  #case-paper > .heading #payment-outcome button { min-height:44px; }
+}
 @media (max-width:1000px) {
   #payment-review-desk.combined { gap:8px; }
   .combined .payment-payees { max-height:10.75rem; }

@@ -61,7 +61,7 @@ const EntityBrowser = (() => {
     if (!data.length) {
       panel.dataset.empty='true';
       panel.append(title,el('p','本版缺少可逐项关联的完整单号、往来单位或标的。','muted'),
-        action('查看原件与引文',()=>document.querySelector('#tabs [data-tab=evidence]')?.click(),'ref'));
+        action('查看原件与引文',()=>selectPaperView('evidence'),'ref'));
       return panel;
     }
     const segments=box('entity-segments'), objects=el('select'), documents=el('select'), excerpt=box('entity-excerpt');
