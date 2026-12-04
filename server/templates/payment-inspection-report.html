@@ -1,33 +1,47 @@
+{% from 'payment-signoff.html' import entry,decision_basis -%}
 <!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>付款审核报告 · R{{ report.rev }} · {{ report.payer }}</title>
+  <title>{{ '付款签收报告' if report.signoff else '付款审核报告' }} · R{{ report.rev }} · {{ report.payer }}</title>
   <link rel="stylesheet" href="/assets/payment-inspection-report.css">
 </head>
 <body class="standalone-inspection">
 <a class="report-skip" href="#report-rules">跳至规则与依据</a>
 <main>
-<article class="issued-report" data-payment-report="{{ report.sha256 }}" data-version="{{ report.rev }}">
-  <header><small>付款审核报告 · R{{ report.rev }}</small><h1>{{ report.payer }}</h1>
+<article class="issued-report" data-payment-report="{{ report.sha256 }}" data-version="{{ report.rev }}"{% if report.signoff %} data-report-signoff="{{ report.signoff.sha256 }}"{% endif %}>
+  <header><small>{{ '付款签收报告' if report.signoff else '付款审核报告' }} · R{{ report.rev }}</small><h1>{{ report.payer }}</h1>
     <p><strong>{{ report.total }} {{ report.currency }}</strong> · <time datetime="{{ report.created }}">{{ report.issued_at }}</time></p></header>
   <nav aria-label="报告目录"><a href="#report-outcome">整单结论</a><a href="#report-fees">收款与费用</a>
     <a href="#report-rules">规则与依据</a><a href="#report-originals">原件与版本</a></nav>
-  <section id="report-outcome"><h2>整单结论</h2><p><strong>{{ report.verdict }}</strong> · {{ report.human }}</p>
+  <section id="report-outcome"><h2>整单结论</h2>
+    {% if report.signoff %}{% set sign=report.signoff %}
+    <div class="signed-outcome" data-final-decision="{{ sign.key }}"><small>财务签收</small><strong>{{ sign.decision }}</strong>
+      <p>{{ sign.note }}</p><span>{{ sign.reviewer }} · <time datetime="{{ sign.time }}">{{ sign.display_time }}</time></span></div>
+    {{ decision_basis(sign,report.currency) }}
+    {% for note in sign.whole %}{{ entry(note) }}{% endfor %}
+    <p class="report-program-label">出具时的系统建议</p>{% endif %}
+    <p><strong>{{ report.verdict }}</strong> · {{ report.human }}</p>
     <dl class="report-counts">{% for label,count in report.counts %}<div><dt>{{ label }}</dt><dd>{{ count }}</dd></div>{% endfor %}</dl></section>
   <section id="report-fees"><h2>收款与费用</h2>
     {% for group in report.groups %}<div class="report-party"><h3>收款行 {{ group.row }} · {{ group.name }}</h3>
       <p>{{ group.amount }} {{ report.currency }} · <a href="{{ group.url }}">本行检查</a></p>
-      {% if group.fees %}<ul>{% for fee in group.fees %}<li><a href="{{ fee.url }}">{{ fee.name }}</a> · {{ fee.amount }} {{ report.currency }} · {{ fee.verdict }}</li>{% endfor %}</ul>
+      {% if group.fees %}<ul>{% for fee in group.fees %}<li><a href="{{ fee.url }}">{{ fee.name }}</a> · {{ fee.amount }} {{ report.currency }} · {{ '系统检查 · ' if report.signoff else '' }}{{ fee.verdict }}</li>{% endfor %}</ul>
       {% else %}<p>原提单未拆分费用。</p>{% endif %}</div>{% endfor %}</section>
   <section id="report-rules"><h2>规则与依据</h2>
-    {% for f in report.checks %}<details class="report-rule" data-rule="{{ f.id }}"><summary><small>{{ f.id }}</small><strong>{{ f.title }}</strong><span data-status="{{ f.key }}">{{ f.status }}</span></summary>
+    {% for f in report.checks %}<details class="report-rule" id="check-{{ f.id }}" data-rule="{{ f.id }}"{% if report.initial_check==f.id %} open{% endif %}><summary><small>{{ f.id }}</small><strong>{{ f.title }}</strong><span data-status="{{ f.key }}">{{ f.status }}</span></summary>
+      {% if report.signoff %}<div class="signed-finding">{% if f.scope_label %}<p class="signed-scope">{{ f.scope_label }}</p>{% endif %}<h3>财务复核{% if f.review_state %} · {{ f.review_state }}{% endif %}</h3>
+        {% if f.reviews %}{% for note in f.reviews %}{{ entry(note) }}{% endfor %}
+        {% elif report.signoff.journal_hash %}<p>签收时未留存本项逐项处置。</p>{% else %}<p>历史签收未封存逐项处理记录。</p>{% endif %}
+        <h3>系统检查 · {{ f.status }}</h3></div>{% endif %}
       <p>{{ f.detail }}</p>{% if f.categories %}<ul aria-label="费用类别对照">{% for text in f.categories %}<li>{{ text }}</li>{% endfor %}</ul>{% endif %}{% if f.date_calculation %}<details class="report-proof"><summary>付款日期计算过程</summary><ul>{% for step in f.date_calculation %}<li>{{ step }}</li>{% endfor %}</ul></details>{% endif %}{% if f.holds %}<ul aria-label="其他待核事项">{% for reason in f.holds %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}<p><b>执行依据</b> {{ f.basis or '本版未归档' }}</p>
       <p><small>规则版本 {{ f.version or '未留存' }}</small> · <a href="{{ f.url }}" data-report-finding="{{ f.id }}"{% if f.fee %} data-report-expense="{{ f.fee }}"{% endif %}>查看检查与原件</a></p>
       {% for ref in f.refs %}<div class="report-proof"><a href="{{ ref.url }}">{{ ref.name }}</a>{% if ref.quote %}<blockquote>{{ ref.quote }}</blockquote>{% endif %}</div>{% endfor %}</details>{% endfor %}</section>
   <section id="report-originals"><h2>原件与版本</h2><p>规则版本 {{ report.version or '未留存' }}</p>
     {% if report.corrected %}<h3>本版采用的字段更正</h3><ul>{% for field in report.corrected %}<li><a href="{{ field.url }}">{{ field.name }}</a></li>{% endfor %}</ul>{% endif %}
     <dl class="report-digests"><dt>底稿 SHA-256</dt><dd>{{ report.sha256 }}</dd>
+      {% if report.signoff %}<dt>财务签收 SHA-256</dt><dd>{{ report.signoff.sha256 }}</dd>
+        {% if report.signoff.journal_hash %}<dt>逐项处理记录 · R{{ report.signoff.source_rev }} · {{ report.signoff.count }} 条</dt><dd>{{ report.signoff.journal_hash }}</dd>{% endif %}{% endif %}
       {% for doc in report.docs %}<dt>{{ doc.name }}</dt><dd>{{ doc.sha256 }}</dd>{% endfor %}</dl></section>
 </article>
 </main>

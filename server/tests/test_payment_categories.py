@@ -158,10 +158,29 @@ class CategoryChecks(unittest.TestCase):
             with store.connect(True) as db:
                 categories.publish(db,"local",1,[],PUBLISHER,"2026-12-04T02:00:00+00:00")
                 self.assertEqual(categories.pins(db,cid),[{"rev":1,"policy_rev":1,"sha256":v1["sha256"]}])
+            finance=create_app(store,None).test_client()
+            boss=create_app(store,None).test_client()
+            self.assertEqual(boss.post('/api/local/review-identity',json={'role':'admin'}).status_code,200)
+            rule=boss.post('/api/rules',json={'name':'现场安装归类复核','basis':'财务核对施工说明。'}).json['rule']
+            updated=boss.put('/api/rules/'+rule['id'],json={'revision':1,'name':rule['name'],'basis':'财务须核对安装复验单。'}).json['rule']
+            base='/api/cases/'+cid+'/reports/'
+            saved=finance.post(base+'1/review-log',json={'sha256':bundle['sha256'],'key':'category-rule-v2-check',
+                'reviewer':'初核员','expected':0,'finding':second['id'],'action':'review','note':'安装费归类依据与票面不符。',
+                'rule':{'id':updated['id'],'revision':2}})
+            self.assertEqual(saved.status_code,201,saved.json)
+            self.assertEqual(boss.delete('/api/rules/'+rule['id'],json={'revision':2}).status_code,200)
             store.review(cid,1,"初核员","安装费归类待复核。","escalate")
             referral,=store.detail(cid)["referrals"]
             store.resolve_referral(cid,1,referral["report_hash"],referral["signoff_hash"],"复核员",
                 "按出具时的企业归类表 V1 退回更正。","return",[second["id"]])
+            final=finance.get(base+'2').json
+            self.assertEqual(set(final['finance_rule_citations']),{second['id']})
+            report=finance.get(base+'2/inspection-report',query_string={'basis':final['sha256'],'signoff':final['payment_signoff']['sha256'],'check':second['id']})
+            self.assertEqual(report.status_code,200,report.data[:300])
+            fee=report.get_data(as_text=True).split('id="check-'+second['id']+'"')[1].split('class="report-rule"',1)[0]
+            for value in ['企业归类表 V1','财务引用的企业规定 · V2',updated['basis'],'安装服务','办公用品','费用 2 安装费']:
+                self.assertIn(value,fee)
+            self.assertNotIn('企业归类表 V2',fee)
             out=io.BytesIO()
             export_bundle(store,cid,2,out)
             self.assertEqual(verify_bundle(out,True)[:2],(cid,2))

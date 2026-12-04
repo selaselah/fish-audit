@@ -137,6 +137,18 @@ class ReturnPointsTests(unittest.TestCase):
             with self.client.get(uri,query_string={'return_rev':1,'return_mark':o['seq'],'crop':1}) as image:
                 self.assertEqual(image.headers['X-Region-RGB-SHA256'],o['visual']['region_rgb_sha256'])
         self.assertEqual(self.client.get(uri,query_string={'return_rev':1,'return_mark':self.date['seq'],'crop':1}).status_code,404)
+        case='/api/cases/'+self.cid+'/reports/1'
+        signed_bundle=self.client.get(case).json
+        report=self.client.get(case+'/inspection-report',query_string={'basis':signed_bundle['sha256'],
+                               'signoff':signed_bundle['payment_signoff']['sha256'],'format':'md'})
+        self.assertEqual(report.status_code,200,report.data[:300])
+        instructions=report.get_data(as_text=True).split('### 指定补件费用')[1].split('出具时的系统建议')[0]
+        first,second=self.ids
+        self.assertLess(instructions.index(f'receipt_mark={first}&'),instructions.index(f'receipt_mark={second}&'))
+        self.assertNotIn(f'receipt_mark={self.date["seq"]}&',instructions)
+        self.assertIn('费用 2',instructions)
+        for line in target['sources']:
+            self.assertIn(f'walkline={line["line"]}&',instructions)
         changed=deepcopy(target);changed['observations'].reverse()
         with self.assertRaises(ValueError):
             verify_target(self.bundle['report'],self.query['basis'],{**signed,'return_target':changed})

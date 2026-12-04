@@ -1,0 +1,33 @@
+{% macro entry(note) -%}
+<div class="signed-entry" data-signed-entry="{{ note.seq }}">
+  <header><strong>{{ note.label }}</strong><span>{{ note.reviewer }}</span><time datetime="{{ note.time }}">{{ note.display_time }}</time></header>
+  <p>{{ note.note }}</p>
+  {% if note.rule %}<div class="signed-basis" data-signed-rule="{{ note.rule.id }}"><small>财务引用的企业规定 · V{{ note.rule.revision }}</small>
+    <b>{{ note.rule.name }}</b><blockquote>{{ note.rule.basis }}</blockquote>
+    <details><summary>规则编号与摘要</summary><code>{{ note.rule.id }}</code><code>SHA-256 {{ note.rule.sha256 }}</code></details></div>{% endif %}
+  {% for s in note.sources %}<div class="report-proof"><a href="{{ s.url }}">{{ s.name }} · 第 {{ s.page }} 页{% if s.line %}第 {{ s.line }} 行{% endif %}</a>
+    {% if s.quote %}<blockquote>{{ s.quote }}</blockquote>{% endif %}</div>{% endfor %}
+  {% if note.visual %}<div class="report-proof"><a href="{{ note.visual.url }}">{{ note.visual.name }} · 第 {{ note.visual.page }} 页 · {{ note.visual.purpose }}</a>
+    <details><summary>选区像素摘要</summary><code>{{ note.visual.sha256 }}</code></details></div>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro check_link(check) -%}
+<a href="{{ check.url }}" data-signed-jump="{{ check.id }}">{{ check.id }} · {{ check.title }}</a>
+{%- endmacro %}
+
+{% macro decision_basis(sign,currency) -%}
+  {% if sign.return_target %}{% set target=sign.return_target %}
+    <div class="signed-decision-basis" data-return-check="{{ target.check.id }}"><h3>指定补件费用</h3>
+      <p>{{ target.check.scope }} · {{ target.amount }} {{ currency }}</p>{{ check_link(target.check) }}
+      {% if target.requests %}<ul>{% for note in target.requests %}<li>{{ note.note }} · <a href="{{ note.visual.url }}">{{ note.visual.purpose }}原图</a></li>{% endfor %}</ul>{% endif %}
+      {% for s in target.sources %}<div class="report-proof"><a href="{{ s.url }}">{{ s.name }} · 第 {{ s.page }} 页第 {{ s.line }} 行</a><blockquote>{{ s.quote }}</blockquote></div>{% endfor %}
+    </div>
+  {% endif %}
+  {% if sign.referral %}{% set first=sign.referral %}
+    <div class="signed-decision-basis" data-reviewed-revision="{{ first.rev }}"><h3>第二人复核</h3>
+      <p>{{ first.reviewer }} · {{ first.time }} · <a href="{{ first.url }}">R{{ first.rev }} 转交意见</a></p>
+      <blockquote>{{ first.note }}</blockquote><p>第二人所引检查</p><ul>{% for check in first.checks %}<li>{{ check_link(check) }}{% if check.scope %} · {{ check.scope }}{% endif %}</li>{% endfor %}</ul>
+    </div>
+  {% endif %}
+{%- endmacro %}

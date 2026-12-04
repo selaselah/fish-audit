@@ -1209,6 +1209,16 @@ V0 表示尚未发布。已发布版本保留所属企业、发布人、时间�
 
 质检链接使用 `/workpaper/<case_id>?rev=1&quality_tab=rules&payrow=2&quality_fee=payment%2Fexpense%2F2%2F1`。企业版在路径前加 `/w/<wid>`。`quality_tab` 支持 `attention`、`rules`、`guidance`，费用键必须属于同版同一收款行。报告章节链接单独使用 `rev`、`quality_report=<底稿摘要>` 和可选 `report_section`。章节名为 `report-outcome`、`report-fees`、`report-rules`、`report-originals`。走查记录沿用相同的质检范围或报告版本与章节。
 
+### 读取财务签收版
+
+付款底稿接口在已签收版本返回 `payment_signoff`，包括 `decision`、`sha256` 和 `sealed_reviews`。请求 `inspection-report` 时附加 `signoff=<签收摘要>` 取得签收版。可选 `check=<发现编号>` 令 HTML 直接展开该项。`format=md` 下载同版完整报告。`X-Signoff-SHA256` 与请求的签收凭据一致。未签收返回 404，签收摘要或归档原件不一致返回 409。
+
+报告列出整笔决定、签收人和时间、每项已留存的复核记录，以及签收指定的补件费用和原件。第二人签收版还列出初核转交和第二人引用的检查。逐项记录封存于初核时，原票及选区链接返回实际取证的版次。早期签收若没有逐项记录摘要，仅展示能核验的整笔决定和原出具底稿。
+
+`finance_rule_citations` 以发现编号为键，列出该项最近引用的企业规定编号、名称、版本、摘要、记录序号、引用人和累计引用次数。付款底稿和未分页、未筛选的 `review-log` 首屏提供此索引。按费用展开历史制度原文时使用归档记录的 `rule.basis`。同一收款人其他费用的引用独立保存。
+
+工作台回访链接使用 `rev`、`quality_report` 和 `report_signoff`。定位到某项检查时可同时传 `report_section=report-rules` 和 `report_check`。财务和财务负责人有权在本企业查看、导出及提交这份报告的走查意见。
+
 ## 费用项目与合同交付范围
 
 自规则版 `2026.12.04.05` 起，付款底稿为每条已填报费用出具独立的 F13。服务端以本费用的票号、购销双方与票面项目定位发票，以合同编号、付款主体及收款人定位合同。独立的范围附件需能逐字定位主合同所引的附件编号、附件所附的合同号及双方。合同登记状态和金额分别由其对应流程处理。

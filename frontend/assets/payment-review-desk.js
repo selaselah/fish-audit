@@ -152,7 +152,7 @@ const PaymentReviewDesk = (() => {
   function outcome(detail,bundle) {
     const panel=$('#payment-outcome'), rev=bundle?.rev ?? detail.rev;
     const signed=detail.decisions.find(d=>d.rev===rev), pin=detail.referrals?.find(r=>r.rev===rev);
-    const key=JSON.stringify([detail.id,rev,!!bundle,detail.rev,detail.status,signed,pin,detail.can_review,Team.session.user?.id]);
+    const key=JSON.stringify([detail.id,rev,!!bundle,bundle?.payment_signoff?.sha256,detail.rev,detail.status,signed,pin,detail.can_review,Team.session.user?.id]);
     if (key===outcomeKey) return;
     outcomeKey=key;
     const final={approve:'已通过',return:'已驳回',escalate:'待第二人复核'}[signed?.decision];
@@ -162,6 +162,10 @@ const PaymentReviewDesk = (() => {
     panel.replaceChildren(box('review-pane-heading',el('h2','人工签收'),el('small',rev?'整笔 · R'+rev:'整笔付款')),stateLabel);
     if (signed) {
       panel.append(box('payment-signature',el('strong',signed.reviewer),el('time',time(signed.time)),el('p',signed.note)));
+      if(bundle?.payment_signoff) {
+        const report=action('查看签收报告',()=>PaymentInspectionReport.openSigned(bundle),'text-button');
+        report.dataset.signedReport=bundle.payment_signoff.sha256;report.setAttribute('aria-haspopup','dialog');panel.append(report);
+      }
       if (pin?.resolved_rev) {
         panel.append(Team.paperLink('查看最终签收 R'+pin.resolved_rev,detail.id,'source-jump',new URLSearchParams({rev:pin.resolved_rev})));
       } else if (bundle && PeerReview.canResolve(detail,pin,signed)) {

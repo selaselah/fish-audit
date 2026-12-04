@@ -10,6 +10,7 @@ import payment_transcript
 import payment_review_log
 import payment_invoice_review
 import payment_review_sources
+import payment_signed_report
 import payment_rows
 import signature_purposes
 import signer_clock
@@ -100,6 +101,7 @@ def check_context(value):
                         expense=EXPENSE_ID, expense_rule=EXPENSE_RULE,quality_tab=r"attention|rules|guidance",quality_fee=EXPENSE_ID,
                         receipt_mark=r"[1-9][0-9]{0,15}",receipt_finding=r"F14-[1-9][0-9]{0,7}",receipt_fee=EXPENSE_ID,receipt_basis=r"[a-f0-9]{64}",
                         quality_report=r"[a-f0-9]{64}",report_section=r"report-(?:outcome|fees|rules|originals)",
+                        report_signoff=r"[a-f0-9]{64}",report_check=payment_review_sources.FINDING,
                         field_history=payment_field_history.FACT,history_basis=payment_field_history.DIGEST,history_scope=payment_field_history.SCOPE,
                         raw_ref=r"(?:expense-item|delivery-scope|fee-acceptance|inspection-use|payment-approval|payment-clock|contract-approver|approval-change|installment-count|measurement-note|contract-signing-form|measurement-number|inspection-line|inspection-report-line|execution|signer-date|joint-clock)/d[0-9]{2,8}/p[1-9][0-9]{0,7}/l[1-9][0-9]{0,7}")
         if "case_id" not in value:
@@ -154,12 +156,13 @@ def check_context(value):
         required={"screen","case_id","rev","field_history","history_basis"}
         if not required.issubset(result) or set(result)-required-{"target","history_scope"}:
             raise CaseError("请选择同一版底稿及其字段更正记录。",400)
-    if {"quality_tab","quality_fee","quality_report","report_section"}.intersection(result) and not transcript_link:
+    if {"quality_tab","quality_fee","quality_report","report_section","report_signoff","report_check"}.intersection(result) and not transcript_link:
         report="quality_report" in result
-        fields={"quality_report","report_section"} if report else {"quality_tab","quality_fee","payrow"}
+        fields={"quality_report","report_section","report_signoff","report_check"} if report else {"quality_tab","quality_fee","payrow"}
         if (not result.get("rev") or set(result)-fields-{"screen","case_id","rev","target"} or
                 (not report and "quality_tab" not in result) or
-                ("quality_fee" in result and result["quality_fee"].split("/")[2]!=result.get("payrow"))):
+                ("quality_fee" in result and result["quality_fee"].split("/")[2]!=result.get("payrow")) or
+                ("report_check" in result and ("report_signoff" not in result or result.get("report_section")!="report-rules"))):
             raise CaseError("请选择一版付款的质检范围或报告章节。",400)
     if result.get("raw_ref","").startswith(("expense-item/","delivery-scope/","fee-acceptance/")) or "expense" in result or "expense_rule" in result:
         fee = result.get("expense","").split("/")
@@ -612,6 +615,16 @@ def save_note(store, workspace, author, role, data, *, local_employee_owner=None
             payment=issued["report"]["graph"].get("payment_request")
             if not payment or "quality_report" in context and context["quality_report"]!=issued["sha256"]:
                 raise CaseError("走查位置与付款底稿的版本或摘要不符。",409)
+            if "report_signoff" in context:
+                if role=="employee" or local_employee_owner is not None:
+                    raise CaseError("签收报告走查需要财务身份。",403)
+                with store.connect() as db:
+                    db.execute("BEGIN")
+                    signed,digest=payment_signed_report.signature(db,store,issued,required=True)
+                if digest!=context["report_signoff"] or signed["workspace"]!=workspace:
+                    raise CaseError("所选走查位置与这版财务签收凭据不符。",409)
+                if "report_check" in context and not any(f["id"]==context["report_check"] for f in issued["report"]["findings"]):
+                    raise CaseError("所选检查未列入这份签收报告。",404)
             if fee:=context.get("quality_fee"):
                 row,number=map(int,fee.split("/")[2:])
                 if row>len(payment["recipients"]) or number>len(payment["recipients"][row-1].get("expenses",[])):

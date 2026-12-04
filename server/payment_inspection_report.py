@@ -16,7 +16,8 @@ import payment_categories
 import payment_rows
 import payment_service_period
 import payment_planned_date
-from payment_review_sources import Originals
+import payment_signed_report
+from payment_review_sources import FINDING, Originals
 
 
 STATUS={"ok":"相符","issue":"问题","risk":"风险","missing":"待补证"}
@@ -132,6 +133,7 @@ def issue(bundle, paper):
         checks.append({"id":f["id"],"title":f["title"],"status":STATUS.get(f["status"],"状态待核"),"key":f["status"],
                        "version":f.get("version"),"detail":f["detail"],"holds":other_holds,"date_calculation":calculation,
                        "categories":category_lines,"basis":f.get("basis"),"refs":refs,"fee":fee["key"] if fee else None,
+                       "scope_label":(f'收款行 {row} · {request_data["recipients"][int(row)-1]["name"]} · 费用 {fee["number"]} {fee["description"]}' if fee else None),
                        "url":link(walktab="report",finding=f["id"],**({"payrow":row} if row else {}))})
     result=report["result"]
     corrected=[{"name":(f.get("label") or f["field"])+" · "+originals.docs[f["doc"]]["name"]+f' 第 {f["page"]} 页',
@@ -153,22 +155,83 @@ def literal(value):
     return re.sub(r"(?m)^(\s{0,3})([#>+-]|\d+[.)])(?=\s)",r"\1\\\2",value).replace("\n","  \n")
 
 
+def review_markdown(entry):
+    lines=[f'**{literal(entry["label"])}** · {literal(entry["reviewer"])} · {literal(entry["display_time"])}',"",literal(entry["note"]),""]
+    rule=entry["rule"]
+    if rule:
+        lines.extend([f'财务引用的企业规定 · {literal(rule["name"])} · V{rule["revision"]}',"",literal(rule["basis"]),"",
+                      f'规则编号 `{rule["id"]}` · SHA-256 `{rule["sha256"]}`',""])
+    for source in entry["sources"]:
+        where=source["name"]+f' · 第 {source["page"]} 页'+(f'第 {source["line"]} 行' if source.get("line") else "")
+        lines.extend([f'[{literal(where)}]({source["url"]})',""])
+        if source.get("quote"):
+            lines.extend(["> "+literal(source["quote"]).replace("\n","\n> "),""])
+    if visual:=entry.get("visual"):
+        lines.extend([f'[{literal(visual["name"])} · 第 {visual["page"]} 页 · {visual["purpose"]}]({visual["url"]})',"",
+                      f'选区像素 SHA-256 `{visual["sha256"]}`',""])
+    return lines
+
+
+def decision_basis(sign,currency):
+    lines=[]
+    def check_link(check):
+        return f'[{check["id"]} · {literal(check["title"])}]({check["url"]})'
+    if target:=sign.get("return_target"):
+        check=target["check"]
+        lines.extend(["### 指定补件费用","",f'{literal(check["scope"])} · {literal(target["amount"])} {literal(currency)}',"",check_link(check),""])
+        for note in target["requests"]:
+            visual=note["visual"]
+            lines.append(f'- {literal(note["note"])} · [{visual["purpose"]}原图]({visual["url"]})')
+        lines.append("")
+        for source in target["sources"]:
+            lines.extend([f'[{literal(source["name"])} · 第 {source["page"]} 页第 {source["line"]} 行]({source["url"]})',"",
+                          '> '+literal(source['quote']).replace('\n','\n> '),""])
+    if first:=sign.get("referral"):
+        lines.extend(["### 第二人复核","",f'{literal(first["reviewer"])} · {first["time"]} · [R{first["rev"]} 转交意见]({first["url"]})',"",
+                      literal(first["note"]),"","第二人所引检查",""])
+        for check in first["checks"]:
+            lines.append("- "+check_link(check)+(" · "+literal(check["scope"]) if check["scope"] else ""))
+        lines.append("")
+    return lines
+
+
 def markdown(model):
     m=model
-    output=["# 付款审核报告 · R"+str(m["rev"]),"",f'{literal(m["payer"])} · {literal(m["total"])} {literal(m["currency"])}',
-            "",f'出具时间 {literal(m["issued_at"])}',"","## 整单结论","",m["verdict"]+" · "+m["human"],"",
-            " · ".join(f"{label} {count}" for label,count in m["counts"]),"","## 收款与费用",""]
+    sign=m.get("signoff")
+    title="付款签收报告" if sign else "付款审核报告"
+    output=[f'# {title} · R{m["rev"]}',"",f'{literal(m["payer"])} · {literal(m["total"])} {literal(m["currency"])}',
+            "",f'出具时间 {literal(m["issued_at"])}',"","## 整单结论",""]
+    if sign:
+        output.extend([f'**财务签收 · {sign["decision"]}**',"",literal(sign["note"]),"",
+                       literal(sign["reviewer"])+" · "+literal(sign["display_time"]),""])
+        output.extend(decision_basis(sign,m["currency"]))
+        for note in sign["whole"]:
+            output.extend(review_markdown(note))
+        output.extend(["出具时的系统建议",""])
+    output.extend([m["verdict"]+" · "+m["human"],""," · ".join(f"{label} {count}" for label,count in m["counts"]),"","## 收款与费用",""])
     for group in m["groups"]:
         output.extend([f'### 收款行 {group["row"]} · {literal(group["name"])}',"",
                        f'{literal(group["amount"])} {literal(m["currency"])} · [本行检查]({group["url"]})',""])
         for fee in group["fees"]:
-            output.append(f'- [{literal(fee["name"])}]({fee["url"]}) · {literal(fee["amount"])} {literal(m["currency"])} · {fee["verdict"]}')
+            verdict=("系统检查 · " if sign else "")+fee["verdict"]
+            output.append(f'- [{literal(fee["name"])}]({fee["url"]}) · {literal(fee["amount"])} {literal(m["currency"])} · {verdict}')
         if not group["fees"]:
             output.append("原提单未拆分费用。")
         output.append("")
     output.extend(["## 规则与依据",""])
     for f in m["checks"]:
-        output.extend([f'### {literal(f["id"])} · {literal(f["title"])} · {f["status"]}',"",literal(f["detail"]),""])
+        output.extend([f'### {literal(f["id"])} · {literal(f["title"])} · {f["status"]}',""])
+        if sign:
+            if f["scope_label"]:
+                output.extend([literal(f["scope_label"]),""])
+            output.extend(["财务复核"+(" · "+f["review_state"] if f.get("review_state") else ""),""])
+            if f.get("reviews"):
+                for note in f["reviews"]:
+                    output.extend(review_markdown(note))
+            else:
+                output.extend(["签收时未留存本项逐项处置。" if sign["journal_hash"] else "历史签收未封存逐项处理记录。",""])
+            output.extend(["系统检查 · "+f["status"],""])
+        output.extend([literal(f["detail"]),""])
         if f.get("categories"):
             output.extend("- "+literal(text) for text in f["categories"])
             output.append("")
@@ -185,6 +248,10 @@ def markdown(model):
             if ref["quote"]:
                 output.extend(["> "+literal(ref["quote"]).replace("\n","\n> "),""])
     output.extend(["## 原件与版本","",f'底稿 SHA-256 `{m["sha256"]}`',"","规则版本 "+literal(m["version"] or "未留存"),""])
+    if sign:
+        output.extend([f'财务签收 SHA-256 `{sign["sha256"]}`',""])
+        if sign["journal_hash"]:
+            output.extend([f'逐项处理记录 · R{sign["source_rev"]} · {sign["count"]} 条 · SHA-256 `{sign["journal_hash"]}`',""])
     if m["corrected"]:
         output.extend(["### 本版采用的字段更正",""])
         for field in m["corrected"]:
@@ -197,8 +264,12 @@ def markdown(model):
 def response(store,case_id,rev):
     basis=request.args.get("basis","")
     fmt=request.args.get("format","html")
-    if (set(request.args)-{"basis","format"} or any(len(request.args.getlist(k))!=1 for k in request.args)
-            or not re.fullmatch(r"[a-f0-9]{64}",basis) or fmt not in {"html","md"}):
+    signoff=request.args.get("signoff")
+    check=request.args.get("check")
+    if (set(request.args)-{"basis","format","signoff","check"} or any(len(request.args.getlist(k))!=1 for k in request.args)
+            or not re.fullmatch(r"[a-f0-9]{64}",basis) or fmt not in {"html","md"}
+            or signoff is not None and not re.fullmatch(r"[a-f0-9]{64}",signoff)
+            or check is not None and (not signoff or not FINDING.fullmatch(check))):
         raise CaseError("查看报告需要本版底稿摘要及有效的阅读格式。",400)
     bundle=store.report(case_id,rev)
     if bundle["sha256"]!=basis:
@@ -206,12 +277,22 @@ def response(store,case_id,rev):
     params={"case_id":case_id,"_external":True}
     if g.workspace!="local":
         params["wid"]=g.workspace
-    model=issue(bundle,url_for("workpaper",**params))
+    paper=url_for("workpaper",**params)
+    model=issue(bundle,paper)
+    if signoff:
+        payment_signed_report.attach(store,bundle,model,paper,signoff,g.workspace)
+    if check:
+        if not any(f["id"]==check for f in model["checks"]):
+            raise CaseError("该项检查未列入所选付款签收报告。",404)
+        model["initial_check"]=check
     if fmt=="md":
         result=Response(markdown(model),mimetype="text/markdown")
-        result.headers.set("Content-Disposition","attachment",filename=f"fish-audit-{case_id[:10]}-R{rev}.md")
+        suffix="-signed" if signoff else ""
+        result.headers.set("Content-Disposition","attachment",filename=f"fish-audit-{case_id[:10]}-R{rev}{suffix}.md")
     else:
         result=Response(render_template("payment-inspection-report.html",report=model),mimetype="text/html")
     result.headers.update({"Cache-Control":"private, no-store","X-Workpaper-SHA256":basis,"X-Workpaper-Revision":str(rev),
                            "X-Content-SHA256":hashlib.sha256(result.get_data()).hexdigest()})
+    if signoff:
+        result.headers["X-Signoff-SHA256"]=signoff
     return result

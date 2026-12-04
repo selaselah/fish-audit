@@ -40,3 +40,30 @@
 .report-digests dd {margin:0 0 9px;font: .77rem/1.45 ui-monospace,monospace;overflow-wrap:anywhere;color:#53637d}
 @media(max-width:620px){.quality-report-dialog[open] {max-height:94dvh}.quality-report-actions a,.quality-report-actions button,.issued-report nav a,.report-rule summary {min-height:44px}}
 @media print {.standalone-inspection,.standalone-inspection main {background:#fff;margin:0;padding:0}.issued-report nav {display:none}}
+.quality-report-modes { display:flex; align-items:center; align-self:flex-start; gap:2px; margin:8px 16px 2px;
+  padding:2px; border:1px solid #d5dce7; border-radius:8px; background:#f2f5fa; }
+.quality-report-modes[hidden] { display:none; }
+.quality-report-modes button { border:0; border-radius:6px; background:transparent; color:#42516a; min-height:32px; padding:3px 10px; font-weight:600; }
+.quality-report-modes [aria-pressed=true] { color:#152640; background:white; box-shadow:0 1px 4px #142c4629; }
+.issued-report .signed-outcome { display:grid; gap:3px; margin:9px 0 14px; padding:11px 14px; border:1px solid #ced9e9; border-inline-start:3px solid #3f66b9; border-radius:6px; background:#f5f8fd; }
+.issued-report .signed-outcome[data-final-decision=return] { border-inline-start-color:#a85c1a; }
+.signed-outcome small,.signed-outcome span,.signed-scope,.report-program-label { color:#4f627a; font-size:.84rem; }
+.signed-outcome strong { color:#1b304d; font-size:1.14rem; }
+.issued-report .signed-finding { margin:8px 0; min-width:0; }
+.issued-report .signed-entry { margin:8px 0; border:1px solid #dbe1eb; border-radius:6px; padding:8px 12px; }
+.issued-report .signed-entry > header { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; padding:0; }
+.signed-entry header span,.signed-entry header time,.signed-basis small { color:#465973; font-size:.82rem; }
+.signed-basis { margin:8px 0; padding:6px 9px; border-inline-start:2px solid #6680b7; background:#f3f6fb; }
+.signed-basis small,.signed-basis b,.signed-basis code { display:block; }
+.signed-basis blockquote { margin:5px 0; white-space:pre-line; }
+.signed-basis summary,.signed-entry .report-proof summary { cursor:pointer; color:#384f74; font-size:.8rem; }
+.payment-rule-trace { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:6px 0; border-bottom:1px solid var(--line); }
+.payment-rule-trace small,.payment-rule-trace span { color:var(--secondary); font-size:.76rem; overflow-wrap:anywhere; }
+.payment-rule-trace button { min-height:32px; margin-left:auto; font-size:.78rem; }
+.payment-rule-trace .finance-rule-trace { min-width:0; max-width:100%; }
+.finance-rule-trace > summary { cursor:pointer; color:var(--accent); min-height:32px; align-content:center; font-size:.8rem; overflow-wrap:anywhere; }
+.payment-rule-trace .finance-rule-trace[open] { flex-basis:100%; }
+.finance-rule-origin { padding:6px 9px; border-left:2px solid #6680b7; background:#f3f6fb; overflow-wrap:anywhere; }
+.finance-rule-origin blockquote { margin:4px 0; white-space:pre-line; }
+.finance-rule-origin summary { cursor:pointer; font-size:.78rem; }
+.finance-rule-origin code { display:block; font-size:.73rem; }

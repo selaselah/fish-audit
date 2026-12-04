@@ -65,6 +65,12 @@ export async function checkRuleCitation(ctx,id,wid) {
   await click('#finding-review-save');
   const receipt='[data-handling-history="'+item.id+'"] [data-rule-receipt="'+rule.id+'"]';
   await wait(q(receipt)+'?.getClientRects().length','human review cites V2 in the inspection sidebar');
+  if(process.argv.includes('--signed-report')) {
+    const trace='[data-chat-finding="'+item.id+'"] [data-finance-rule="'+rule.id+'"]';
+    await wait(q(trace)+'?.textContent.includes("V2")','published citation immediately after saving the review');
+    await click(trace+' > summary');await wait(q(trace+' blockquote')+'?.textContent==='+JSON.stringify(text2),'reviewer reads the cited edition without leaving the active fee');
+    await click(trace+' > summary');
+  }
   await click(receipt+' > summary');
   assert.equal(await evaluate(q(receipt+' blockquote')+'.textContent'),text2);
   await publish('DELETE','/'+rule.id,{revision:2});
@@ -82,5 +88,9 @@ export async function checkRuleCitation(ctx,id,wid) {
   await inspect(ctx,390,archived,'payment-company-rule-signed','center');
   await accessibility(ctx,'enterprise rule on a signed payment');
   await click('[data-review-bundle="2"]');await ctx.checkArchive();
+  if(process.argv.includes('--signed-report')) {
+    const {checkSignedReport}=await import('./payment-signed-report.mjs');
+    await checkSignedReport(ctx,{id,wid,item,rule,text2,originalBasis:text1,note});
+  }
   console.log('PASS · 企业规则并发更新、费用原行、删除后回访付款签收版本与离线证据包');
 }

@@ -37,6 +37,7 @@ from original_preview import VisualPage
 import payment_inspection_report
 import payment_field_history
 import payment_transcript
+import payment_signed_report
 import payment_invoice_review
 import payment_review_sources
 from original_files import save_original, text_field, verified_download, verified_stream
@@ -361,10 +362,13 @@ def create_app(store, worker):
                     or "quality_fee" in request.args and (not fee or fee[1]!=args.get("payrow"))):
                 raise CaseError("请选择同一版付款底稿的质检范围。",400)
             args.update(request.args.to_dict())
-        if {"quality_report","report_section"}.intersection(request.args):
+        if {"quality_report","report_section","report_signoff","report_check"}.intersection(request.args):
             if ("rev" not in args or not re.fullmatch(r"[a-f0-9]{64}",request.args.get("quality_report",""))
                     or "report_section" in request.args and request.args["report_section"] not in payment_inspection_report.SECTIONS
-                    or set(request.args)-{"rev","quality_report","report_section"}
+                    or "report_signoff" in request.args and not re.fullmatch(r"[a-f0-9]{64}",request.args["report_signoff"])
+                    or "report_check" in request.args and ("report_signoff" not in request.args or
+                        request.args.get("report_section","report-rules")!="report-rules" or not payment_review_sources.FINDING.fullmatch(request.args["report_check"]))
+                    or set(request.args)-{"rev","quality_report","report_section","report_signoff","report_check"}
                     or any(len(request.args.getlist(k))!=1 for k in request.args)):
                 raise CaseError("请选择固定底稿的付款审核报告与章节。",400)
             args.update(request.args.to_dict())
@@ -709,6 +713,12 @@ def create_app(store, worker):
         if bundle["report"]["graph"].get("payment_request"):
             with store.connect() as db:
                 db.execute("BEGIN")
+                signed=payment_signed_report.signature(db,store,bundle)
+                if signed:
+                    record,digest=signed
+                    bundle["payment_signoff"]={"sha256":digest,"decision":record["decision"],"sealed_reviews":bool(record.get("review_log_hash"))}
+                if not signed or signed[0].get("review_log_hash"):
+                    bundle["finance_rule_citations"]=payment_signed_report.cited_rules(db,bundle,g.workspace)
                 version,basis=payment_review_log.source(bundle)
                 bundle["review_log"]=payment_review_log.snapshot(db,case_id,version,basis)
                 follow=(bundle["report"].get("supplement") or {}).get("expense_followup") or {}
@@ -783,24 +793,32 @@ def create_app(store, worker):
 
     @business.route("/cases/<case_id>/reports/<int:rev>/review-log", methods=["GET","POST"])
     def payment_review_entries(case_id,rev):
+        receipt=None
+        code=200
         if request.method=="POST":
             data=json_body()
-            result,code=payment_review_log.save(store,case_id,rev,data,signer(data),g.actor and g.actor["id"])
-            return jsonify(result),code
+            saved,code=payment_review_log.save(store,case_id,rev,data,signer(data),g.actor and g.actor["id"])
+            receipt=saved.get("receipt_entry")
         bundle=store.report(case_id,rev)
         if not bundle["report"]["graph"].get("payment_request"):
             raise CaseError("这份底稿没有付款申请。",400)
-        before=request.args.get("before")
+        before=request.args.get("before") if request.method=="GET" else None
         if before is not None and not re.fullmatch(r"[1-9][0-9]{0,17}",before):
             raise CaseError("无效的记录位置。",400)
         finding=None
-        if "finding" in request.args:
+        if request.method=="GET" and "finding" in request.args:
             bundle,item=source_finding(case_id,bundle)
             finding=item["id"]
         with store.connect() as db:
             db.execute("BEGIN")
-            return jsonify(payment_review_log.snapshot(db,case_id,*payment_review_log.source(bundle),
-                                                       before=int(before) if before else None,finding=finding))
+            result=payment_review_log.snapshot(db,case_id,*payment_review_log.source(bundle),before=int(before) if before else None,finding=finding)
+            if not before and not finding:
+                signed=payment_signed_report.signature(db,store,bundle)
+                result["finance_rule_citations"]=(payment_signed_report.cited_rules(db,bundle,g.workspace)
+                                                  if not signed or signed[0].get("review_log_hash") else {})
+            if receipt is not None:
+                result["receipt_entry"]=receipt
+            return jsonify(result),code
 
     @business.get("/cases/<case_id>/reports/<int:rev>/review-sources")
     def review_sources(case_id,rev):

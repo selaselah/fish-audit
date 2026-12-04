@@ -323,7 +323,9 @@ const PaymentChat = (() => {
         if (ctx.inspection) {
           const rows=ctx.owners.get(f.id);
           const proof=ctx.row?ctx:rows?.length===1?answerContext(ctx,rows[0]):ctx;
-          fold.append(box('chat-check-body',findingDetails(f,rowScope,citations(proof,f))));
+          const body=box('chat-check-body',findingDetails(f,rowScope,citations(proof,f)));
+          const trace=PaymentInspectionReport.ruleTrace(ctx.bundle,f);if(trace) body.prepend(trace);
+          fold.append(body);
           return;
         }
         fold.append(box('chat-check-body',el('p',f.detail),...citations(ctx,f),...(f.basis?[ruleBasis(ctx,f)]:[]),
@@ -517,7 +519,7 @@ const PaymentChat = (() => {
     const route=Team.route().params;
     const owner=PaymentInspection.expense(ctx.bundle,ctx.queue.source?.expense || ctx.queue.expense,PaymentRows.scope()?.key);
     PaymentReviewDesk.setExpense(owner?.fee);
-    const fingerprint=ctx.bundle?JSON.stringify([detail.rev,detail.status,detail.progress,PaymentRows.scope()?.key,route.get('expense'),route.get('expense_rule'),ctx.bundle.review_log?.states,ctx.bundle.review_log?.counts]):
+    const fingerprint=ctx.bundle?JSON.stringify([detail.rev,detail.status,detail.progress,PaymentRows.scope()?.key,route.get('expense'),route.get('expense_rule'),ctx.bundle.review_log?.states,ctx.bundle.review_log?.counts,ctx.bundle.payment_signoff?.sha256,ctx.bundle.review_log?.finance_rule_citations || ctx.bundle.finance_rule_citations]):
       JSON.stringify([detail.stage,detail.progress,detail.message,detail.error]);
     if (ctx.inspectionKey===fingerprint) return;
     ctx.inspectionKey=fingerprint;

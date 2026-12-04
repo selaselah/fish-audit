@@ -75,13 +75,44 @@ const PaymentReviewLog=(()=>{
     for (const s of sources) group.append(sourceCard(s,caseId,rev,finding));
     return group;
   }
+  function ruleProof(rule) {
+    const proof=el('details');
+    proof.append(el('summary','规则编号与摘要'),el('code',rule.id),el('code','SHA-256 '+rule.sha256));
+    return proof;
+  }
   function ruleReceipt(rule) {
     const group=el('details','','review-rule-receipt');
-    group.append(el('summary','所据企业规则 · '+rule.name+' · V'+rule.revision),el('blockquote',rule.basis));
+    group.append(el('summary','所据企业规则 · '+rule.name+' · V'+rule.revision),el('blockquote',rule.basis),ruleProof(rule));
     group.dataset.ruleReceipt=rule.id;
-    const proof=el('details');
-    proof.append(el('summary','规则编号与摘要'),el('code',rule.id),el('code','SHA-256 '+rule.sha256));group.append(proof);
     return group;
+  }
+  function citedRule(bundle,finding,pin) {
+    const fold=el('details','','finance-rule-trace'),body=box('finance-rule-origin');
+    const summary=el('summary','财务引用 · '+pin.name+' V'+pin.revision);
+    fold.dataset.financeRule=pin.id;fold.append(summary,body);
+    let loaded=false,loading=false;
+    async function read() {
+      if(!fold.open || loaded || loading) return;
+      loading=true;body.textContent='读取引用记录…';
+      try {
+        const original=bundle.review_log;
+        let entry=original.entries.find(row=>row.seq===pin.seq);
+        if(!entry) {
+          const query=new URLSearchParams({finding:finding.id,before:String(pin.seq+1)});
+          const page=await api(address(bundle)+'?'+query);
+          if(page.rev!==original.rev || page.sha256!==original.sha256) throw Error('规则记录与所选底稿版本不符。');
+          entry=page.entries.find(row=>row.seq===pin.seq);
+        }
+        const rule=entry?.rule;
+        if(entry?.finding!==finding.id || entry.reviewer!==pin.reviewer || rule?.sha256!==pin.sha256 ||
+           rule.id!==pin.id || rule.revision!==pin.revision || rule.name!==pin.name) throw Error('无法核对这次引用的制度版本。');
+        body.replaceChildren(el('small',entry.reviewer+' · '+time(entry.created)+' · '+names[entry.action]),el('blockquote',rule.basis),ruleProof(rule));
+        loaded=true;
+      } catch(error) {body.replaceChildren(el('small',error.message),action('重试',read,'text-button'));}
+      finally {loading=false;}
+    }
+    fold.addEventListener('toggle',read);
+    return fold;
   }
   function updateSave(edit) {
     $('#finding-review-save').disabled=!!(edit.saving || edit.awaitingPin || edit.ruleStale);
@@ -356,5 +387,5 @@ const PaymentReviewLog=(()=>{
     queueMicrotask(()=>{if (panel.isConnected) load();});
     return panel;
   }
-  return {bind,open,pending,writable,notice,findingControls,historyPanel,fromRoute};
+  return {bind,open,pending,writable,notice,findingControls,historyPanel,fromRoute,citedRule};
 })();
