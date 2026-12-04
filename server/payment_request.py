@@ -12,6 +12,7 @@ import payment_identity
 import payment_expense_period
 import payment_expenses
 import payment_service_period
+import payment_planned_date
 
 PROFILE = "cn-payment-request/v1"
 REQUEST = "payment/request"
@@ -30,6 +31,7 @@ RULES = {
     "F05": ("不同收款人填报相同账号", "逐行比较本次提单的收款人全称和所填账号。名称不同而账号相同时，核查账户户名及收款授权。"),
     "F06": payment_expense_period.RULE,
     "F10": payment_service_period.RULE,
+    "F11": payment_planned_date.RULE,
     **payment_expenses.RULES,
 }
 MONEY = re.compile(r"(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?")
@@ -233,7 +235,7 @@ def contract_links(graph, request, identities):
     return links
 
 
-def attach(graph,request,read_text=None):
+def attach(graph,request,read_text=None,*,version=None):
     graph["payment_request"]=request
     graph["payment_request_sha256"]=checksum(request)
     nodes,edges=entries(request)
@@ -247,11 +249,14 @@ def attach(graph,request,read_text=None):
         graph[payment_expenses.SOURCE_KEY] = payment_expenses.sources(graph,read_text)
     if payment_expense_period.requested(request):
         graph[payment_expense_period.KEY]=payment_expense_period.sources(graph,read_text)
+    if payment_planned_date.requested(request) and (version is None or version>=payment_planned_date.SINCE):
+        graph[payment_planned_date.KEY]=payment_planned_date.sources(graph,read_text)
     if payment_service_period.requested(request):
         graph[payment_service_period.KEY]=payment_service_period.sources(graph,read_text)
 
 
 def verify(graph,request,version="",*,signing=False,findings=None,read_text=None):
+    payment_planned_date.verify(graph,findings,version,read_text)
     if request!=graph.get("payment_request"):
         raise ValueError("签收所据付款申请与提单原记录不一致。")
     nodes=[n for n in graph["nodes"] if n["type"] in ("payment_request","payment_recipient","payment_expense")]

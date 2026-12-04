@@ -331,12 +331,12 @@ def create_app(store, worker):
             args.update(request.args.to_dict())
         if "period_finding" in request.args:
             keys={"rev","payrow","period_finding","walktab","walkdoc","walkpage","walkline"}
-            valid={"payrow":r"(?:[1-9][0-9]?|100)","period_finding":r"F10-[1-9][0-9]{0,7}","walkdoc":r"d[0-9]{2,8}",
+            valid={"payrow":r"(?:[1-9][0-9]?|100)","period_finding":r"F1[01]-[1-9][0-9]{0,7}","walkdoc":r"d[0-9]{2,8}",
                    "walkpage":r"[1-9][0-9]{0,7}","walkline":r"[1-9][0-9]{0,7}"}
             if (set(request.args)!=keys or request.args.get("walktab")!="report"
                     or any(len(request.args.getlist(k))!=1 for k in keys)
                     or any(not re.fullmatch(pattern,request.args[k]) for k,pattern in valid.items())):
-                raise CaseError("请选择该版费用服务期检查所引的合同页和原行。",400)
+                raise CaseError("请选择该版日期检查所引的原件页和行。",400)
             args.update(request.args.to_dict())
         if {"expense","expense_rule"}.intersection(request.args) or request.args.get("walkraw","").startswith("expense-item/"):
             fee = EXPENSE_ID.fullmatch(request.args.get("expense",""))

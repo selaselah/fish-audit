@@ -102,6 +102,7 @@ MAPPING = {"F01":["payment"], "F02":["payment","evidence-quality"], "F03":["paym
            "F06":["evidence-quality","follow-up"],
            "F07":["payment"], "F08":["payment","evidence-quality"], "F09":["payment","evidence-quality"],
            "F10":["payment","contract-change","evidence-quality"],
+           "F11":["payment","payment-time","evidence-quality"],
            "H01":["contract-effect","written-mandate","contract-signing","branch-activities","seal-authority","electronic-signature","purchase-records"],"H02":["receipt","received-specifications","acceptance-roles","contract-change","batch-delivery","exchange-records","evidence-quality"],
            "H03":["payment","purchase-records"],"H04":["payment","receipt","contract-change","batch-delivery","warranty-period","payment-time"],
            "H06":["payment","installment-tracking","evidence-quality"],

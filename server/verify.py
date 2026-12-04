@@ -6,6 +6,7 @@ import payment_review_log
 import payment_expense_period
 import payment_expenses
 import payment_service_period
+import payment_planned_date
 import tempfile
 import zipfile
 from datetime import datetime
@@ -13,7 +14,7 @@ from pathlib import Path
 
 from calculations import CalculationEvidence, SUPPORTED, normalized
 from conclusions import verify_result
-from evidence import has_service_period, verify_service_period
+from evidence import has_contract_dates, verify_contract_dates
 from config import CaseError
 from field_receipts import verify_field_sources
 from invoice_approval import FORMAT as INVOICE_APPROVAL_FORMAT, LEGACY_FORMAT as LEGACY_APPROVAL, PROFILES as INVOICE_PROFILES, validate as validate_invoice_approval
@@ -287,9 +288,11 @@ def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,
     def read_original(doc):
         path = originals[doc["id"]] if originals is not None else "originals/" + doc["id"] + doc["ext"]
         return bundle.read(path)
-    if has_service_period(report, (journal or {}).get("payment_request")):
+    if has_contract_dates(report, (journal or {}).get("payment_request")):
         require(journal is not None and type(revision) is int, "费用服务期缺少提单或出具时的核图日志")
         docs = graph["documents"]
+        if payment_planned_date.KEY in graph:
+            require(journal.get("documents")==docs, "计划付款日缺少受理时的原件清单")
         paths = originals or {d["id"]:"originals/"+d["id"]+d["ext"] for d in docs}
         local = folder+"originals/"
         require({p for p in hashes if p.startswith(local)} == {p for p in paths.values() if p.startswith(local)},
@@ -301,7 +304,7 @@ def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,
             path = folder + f"field-checks/r{rev}/report.json"
             return hashes[path], json.loads(bundle.read(path))
         try:
-            verify_service_period(report,journal,revision,page_text,read_original,read_revision)
+            verify_contract_dates(report,journal,revision,page_text,read_original,read_revision)
         except (CaseError,ImportError) as error:
             raise ValueError(f"费用服务期原件分页核对失败，请使用服务端 Python 环境。{error}") from error
     verify_performance(report)
@@ -512,7 +515,7 @@ def verify_returned_source(bundle, hashes, report, journal):
         prefix = "originals/" + retained[old] if old in retained else "supplement/originals/" + old
         originals[old] = prefix + doc["ext"]
     parent_history = None
-    if has_service_period(parent) or "supplement/journal.json" in hashes:
+    if has_contract_dates(parent) or "supplement/journal.json" in hashes:
         parent_history = json.loads(bundle.read("supplement/journal.json"))
         require(parent_history["workspace"] == journal["workspace"] and
                 journal_decision(parent_history,snapshot["rev"]) == signoff and
@@ -548,7 +551,8 @@ def render_addendum_sources(bundle, report, nodes):
     selected.update(p["doc"] for p in graph.get("contract_folio_sources",{}).get("pages",[]))
     selected.update(p["doc"] for p in graph.get("reinspection_wait_sources",{}).get("pages",[]))
     selected.update(p["doc"] for p in graph.get(payment_expenses.SOURCE_KEY,{}).get("pages",[]) if p["lines"])
-    selected.update(p["doc"] for p in graph.get(payment_service_period.KEY,{}).get("pages",[]))
+    for key in (payment_service_period.KEY,payment_planned_date.KEY):
+        selected.update(p["doc"] for p in graph.get(key,{}).get("pages",[]))
     selected.update(p["doc"] for p in graph.get("payment_acceptance_sources",{}).get("pages",[]))
     selected.update(r["doc"] for r in graph.get(retest_reference.KEY,{}).get("rows",[]))
     selected.update(r["doc"] for r in graph.get(inspection_use.KEY,{}).get("rows",[]))

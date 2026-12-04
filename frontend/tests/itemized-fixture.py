@@ -24,9 +24,13 @@ acceptance=[*parties,("acceptance_result","验收结论","不合格，安装待�
 documents={"d01":("invoice","增值税普通发票",[*parties,("invoice_id","发票号码",INVOICE)]),
            "d02":("contract","设备采购合同",contract),"d03":("acceptance","设备验收单",acceptance)}
 corrections="--corrections" in sys.argv
+planned_date="--planned-date" in sys.argv
 service_period="--service-period" in sys.argv
 if service_period:
     from service_period_fixture import add_contracts, browser_intake
+    add_contracts(documents)
+elif planned_date:
+    from planned_date_fixture import add_contracts, browser_intake
     add_contracts(documents)
 
 def extract(page):
@@ -56,7 +60,7 @@ worker=Worker(store,extract,audit)
 app=create_app(store,worker)
 if "--serve" in sys.argv:
     from waitress import serve
-    assert (corrections or service_period) and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
+    assert (corrections or service_period or planned_date) and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
     worker.start()
     serve(app,host="127.0.0.1",port=int(os.environ["PORT"]))
     raise SystemExit
@@ -89,7 +93,7 @@ if team:
     submitter,_,employee_headers=members["employee"]
     client,_,review_headers=members["auditor"]
     headers.update(employee_headers)
-if service_period:
+if service_period or planned_date:
     print(json.dumps({"workspace":workspace,**browser_intake(req,path,documents)}))
     raise SystemExit
 files=[(BytesIO(path.read_bytes()),path.name)]

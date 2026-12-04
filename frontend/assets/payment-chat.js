@@ -49,12 +49,12 @@ const PaymentChat = (() => {
       const line=node.type==='payment_recipient'?node.line:null;
       if (line && ctx.row && ctx.row.key!==String(line)) continue;
       const account=!!line && f.rule==='F05';
-      const period=!line && f.rule==='F06';
-      const label=line?'提单第 '+line+' 行 · '+node.label:period?'提单 · 费用期间':'提单 · 付款主体与总额';
+      const period=!line && f.rule==='F06', planned=!line && f.rule==='F11';
+      const label=line?'提单第 '+line+' 行 · '+node.label:period?'提单 · 费用期间':planned?'提单 · 计划付款日':'提单 · 付款主体与总额';
       const b=action(label,()=>{
         if (current?.key!==ctx.key) return;
         if ($('#payment-chat-drawer').open) closeDrawer();
-        if (period) PaymentDocuments.openPeriod();
+        if (period || planned) PaymentDocuments.openApplicationDate(planned);
         else PaymentRows.openSource(line,account);
       },'chat-source chat-submitted-source');
       b.dataset.paymentSource=ref;
@@ -73,14 +73,12 @@ const PaymentChat = (() => {
   }
   function originalPages(ctx,finding) {
     const pages=new Map();
-    if (finding.rule==='F10' && !ctx.row) {
-      const owner=PaymentInspection.findingExpense(ctx.bundle,finding);
-      if (owner) ctx=answerContext(ctx,owner.group.row) || ctx;
-    }
+    const dateRow=PaymentInspection.dateRow(ctx.bundle,finding);
+    if (dateRow && !ctx.row) ctx=answerContext(ctx,dateRow) || ctx;
     for (const ref of new Set(finding.evidence)) {
       const fact=ctx.index.facts.get(ref);
       const pageRef=fact?fact.doc+'/p'+fact.page:ref;
-      if ((!fact || finding.rule==='F10') && ctx.index.nodes.get(pageRef)?.type!=='page') continue;
+      if ((!fact || dateRow) && ctx.index.nodes.get(pageRef)?.type!=='page') continue;
       if (ctx.row && (fact?!ctx.rowFacts.has(ref):!ctx.rowPages.has(pageRef))) continue;
       const doc=fact?.doc || pageRef.split('/')[0], number=fact?.page || Number(pageRef.slice(doc.length+2));
       const manifest=ctx.index.documents.get(doc);
@@ -127,10 +125,12 @@ const PaymentChat = (() => {
     const owner=PaymentInspection.findingExpense(ctx.bundle,f), bindings=new Map(), byPage=new Map(pages.map(p=>[p.ref,p]));
     const shown=new Set();
     for (const page of pages) for (const source of page.sources) bindings.set(source.ref,{page,source});
-    return PaymentInspection.servicePeriod(ctx,f,owner,(refs,lines=[])=>{
+    const row=PaymentInspection.dateRow(ctx.bundle,f);
+    if (!row) return null;
+    function originals(refs,lines=[]) {
       const cited=[...new Set(refs)].map(ref=>bindings.get(ref)).filter(Boolean);
       for (const {source} of cited) used.add(source.ref);
-      const row=owner.group.row, excerpts=new Map();
+      const excerpts=new Map();
       for (const note of lines || []) {
         if (!Number.isSafeInteger(note?.page) || !Number.isSafeInteger(note.line) || note.line<1 || typeof note.quote!=='string' || !note.quote.trim()) continue;
         const page=byPage.get(note.doc+'/p'+note.page);
@@ -156,7 +156,8 @@ const PaymentChat = (() => {
       ]);
       fold.className='expense-hold-originals';
       return [fold];
-    });
+    }
+    return f.rule==='F11'?PaymentInspection.plannedDate(ctx,f,originals):PaymentInspection.servicePeriod(ctx,f,owner,originals);
   }
   function acceptanceSource(ctx,note,marker) {
     const fact=AcceptanceOpinion.observation(note,ctx.bundle.report.graph);
@@ -173,8 +174,8 @@ const PaymentChat = (() => {
   function citations(ctx,f) {
     const sources=[...submittedSources(ctx,f),...PaymentExpenses.ruleSources(ctx,f)];
     let pages=originalPages(ctx,f);
-    const readerRow=f.rule==='F10' && PaymentInspection.findingExpense(ctx.bundle,f)?.group.row;
-    if (f.rule==='F10') {
+    const readerRow=PaymentInspection.dateRow(ctx.bundle,f);
+    if (readerRow) {
       const used=new Set(), period=periodComparison(ctx,f,pages,used);
       if (period) {
         sources.unshift(period);
@@ -248,7 +249,7 @@ const PaymentChat = (() => {
     return fold;
   }
   function guideOriginals(ctx,f) {
-    if(f.rule==='F10') {
+    if(f.rule==='F10' || f.rule==='F11') {
       const period=periodComparison(ctx,f,originalPages(ctx,f));
       if(period) return [period];
     }
@@ -509,6 +510,7 @@ const PaymentChat = (() => {
   }
   function syncInspection(ctx,detail) {
     const host=$('#chat-inspection');
+    updateScopeLabel(ctx);
     const route=Team.route().params;
     const owner=PaymentInspection.expense(ctx.bundle,ctx.queue.source?.expense || ctx.queue.expense,PaymentRows.scope()?.key);
     PaymentReviewDesk.setExpense(owner?.fee);
@@ -531,10 +533,19 @@ const PaymentChat = (() => {
       card.append(meter,el('p',detail.error || detail.message || '等待生成本次付款的质检结果。'));host.replaceChildren(card);
     }
   }
+  function updateScopeLabel(ctx) {
+    let label=ctx.wholeLabel;
+    if(ctx.view==='inspection' && ctx.bundle?.report.graph.payment_request && !ctx.queue.whole) {
+      const row=ctx.queue.source?.row || PaymentRows.scope()?.key;
+      const owner=PaymentInspection.expense(ctx.bundle,ctx.queue.source?.expense || ctx.queue.expense,row);
+      if(row) label='收款行 '+row+(owner?' · '+owner.fee.description:'');
+    }
+    $('#chat-scope').textContent=ctx.rev?label+' · R'+ctx.rev:label;
+  }
   function showView(ctx,view) {
     const inspect=view==='inspection',scroll=$('.chat-scroll');
     if (ctx.view) ctx.positions[ctx.view]=scroll.scrollTop;
-    ctx.view=view;
+    ctx.view=view;updateScopeLabel(ctx);
     $('#chat-inspection').hidden=!inspect;$('#chat-history').hidden=inspect;
     $('#chat-inspect-view').setAttribute('aria-pressed',String(inspect));
     $('#chat-history-view').setAttribute('aria-pressed',String(!inspect));
@@ -832,7 +843,7 @@ const PaymentChat = (() => {
     }
     current?.controller.abort();clearTimeout(current?.timer);PaymentInspectionReport.close();PaymentFieldHistory.reset();
     const wholeLabel=(bundle?bundle.report.graph.payment_request:detail.payment_request)?'整笔付款':'全部凭证';
-    const ctx={id:detail.id,key,rev,bundle,selectedRowKey,controller:new AbortController(),
+    const ctx={id:detail.id,key,rev,bundle,selectedRowKey,wholeLabel,controller:new AbortController(),
       url:Team.cases()+'/'+detail.id+'/reports/'+rev+'/chat',turns:new Map(),older:false,loaded:false,sending:false,
       owners:new Map(),queue:{filter:'',status:'',limit:12,open:new Set()},positions:{}};
     current=ctx;$('#payment-chat').hidden=false;$('#payment-chat-open').hidden=false;
@@ -843,7 +854,6 @@ const PaymentChat = (() => {
     opener.setAttribute('aria-label',canChat?'打开 AI 质检与审核对话':'打开质检结果');
     $('.chat-views').hidden=!canChat;
     $('.chat-bottom').hidden=!canChat;
-    $('#chat-scope').textContent=rev?wholeLabel+' · R'+rev:wholeLabel;
     $('#chat-question').value='';$('#chat-question').placeholder=bundle?'询问'+(wholeLabel==='整笔付款'?'这笔付款':'这版凭证')+'…':'底稿出具后可提问';
     $('#chat-turns').replaceChildren();$('#chat-older').hidden=true;$('#chat-empty').hidden=true;notice('');
     if (bundle) {

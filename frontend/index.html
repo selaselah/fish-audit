@@ -394,8 +394,9 @@
       </select></label></div>
       <div class="request-pair"><label>提单人<input id="upload-submitter" maxlength="50" required></label><label>提单部门<input id="upload-department" maxlength="80" required></label></div>
       <fieldset id="payment-entry"><legend>本次付款</legend>
-        <div class="request-pair"><label>付款主体<input id="payment-payer" maxlength="120" required></label>
-          <label>申请总额（人民币元）<input id="payment-total" inputmode="decimal" required></label></div>
+        <div class="request-pair payment-request-overview"><label>付款主体<input id="payment-payer" maxlength="120" required></label>
+          <label>申请总额（人民币元）<input id="payment-total" inputmode="decimal" required></label>
+          <label>计划付款日（选填）<input data-application="planned_on" type="date"></label></div>
         <div class="payment-table-scroll entry-lines" tabindex="0" role="region" aria-label="填报收款行，可横向滚动">
           <table class="payment-grid" aria-label="填报收款明细">
             <thead><tr><th scope="col">行</th><th scope="col">收款人全称</th><th scope="col">本次金额（元）</th>
@@ -410,7 +411,6 @@
           <div class="request-pair">
             <label>费用类别<input data-application="category" maxlength="120"></label>
             <label>成本中心<input data-application="cost_center" maxlength="120"></label>
-            <label>计划付款日<input data-application="planned_on" type="date"></label>
             <label>计划结算方式<input data-application="method" maxlength="120"></label>
             <label>费用期间起日<input data-application="period_start" type="date"></label>
             <label>费用期间止日<input data-application="period_end" type="date"></label>

@@ -257,3 +257,20 @@ button.chat-more,#chat-older { min-height:34px; padding:3px 1px; font-size:.8rem
 .expense-hold-originals > summary { width:fit-content; padding-block:4px; color:var(--accent); cursor:pointer; }
 .expense-hold-originals .quality-guide-proof { margin-inline:0; }
 .inspection-list .expert-group .chat-disclosure { padding-inline-start:8px; }
+
+.planned-date-comparison { min-width:0; padding-block:4px; }
+.planned-date-comparison h4 { display:flex; align-items:baseline; justify-content:space-between; gap:6px; flex-wrap:wrap; margin:0 0 8px; font-size:.85rem; }
+.planned-date-comparison h4 small { font-size:.73rem; font-weight:400; color:var(--secondary); overflow-wrap:anywhere; }
+.planned-date-bounds { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:0 0 4px; }
+.planned-date-bounds div { padding-block:6px; border-block:1px solid var(--line); }
+.planned-date-bounds dt,.planned-date-calendar { font-size:.77rem; color:var(--secondary); }
+.planned-date-bounds dd { margin:2px 0; font-size:.96rem; font-weight:600; font-variant-numeric:tabular-nums; }
+.planned-date-bounds time { white-space:nowrap; }
+.planned-date-delta { color:var(--secondary); font-size:.76rem; font-weight:600; }
+.planned-date-delta[data-status=risk] { color:var(--attention); }
+.planned-date-proof { display:flex; align-items:flex-start; flex-wrap:wrap; gap:4px; margin-top:6px; }
+.planned-date-proof strong { flex-basis:100%; font-size:.78rem; font-weight:600; }
+.planned-date-calendar { margin-top:4px; }
+.planned-date-calendar summary { cursor:pointer; padding-block:5px; }
+.planned-date-calendar ol { list-style:none; margin:0; padding:0; max-height:13rem; overflow:auto; }
+.planned-date-calendar li { display:grid; grid-template-columns:1.3fr 1fr 1fr; gap:3px; padding:3px; border-top:1px solid var(--line); font-variant-numeric:tabular-nums; }

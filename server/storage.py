@@ -84,7 +84,8 @@ import payment_review_log
 import payment_review_sources
 import payment_expense_period
 import payment_service_period
-from evidence import has_service_period, verify_service_period
+import payment_planned_date
+from evidence import has_contract_dates, verify_contract_dates
 
 
 BACKGROUND_WRITER = ContextVar("fish_audit_background_writer",default=None)
@@ -129,14 +130,14 @@ def period_inputs(db, case_id, revision):
 
 
 @dataclass
-class ServicePeriodSources(FieldSources):
+class ContractDateSources(FieldSources):
     inputs_hash: str = ""
 
     def guard(self, db):
         super().guard(db)
         inputs = period_inputs(db, self.case_id, self.revision)
         if hashlib.sha256(encode(inputs).encode()).hexdigest() != self.inputs_hash:
-            raise CaseError("核对服务期期间，付款申请、原页或人工核图记录发生变化。",409)
+            raise CaseError("核对合同日期期间，付款申请、原页或人工核图记录发生变化。",409)
 
 
 def source_hashes(content, signoff):
@@ -835,7 +836,7 @@ class Store:
         def read_revision(rev):
             previous = self.report(case_id,rev)
             return previous["sha256"], previous["report"]
-        documents = verify_service_period(paper, history, revision, lambda d,n: registered[d,n]["text"], read_original, read_revision,
+        documents = verify_contract_dates(paper, history, revision, lambda d,n: registered[d,n]["text"], read_original, read_revision,
                                           read_layout=lambda d,n: json.loads(registered[d,n]["layer"] or "{}"))
         return documents, hashlib.sha256(encode(inputs).encode()).hexdigest()
 
@@ -846,7 +847,7 @@ class Store:
                       if r["doc"] in originals}
         if pages != registered or {doc for doc,_ in pages} != originals:
             raise CaseError("合同及履约附件的原页清单与入库记录不一致。",409)
-        source_class = ServicePeriodSources if period_hash else FieldSources
+        source_class = ContractDateSources if period_hash else FieldSources
         source = source_class.from_graph(db,self.files/case_id,case_id,revision,checksum,graph,fields,pages,check_text=True)
         if period_hash:
             source.inputs_hash = period_hash
@@ -872,7 +873,7 @@ class Store:
                 return None
             try:
                 paper = json.loads(row["content"])
-                active = has_service_period(paper, json.loads(row["payment_request"] or "null"))
+                active = has_contract_dates(paper, json.loads(row["payment_request"] or "null"))
             except (ValueError,KeyError,TypeError) as error:
                 raise CaseError("待签收底稿或付款申请原记录损坏。",409) from error
             if decision != "approve" and not active:
@@ -887,7 +888,7 @@ class Store:
                 try:
                     period_docs, period_hash = self.period_signoff_inputs(db,case_id,revision,paper,read_original)
                 except (ValueError,OSError,KeyError,TypeError,CaseError) as error:
-                    raise CaseError(f"签收前核对费用服务期失败。{error}",409) from error
+                    raise CaseError(f"签收前核对费用服务期或计划付款日失败。{error}",409) from error
                 if decision != "approve":
                     fields = [f["id"] for f in graph["facts"] if f["doc"] in period_docs]
                     return self.checked_signoff_files(db,case_id,revision,row["hash"],paper,period_docs,fields,period_hash)
@@ -984,7 +985,7 @@ class Store:
                 if expense_docs:
                     checks.extend(f for f in paper["findings"] if f["rule"]=="F06")
                 if active:
-                    checks.extend(f for f in paper["findings"] if f["rule"]=="F10")
+                    checks.extend(f for f in paper["findings"] if f["rule"] in ("F10","F11"))
                 checks.extend(f for f in paper["findings"] if f.get("delegations") and f not in full_page_checks)
                 packets = graph.get("receipt_packet_sources",{}).get("packets",[])
                 timing_pages = graph.get("reinspection_wait_sources", {}).get("pages", [])
@@ -1231,17 +1232,19 @@ class Store:
         multi_transfers = any(f.get("stage_payments") for f in paper["findings"])
         packets_checked = bool(graph.get("receipt_packet_sources",{}).get("packets")) and any(f["rule"]=="H02" for f in paper["findings"])
         expense_checked=bool(graph.get(payment_expense_period.KEY,{}).get("pages"))
-        period_checked = payment_service_period.KEY in graph
+        period_checked = payment_service_period.KEY in graph or payment_planned_date.KEY in graph
         if graph.get("profile")!=BANK and (period_checked or expense_checked or contract_comments_checked or comments_checked or folios_checked or changed or named_acceptance or chronology or batches or packets_checked or multi_transfers or invoice_terms_checked or guarantee_checked or model_checked or inspection_checked or bank_sources_checked or purpose_checked or execution_checked or effect_checked or warranty_checked or windows_checked or reservations_checked or any(f.get("delegations") for f in paper["findings"])):
             if not payment_sources or len(payment_sources)!=1:
                 raise CaseError("签收前需重新核对合同及所据履约附件原件。",409)
             source = payment_sources[0][0]
             if (source.case_id,source.revision,source.report_hash)!=(case_id,revision,row["hash"]):
                 raise CaseError("履约原件所据的签收版已变化。",409)
-            if period_checked and not isinstance(source,ServicePeriodSources):
+            if period_checked and not isinstance(source,ContractDateSources):
                 raise CaseError("签收前需重新核对费用服务期所据的合同原页。",409)
             source.guard(db)
-            if period_checked:
+            if payment_planned_date.KEY in graph:
+                event(db,case_id,"planned_date_sources",f"签收前核对 R{revision} 计划付款日的提单、合同期限和起算凭证。")
+            if payment_service_period.KEY in graph:
                 event(db,case_id,"service_period_sources",f"签收前核对 R{revision} 费用服务期所据合同原件、页图及字段引文。")
             if expense_checked:
                 event(db,case_id,"expense_period_sources",f"签收前核对 R{revision} 费用期间检查的发票原件、页图和发生日原行。")
@@ -1349,15 +1352,19 @@ class Store:
             WHERE r.case_id=? AND r.rev=? AND (c.payment_request IS NOT NULL OR c.profile=?)""",
                        (case_id,source_rev,payment_instructions.PROFILE)).fetchone()
         source = payment_sources[0][0] if payment_sources else None
-        if isinstance(source,ServicePeriodSources) and (not row or
+        if isinstance(source,ContractDateSources) and (not row or
                 (source.case_id,source.revision,source.report_hash) != (case_id,source_rev,row["hash"])):
             raise CaseError("费用服务期所据底稿已变化，请重新核对原页。",409)
-        if signoff["decision"] != "approve" and (isinstance(source,ServicePeriodSources) or
-                row and has_service_period(json.loads(row["content"]),json.loads(row["payment_request"] or "null"))):
-            if not isinstance(source,ServicePeriodSources):
+        if signoff["decision"] != "approve" and (isinstance(source,ContractDateSources) or
+                row and has_contract_dates(json.loads(row["content"]),json.loads(row["payment_request"] or "null"))):
+            if not isinstance(source,ContractDateSources):
                 raise CaseError("签收前需重新核对费用服务期所据的合同原页。",409)
             source.guard(db)
-            event(db,case_id,"service_period_sources",f"签收前核对 R{source_rev} 费用服务期所据合同原件、页图及字段引文。")
+            markers=json.loads(row["content"])["graph"]
+            if payment_planned_date.KEY in markers:
+                event(db,case_id,"planned_date_sources",f"签收前核对 R{source_rev} 计划付款日的提单、合同期限和起算凭证。")
+            if payment_service_period.KEY in markers:
+                event(db,case_id,"service_period_sources",f"签收前核对 R{source_rev} 费用服务期所据合同原件、页图及字段引文。")
         if signoff["decision"] in ("approve","return"):
             if row and row["payment_request"] is not None:
                 log=payment_review_log.archive(db,case_id,source_rev,row["hash"])

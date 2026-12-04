@@ -22,7 +22,7 @@ function expectedOffsets(fee,kind) {
   return {};
 }
 
-function controls(ctx) {
+export function controls(ctx) {
   const input=browserInput(ctx);
   async function click(selector) {
     await ctx.wait(q(selector)+'?.getClientRects().length','visible '+selector);
@@ -44,7 +44,7 @@ async function login(ctx,role,wid) {
   assert.ok(session.workspaces.some(w=>w.id===wid && w.role===role),'fixture account in the expected workspace');
 }
 
-async function submitPayment(ctx,{workspace,files,request,title}) {
+export async function submitPayment(ctx,{workspace,files,request,title}) {
   const {call,evaluate,wait,root}=ctx,{click,fill}=controls(ctx);
   await size(ctx,1440);
   if(workspace) {
@@ -62,6 +62,9 @@ async function submitPayment(ctx,{workspace,files,request,title}) {
   await fill('#upload-department','合成采购部');
   await fill('#payment-payer',request.payer);
   await fill('#payment-total',request.total);
+  if(request.application?.planned_on) {
+    await fill('[data-application="planned_on"]',request.application.planned_on);
+  }
   await click('#payment-expense-entry > summary');
   for(const [i,payee] of request.recipients.entries()) {
     if(i) await click('#add-payee');

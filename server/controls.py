@@ -1,6 +1,7 @@
 import re
 import payment_request
 import payment_service_period
+import payment_planned_date
 from collections import defaultdict
 from datetime import date
 from calculations import CalculationEvidence, in_yuan, money
@@ -181,6 +182,9 @@ def execute(graph, profile=PROFILE, payment_lookup=None):
         for f in payment_service_period.issued(graph):
             record(f["rule"],f["status"],f["detail"],f["evidence"],f["scope"])
             findings[-1]["service_period"]=f["service_period"]
+        for f in payment_planned_date.issued(graph,performance):
+            record(f["rule"],f["status"],f["detail"],f["evidence"],f["scope"])
+            findings[-1]["planned_date"]=f["planned_date"]
         contracts=kinds.get("contract",[])
         if performance:
             with_performance()

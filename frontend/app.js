@@ -743,7 +743,10 @@ function citation(ref,finding) {
   }
   if (source?.type==='payment_request' || source?.type==='payment_recipient') {
     const row=source.type==='payment_recipient';
-    if (!row && finding?.rule==='F06') return action('核对申请费用期间',PaymentDocuments.openPeriod,'ref period-source');
+    if (!row && (finding?.rule==='F06' || finding?.rule==='F11')) {
+      const planned=finding.rule==='F11';
+      return action(planned?'核对申请计划付款日':'核对申请费用期间',()=>PaymentDocuments.openApplicationDate(planned),'ref period-source');
+    }
     const amount=PaymentApplication.display(PaymentApplication.cents(row?source.amount:source.total));
     return action((row?'申请第 '+source.line+' 行':'付款申请')+' · '+source.label+' · ¥'+amount,
       ()=>PaymentRows.openSource(row?source.line:null,finding?.rule==='F05'),'ref');
@@ -1007,7 +1010,7 @@ function findingTitle(item) {
 function findingDetails(item,rowScope,sources) {
   const detail=el('p',item.detail,'finding-detail'), basis=el('p','执行依据 · '+item.basis,'muted');
   const node=box('finding-body');
-  if (item.rule==='F10' && sources.some(source=>source.classList.contains('expense-period-comparison'))) {
+  if (sources.some(source=>source.matches('.expense-period-comparison,.planned-date-comparison'))) {
     node.append(...sources,fold('核对说明',detail,basis));
     return finishFinding(item,node);
   }

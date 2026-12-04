@@ -14,18 +14,29 @@ from payment_index import checked_visibility
 import payment_request
 import payment_review_log
 import payment_service_period
+import payment_planned_date
+from cn_workdays import SOURCE as WORKDAY_NOTICE, SOURCE_KEY as WORKDAY_KEY
 from peer_review import journal_decision, verify_referrals, verify_review
 from protocol import canonical as encode
 
 
-def has_service_period(report, request=None):
+def contract_date_checks(report, request=None):
     graph = report["graph"]
-    return (payment_service_period.KEY in graph or payment_service_period.requested(request)
-            or payment_service_period.requested(graph.get("payment_request"))
-            or any(f["rule"] == "F10" for f in report["findings"]))
+    modules = []
+    for module,rule in ((payment_service_period,"F10"),(payment_planned_date,"F11")):
+        current = report.get("policy",{}).get("version","") >= module.SINCE
+        required = (current or rule=="F10" or module.__name__+".py" in report.get("policy",{}).get("code_sha256",{}))
+        applies = required and (module.requested(request) or module.requested(graph.get("payment_request")))
+        if applies or module.KEY in graph or any(f["rule"]==rule for f in report["findings"]):
+            modules.append(module)
+    return modules
 
 
-def verify_service_period(report, history, revision, read_text, read_original, read_revision, *, read_layout=None):
+def has_contract_dates(report, request=None):
+    return bool(contract_date_checks(report,request))
+
+
+def verify_contract_dates(report, history, revision, read_text, read_original, read_revision, *, read_layout=None):
     """Reproduce the contract pages and their observations as of the issued revision."""
     from documents import digest, prepare
     from graph import build_graph
@@ -37,8 +48,16 @@ def verify_service_period(report, history, revision, read_text, read_original, r
             or graph.get("profile") != policy["profile"] or request is None):
         raise ValueError("服务期底稿与原付款申请归属不一致。")
     payment_request.verify(graph, request, policy["version"], findings=report["findings"], read_text=read_text)
-    if not policy.get("archived_methods") or not {"payment_service_period.py","evidence.py"} <= policy["code_sha256"].keys():
-        raise ValueError("费用服务期底稿缺少出具时的规则源码。")
+    checks = contract_date_checks(report, request)
+    required_methods = {"evidence.py", *(module.__name__+".py" for module in checks)}
+    subject = "费用服务期" if payment_service_period in checks else "计划付款日"
+    if payment_planned_date in checks:
+        required_methods.update({"cn_workdays.py","payment_windows.py","payment_identity.py","graph.py","performance.py","payment_request.py","controls.py"})
+        if any("source/"+WORKDAY_KEY in f["evidence"] for f in report["findings"] if f["rule"]=="F11"):
+            if policy.get("sources",{}).get(WORKDAY_KEY)!=WORKDAY_NOTICE:
+                raise ValueError("计划付款日检查的工作日历和已归档通知不一致。")
+    if not policy.get("archived_methods") or not required_methods <= policy["code_sha256"].keys():
+        raise ValueError(f"{subject}底稿缺少出具时的规则源码。")
     source_revision = report.get("peer_review", {}).get("source_rev", revision)
     attestations = {a["fact"]: {k:v for k,v in a.items() if k != "seq"}
                     for a in history["attestations"] if a["rev"] < source_revision}
@@ -47,26 +66,26 @@ def verify_service_period(report, history, revision, read_text, read_original, r
     # A missing or misclassified attachment could contain an amendment. Start from the intake inventory.
     docs = history.get("documents", graph["documents"])
     if encode(docs) != encode(graph["documents"]):
-        raise ValueError("费用服务期的原件清单与受理时的提交资料不符。")
+        raise ValueError(f"{subject}的原件清单与受理时的提交资料不符。")
     if (any(d["ext"] not in FORMATS or type(d["pages"]) is not int or d["pages"] < 1 for d in docs)
             or sum(d["pages"] for d in docs) > MAX_PAGES):
-        raise ValueError("服务期所据原件格式或提交页数不符。")
+        raise ValueError(f"{subject}所据原件格式或提交页数不符。")
     addresses = {(d["id"],n) for d in docs for n in range(1,d["pages"] + 1)}
     if calls.keys() != addresses or len(calls) != len(report["calls"]["pages"]):
-        raise ValueError("服务期所据的物理原页清单与提取记录不一致。")
+        raise ValueError(f"{subject}所据的物理原页清单与提取记录不一致。")
     nodes = {n["id"]:n for n in graph["nodes"]}
     pages = []
     for doc in docs:
         ident = doc["id"]
         raw = read_original(doc)
         if digest(raw) != doc["sha256"] or doc["sha256"] != nodes[ident]["sha256"]:
-            raise ValueError("服务期所据合同或补充协议原件摘要不一致。")
+            raise ValueError(f"{subject}所据合同或补充协议原件摘要不一致。")
         with TemporaryDirectory() as directory:
             original = Path(directory) / ("original" + doc["ext"])
             original.write_bytes(raw)
             rendered = prepare(original, doc["pages"], save_images=False)
         if len(rendered) != doc["pages"]:
-            raise ValueError("服务期所据原件的物理页数不符。")
+            raise ValueError(f"{subject}所据原件的物理页数不符。")
         for page in rendered:
             number, layout = page["number"], page["layer"]
             node, call = nodes[f"{ident}/p{number}"], calls[ident,number]
@@ -74,30 +93,36 @@ def verify_service_period(report, history, revision, read_text, read_original, r
                     or page["text"] != read_text(ident,number) or digest(page["text"].encode()) != node["text_sha256"]
                     or layout["type"] != node["layer"] or (layout.get("clause_text_only") is True) is not node["clause_text_only"]
                     or read_layout is not None and layout != read_layout(ident,number)):
-                raise ValueError("费用服务期的页图、文字或行坐标与原件分页不一致。")
+                raise ValueError(f"{subject}的页图、文字或行坐标与原件分页不一致。")
             pages.append({**page, "doc":ident, "extraction":call})
 
     rebuilt = build_graph(docs, pages, attestations, amendments, read_original=read_original)
     texts = {(p["doc"],p["number"]):p["text"] for p in pages}
-    payment_request.attach(rebuilt, request, lambda d,n: texts[d,n])
-    ledger = rebuilt[payment_service_period.KEY]
-    cited = {(p["doc"],p["page"]) for p in ledger["pages"]}
-    fields = {*payment_service_period.PERIOD_FIELDS, "contract", "contract_addendum", "buyer", "seller", "contract_id", "base_contract_ref"}
-    def readings(g):
-        return [f for f in g["facts"] if (f["doc"],f["page"]) in cited and f["field"] in fields]
-    facts = readings(graph)
-    if encode(ledger) != encode(graph[payment_service_period.KEY]) or encode(readings(rebuilt)) != encode(facts):
-        raise ValueError("费用服务期的原页、字段引文、行坐标或人工核图与出具时的记录不一致。")
+    payment_request.attach(rebuilt, request, lambda d,n: texts[d,n], version=policy["version"])
+    facts = {}
+    for module in checks:
+        ledger = rebuilt[module.KEY]
+        cited = {(p["doc"],p["page"]) for p in ledger["pages"]}
+        fields = (payment_planned_date.FIELDS if module is payment_planned_date else
+                  {*payment_service_period.PERIOD_FIELDS, "contract", "contract_addendum", "buyer", "seller", "contract_id", "base_contract_ref"})
+        references = {ref for f in module.issued(rebuilt) for ref in f["evidence"]} if module is payment_planned_date else set()
+        def readings(g):
+            return [f for f in g["facts"] if (f["doc"],f["page"]) in cited and (f["field"] in fields or f["id"] in references)]
+        saved = readings(graph)
+        if encode(ledger) != encode(graph[module.KEY]) or encode(readings(rebuilt)) != encode(saved):
+            name = "计划付款日" if module is payment_planned_date else "费用服务期"
+            raise ValueError(f"{name}的原页、字段引文、行坐标或人工核图与出具时的记录不一致。")
+        facts.update((f["id"],f) for f in saved)
     versions = {}
-    for fact in facts:
+    for fact in facts.values():
         if fact["status"] != "confirmed":
             continue
         if not bound_reading(fact):
-            raise ValueError("服务期字段缺少对应原件与页图的人工确认回执。")
+            raise ValueError(f"{subject}字段缺少对应原件与页图的人工确认回执。")
         receipt = fact["attestation"]["source_check"]
         if receipt["operation"] != "confirm":
             if receipt != (fact.get("amendment") or {}).get("source_check"):
-                raise ValueError("服务期字段与原页人工补正的回执不一致。")
+                raise ValueError(f"{subject}字段与原页人工补正的回执不一致。")
             continue
         rev = receipt["rev"]
         if rev not in versions:
@@ -106,8 +131,9 @@ def verify_service_period(report, history, revision, read_text, read_original, r
         checksum, observations = versions[rev]
         old = observations.get(fact["id"], {})
         if checksum != receipt["report_hash"] or any(old.get(k) != fact[k] for k in ("doc","page","field","value","quote","region")):
-            raise ValueError("服务期字段与人工核图时所见的版本、日期或引文不一致。")
-    payment_service_period.verify(rebuilt, report["findings"], policy["version"])
+            raise ValueError(f"{subject}字段与人工核图时所见的版本、日期或引文不一致。")
+    for module in checks:
+        module.verify(rebuilt, report["findings"], policy["version"])
     return {d["id"] for d in docs}
 
 
@@ -119,7 +145,7 @@ def journal(store, case_id):
             "attestations":case["attestations"], "amendments":case["amendments"]}
     if case.get("payment_request"):
         result.update(payment_request=case["payment_request"],submitter_name=case["submitter_name"],submitter_department=case["submitter_department"])
-        if payment_service_period.requested(case["payment_request"]):
+        if payment_service_period.requested(case["payment_request"]) or payment_planned_date.requested(case["payment_request"]):
             result["documents"] = case["documents"]
     if case["supplement_of"]:
         result["supplement_of"] = case["supplement_of"]
@@ -193,7 +219,7 @@ def check_export_period(store, report, history, revision, pages):
         old = store.report(case_id,rev)
         return old["sha256"], old["report"]
     try:
-        verify_service_period(report, history, revision, lambda d,n: pages[d,n]["text"],
+        verify_contract_dates(report, history, revision, lambda d,n: pages[d,n]["text"],
                               lambda d: (store.files/case_id/d["id"]/("original"+d["ext"])).read_bytes(), read_revision,
                               read_layout=lambda d,n: pages[d,n]["layer"])
     except (ValueError,TypeError,KeyError,OSError,CaseError) as error:
@@ -211,7 +237,7 @@ def write_returned_source(store, report, write):
     write_peer_source(store, previous, supplement["rev"], write, "supplement/")
     pages = {(p["doc"],p["number"]):p for p in store.pages(prior)}
     history = None
-    if has_service_period(previous):
+    if has_contract_dates(previous):
         history = journal(store,prior)
         check_export_period(store,previous,history,supplement["rev"],pages)
         write("supplement/journal.json",encode(history).encode())
@@ -269,7 +295,7 @@ def export_bundle(store, case_id, revision, stream):
             for name, checksum in report["policy"]["code_sha256"].items():
                 write("methods/" + name, store.method_source(checksum), checksum)
         pages = {(row["doc"],row["number"]): row for row in store.pages(case_id)}
-        if has_service_period(report, history.get("payment_request")):
+        if has_contract_dates(report, history.get("payment_request")):
             check_export_period(store,report,history,revision,pages)
         nodes = {node["id"]: node for node in report["graph"]["nodes"]}
         for doc in report["graph"]["documents"]:

@@ -2067,3 +2067,14 @@ OPENAI_API_KEY=offline-regression AUDIT_PYTHON=server/.venv/bin/python node fron
 ```
 
 在临时企业发布一条人工复验规则及两项系统检查说明。普通财务在规则目录可查看 V1，在付款安装费 F09 中可选择人工规则或 F09 的企业说明。付款仍在编辑时，由负责人将所选规则从 V1 更新到 V2。核对旧版提交返回冲突、备注和发票引文还在、财务可以重新选择。随后保存 V2 的引用，删除目录中的规则，签收退回。手机的处理记录、下载的证据包与离线校验器应指向签收时的 V2 原文。企业演练同时验证普通财务的写入权限和另一家公司的同名规则。
+
+## 按收款行核对计划付款日
+
+```sh
+OPENAI_API_KEY=offline-regression AUDIT_PYTHON=server/.venv/bin/python node frontend/tests/workspace.mjs --itemized-payment --planned-date
+OPENAI_API_KEY=offline-regression AUDIT_PYTHON=server/.venv/bin/python node frontend/tests/workspace.mjs --itemized-team --planned-date
+```
+
+用临时企业的员工账号上传三位收款人的资料，切换财务账号查看结果。计划日为 2026-10-11。设备合同约定凭证确认后 3 个工作日内付款，确认单列示 9 月 30 日，按原约定的调休日历算至 10 月 10 日。安装合同直接列示 10 月 11 日。技术服务合同另有第二期尾款条款，需补核本次适用期次。检查三张卡片的原行、逐日计数和退回签收，分别在 1440 和 390 像素宽度验证。用 `AUDIT_AXE_FILE` 指向本机的 axe.min.js 可同时检查可访问性，`AUDIT_UI_SHOTS` 可指定截图目录。
+
+服务端回归另覆盖同日先后、闰日、跨年缺日历、未生效或被撤销的凭证、同一收款人的其他合同、影像资料、补充协议、旧版计划日，以及更换原件后直接签收和复核签收的拒绝结果。

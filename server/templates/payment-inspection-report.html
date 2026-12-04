@@ -22,7 +22,7 @@
       {% else %}<p>原提单未拆分费用。</p>{% endif %}</div>{% endfor %}</section>
   <section id="report-rules"><h2>规则与依据</h2>
     {% for f in report.checks %}<details class="report-rule" data-rule="{{ f.id }}"><summary><small>{{ f.id }}</small><strong>{{ f.title }}</strong><span data-status="{{ f.key }}">{{ f.status }}</span></summary>
-      <p>{{ f.detail }}</p>{% if f.holds %}<ul aria-label="其他待核事项">{% for reason in f.holds %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}<p><b>执行依据</b> {{ f.basis or '本版未归档' }}</p>
+      <p>{{ f.detail }}</p>{% if f.date_calculation %}<details class="report-proof"><summary>付款日期计算过程</summary><ul>{% for step in f.date_calculation %}<li>{{ step }}</li>{% endfor %}</ul></details>{% endif %}{% if f.holds %}<ul aria-label="其他待核事项">{% for reason in f.holds %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}<p><b>执行依据</b> {{ f.basis or '本版未归档' }}</p>
       <p><small>规则版本 {{ f.version or '未留存' }}</small> · <a href="{{ f.url }}" data-report-finding="{{ f.id }}"{% if f.fee %} data-report-expense="{{ f.fee }}"{% endif %}>查看检查与原件</a></p>
       {% for ref in f.refs %}<div class="report-proof"><a href="{{ ref.url }}">{{ ref.name }}</a>{% if ref.quote %}<blockquote>{{ ref.quote }}</blockquote>{% endif %}</div>{% endfor %}</details>{% endfor %}</section>
   <section id="report-originals"><h2>原件与版本</h2><p>规则版本 {{ report.version or '未留存' }}</p>

@@ -17,6 +17,7 @@ from reportlab.pdfgen import canvas
 import payment_request
 import payment_review_log
 import payment_service_period as period
+import payment_planned_date as planned_dates
 from config import CaseError, SERVER
 from conclusions import conclusion
 from controls import execute
@@ -75,13 +76,14 @@ class ServicePeriodSignoffTests(unittest.TestCase):
         self.case = "period-signoff"
 
     def issue(self, *, scan=False, dates=True, partial=False, addendum=False, unclassified=False, condition=False,
-              supplement=None, workspace="local", user=None):
+              supplement=None, workspace="local", user=None, plan=False):
         fee = {"description":"设备维护","amount":"30"}
         if dates:
             fee["service_start"] = "2026-09-01"
             if not partial:
                 fee["service_end"] = "2026-09-30"
-        request = payment_request.normalize({"payer":"演练采购方","currency":"CNY","total":"30","recipients":[
+        request = payment_request.normalize({"payer":"演练采购方","currency":"CNY","total":"30",
+            **({"application":{"planned_on":"2026-10-11"}} if plan else {}),"recipients":[
             {"name":"演练服务方","amount":"30","reference":"HT-17","expenses":[fee]}]})
         base = [("contract","采购合同","采购合同"), ("buyer","演练采购方","甲方：演练采购方"),
                 ("seller","演练服务方","乙方：演练服务方"), ("contract_id","HT-17","合同编号：HT-17"),
@@ -89,6 +91,9 @@ class ServicePeriodSignoffTests(unittest.TestCase):
                 ("contract_service_end","2026-09-30","服务止日：2026-09-30")]
         rider = [("contract_addendum","补充协议","补充协议"),("base_contract_ref","OTHER-18","原合同编号：OTHER-18"),
                  ("contract_validity_range","2026-01-01 至 2026-12-31","合同有效期：2026-01-01 至 2026-12-31")]
+        if plan:
+            base.extend([("payment_deadline","合同签订后3个工作日内（按国务院调休安排）","付款期限：合同签订后3个工作日内（按国务院调休安排）"),
+                         ("signed_on","2026-09-30","签订日期：2026-09-30")])
         materials = [base]
         if addendum:
             materials.append(rider)
@@ -328,9 +333,54 @@ class ServicePeriodSignoffTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"企业"):
             verify(repack(archive,foreign),True)
 
+    def test_planned_payment_signoff_and_offline_source_replay(self):
+        bundle=self.issue(dates=False,plan=True)
+        (f,)=[f for f in bundle["report"]["findings"] if f["rule"]=="F11"]
+        self.assertEqual((f["status"],f["planned_date"]["delta_days"]),("risk",1))
+        archive=self.export(1)
+        with zipfile.ZipFile(archive) as zipped:
+            self.assertEqual(zipped.read("methods/payment_planned_date.py"),(SERVER/"payment_planned_date.py").read_bytes())
+        def change(files,r,j):
+            next(f for f in r["findings"] if f["rule"]=="F11")["planned_date"]["days"][0]["counted"]=True
+        with self.assertRaisesRegex(ValueError,"计划付款日"):
+            verify(repack(archive,change),True)
+        def remove_ledger(files,r,j):
+            del r["graph"][planned_dates.KEY]
+            r["findings"]=[f for f in r["findings"] if f["rule"]!="F11"]
+        with self.assertRaisesRegex(ValueError,"计划付款日"):
+            verify(repack(archive,remove_ledger),True)
+        def move_original(files,r,j):
+            name=next(k for k in files if k.startswith("originals/"))
+            files[name]+=b"changed"
+        with self.assertRaises(ValueError):
+            verify(repack(archive,move_original),True)
+        self.review_open(bundle)
+        self.sign(1,"approve")
+        self.assertEqual(verify(self.export(1),True)[:2],(self.case,1))
+        self.assertTrue(any(e["stage"]=="planned_date_sources" for e in self.store.detail(self.case)["events"]))
+
+    def test_plan_only_uses_originals_on_return_and_peer_review(self):
+        bundle=self.issue(dates=False,plan=True,scan=True)
+        (f,)=[f for f in bundle["report"]["findings"] if f["rule"]=="F11"]
+        self.assertEqual((f["status"],f["planned_date"]["due_on"]),("missing",None))
+        doc,=self.store.detail(self.case)["documents"]
+        path=self.store.files/self.case/doc["id"]/("original"+doc["ext"])
+        raw=path.read_bytes()
+        path.write_bytes(raw+b"changed")
+        with self.assertRaisesRegex(CaseError,"摘要"):
+            self.sign(1,"return")
+        path.write_bytes(raw)
+        self.sign(1,"escalate")
+        path.write_bytes(raw+b"peer")
+        with self.assertRaisesRegex(CaseError,"摘要"):
+            self.peer(1,"return",f["id"])
+        path.write_bytes(raw)
+        self.peer(1,"return",f["id"])
+        self.assertEqual(verify(self.export(2),True)[:2],(self.case,2))
+
     def test_expenses_without_dates_keep_the_original_return_path(self):
         bundle = self.issue(dates=False)
         self.assertNotIn(period.KEY,bundle["report"]["graph"])
-        with patch("storage.verify_service_period",side_effect=AssertionError("unexpected period check")):
+        with patch("storage.verify_contract_dates",side_effect=AssertionError("unexpected period check")):
             self.sign(1,"return")
         self.assertEqual(verify(self.export(1),True)[:2],(self.case,1))

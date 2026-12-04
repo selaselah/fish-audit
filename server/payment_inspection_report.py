@@ -14,6 +14,7 @@ from config import CaseError
 import payment_expenses
 import payment_rows
 import payment_service_period
+import payment_planned_date
 from payment_review_sources import Originals
 
 
@@ -50,6 +51,13 @@ def issue(bundle, paper):
     checks=[]
     for f in findings.values():
         row,fee=owners.get(f["id"],(None,None))
+        planned=f.get("planned_date") if f["rule"]=="F11" else None
+        if planned:
+            owners_for_date=[r["key"] for r in originals.locations if f["id"] in r["checks"]
+                             and planned["recipient"]=="payment/recipient/"+r["key"]]
+            if len(owners_for_date)!=1:
+                raise CaseError("计划付款日与本版收款行不一致。",409)
+            row=owners_for_date[0]
         sources=originals.expense(fee["key"],f) if fee and f["rule"] in payment_expenses.INVOICE_RULES else originals.choices(f).values()
         pages_with_lines={(s["doc"],s["page"]) for s in sources if "line" in s}
         refs=[]
@@ -68,11 +76,11 @@ def issue(bundle, paper):
                 url=link(review_finding=f["id"],review_ref=s["ref"],**({"payrow":s["payrow"]} if s.get("payrow") else {}))
             refs.append({"name":position+" · "+label,"quote":s.get("quote"),"url":url})
         other_holds=[]
-        if fee and f["rule"]=="F10":
-            period=f["service_period"]
-            if period["expense"]!=fee["key"]:
+        if planned or fee and f["rule"]=="F10":
+            period=planned or f["service_period"]
+            if not planned and period["expense"]!=fee["key"]:
                 raise CaseError("服务期间检查与费用行不一致。",409)
-            ledger=report["graph"][payment_service_period.KEY]
+            ledger=report["graph"][payment_planned_date.KEY if planned else payment_service_period.KEY]
             lines={(p["doc"],p["page"],r["line"]):r["quote"] for p in ledger["pages"]
                    if p["unit"] in f["scope"] and p["native"] for r in p["lines"]}
             seen={(s["doc"],s["page"],s["line"]) for s in sources if "line" in s}
@@ -83,13 +91,28 @@ def issue(bundle, paper):
                     doc,page,line=source["doc"],source["page"],source["line"]
                     address=(doc,page,line)
                     if lines.get(address)!=source["quote"] or f"{doc}/p{page}" not in hold["refs"]:
-                        raise CaseError("服务期间的待核引文与所据合同原行不一致。",409)
+                        raise CaseError("日期待核引文与所据原行不一致。",409)
                     if address not in seen:
                         seen.add(address)
-                        refs.append({"name":f'{originals.docs[doc]["name"]} · {page} 页 {line} 行 · 期间条款',"quote":source["quote"],
+                        label="付款条件" if planned else "期间条款"
+                        refs.append({"name":f'{originals.docs[doc]["name"]} · {page} 页 {line} 行 · {label}',"quote":source["quote"],
                                      "url":link(payrow=row,period_finding=f["id"],walktab="report",walkdoc=doc,walkpage=page,walkline=line)})
+        calculation=[]
+        if planned:
+            term=planned.get("term")
+            if term:
+                if term["trigger"]=="fixed":
+                    calculation.append("合同直接列明截止日 "+term["fixed"])
+                else:
+                    base=(planned["base"] or {}).get("date")
+                    unit="工作日" if term["basis"]=="working" else "自然日"
+                    calculation.append(payment_planned_date.TRIGGER_NAMES[term["trigger"]]+" "+(base or "待核")+f" ＋ {term['count']} 个{unit}")
+                if term["calendar"] and planned["days"]:
+                    notice=report["policy"]["sources"][term["calendar"]]
+                    calculation.append(notice["edition"]+" · "+notice["title"])
+                    calculation.extend(d["date"]+" · "+d["kind"]+(" · 第 "+str(d["total"])+" 天" if d["counted"] else " · 跳过") for d in planned["days"])
         checks.append({"id":f["id"],"title":f["title"],"status":STATUS.get(f["status"],"状态待核"),"key":f["status"],
-                       "version":f.get("version"),"detail":f["detail"],"holds":other_holds,"basis":f.get("basis"),"refs":refs,"fee":fee["key"] if fee else None,
+                       "version":f.get("version"),"detail":f["detail"],"holds":other_holds,"date_calculation":calculation,"basis":f.get("basis"),"refs":refs,"fee":fee["key"] if fee else None,
                        "url":link(walktab="report",finding=f["id"],**({"payrow":row} if row else {}))})
     result=report["result"]
     corrected=[{"name":(f.get("label") or f["field"])+" · "+originals.docs[f["doc"]]["name"]+f' 第 {f["page"]} 页',
@@ -127,6 +150,10 @@ def markdown(model):
     output.extend(["## 规则与依据",""])
     for f in m["checks"]:
         output.extend([f'### {literal(f["id"])} · {literal(f["title"])} · {f["status"]}',"",literal(f["detail"]),""])
+        for step in f.get("date_calculation",()):
+            output.append("- "+literal(step))
+        if f.get("date_calculation"):
+            output.append("")
         for reason in f.get("holds",()):
             output.extend(["- "+literal(reason),""])
         output.extend(["执行依据 · "+literal(f["basis"] or "本版未归档"),"",

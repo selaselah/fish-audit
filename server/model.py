@@ -21,7 +21,7 @@ from protocol import canonical, response_request
 
 
 FIELDS = {
-    **PERFORMANCE_FIELDS, "contract_addendum":"合同补充协议标题", "warranty":"质保期满确认单标题", "contract_approval":"合同审批单标题",
+    **PERFORMANCE_FIELDS, "voucher_confirmation":"凭证确认单标题", "contract_addendum":"合同补充协议标题", "warranty":"质保期满确认单标题", "contract_approval":"合同审批单标题",
     "remediation":"整改记录单标题","reinspection":"整改复验报告标题","power_of_attorney":"授权委托书标题","payment_release":"付款放行单标题",
     "warranty_ticket":"质保维修或报修工单标题",
     "invoice": "发票标题", "contract": "合同标题", "acceptance": "验收单标题",
@@ -103,6 +103,7 @@ unit 单独抄明示的金额单位（如“金额单位：元”），value 抄
 合同或附件所列的“验收签认约定”“验收签署约定”“验收签字要求”“甲方指定验收人”等，用 acceptance_signing_clause 抄录整条，保留“共同”“任选”“仅终验”“复验”等限定。此字段描述规定谁签字。验收记录上每位实际签字人的独立签认行分别用 acceptance_signer，quote 逐字保留完整行，签名栏的代签、岗位、遮盖、空格与附注照实抄录。多人写在同一栏的保留整栏，禁止拆成各人独立签字。
 合同单列“采购方检测报告签收人”或“买方检验报告收件人”等栏时，按 report_receiver 抄录所列姓名或限定语。紧邻的“终验签认约定”归 acceptance_signing_clause。报告签收单上的收件人仅属于该页。保留各栏独立的逐字引文，禁止从签收推断已经终验。
 补充协议逐行抄录原付款条款 previous_payment_stage 与变更后付款条款 revised_payment_stage。保留值中完整的期次、比例、前提和原文标点，quote 从字段标签起抄整行。适用时点单独用 change_timing。
+凭证确认单、付款凭证确认单、结算凭证确认单的独立原件标题用 voucher_confirmation。单内的凭证确认日期和凭证确认状态分别逐字抄为 voucher_confirmed_on 和 voucher_confirmation_status。凭证确认日期、收票日期、验收日期及实付日期分别按原栏读取。合同的付款期限或截止日整行用 payment_deadline，保留起算事件、计数单位和日历口径。
 合同单列的先票后款或各期收票前提整行用 invoice_receipt_clause。与期次及占比同一行时整行用 payment_stage。验收材料另列的签收发票号码、收票日期、收票方签章分别用 received_invoice_id、invoice_received_on、invoice_received_seal。签收号码与发票票面的发票号码、开票日期分别按各页原文抄录。
 验收资料除日期、结论外逐行抄验收范围(acceptance_scope)、验收人签认(acceptance_signer)、遗留/整改/保留事项(acceptance_exception)，保留“初验”“仅本批次”“有条件”等限定。质保期满确认单标题用 warranty，其已发生的质保期满记录用 warranty_release。合同约定的质保起点、期限、单位、固定截止日和顺延口径逐行抄入 warranty_period；单列的质保金返还前提用 warranty_condition；若条件与期次金额同一行，整行只用 payment_stage。确认单上遗留缺陷或明确无未结事项用 warranty_defects。区分约定、已发生的确认和缺陷记录，不自行推算日期或推断缺陷已关闭。
 独立抬头“质保维修工单”或“质保报修工单”用 warranty_ticket。工单上的合同编号、采购方、供应方及标的沿用对应字段。质保工单编号、报修日期、报修事项、工单状态各自整行抄入 warranty_ticket_id、warranty_reported_on、warranty_fault、warranty_ticket_state。若列有关闭日期和采购方关闭签认，分别用 warranty_closed_on、warranty_closed_by。保留处理中、待复修等限定和附注，只抄该页记载。

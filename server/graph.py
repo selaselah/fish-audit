@@ -47,6 +47,7 @@ import warranty_dates
 import board_execution
 import warranty_service
 import payment_windows
+import payment_planned_date
 import payment_quality
 import measurement_spacing
 import retest_reference
@@ -69,10 +70,11 @@ from acceptance_authority import CLAUSE as AUTHORITY_CLAUSE, SIGNER as ACCEPTANC
 
 
 KINDS = {"invoice": "发票", "contract": "合同", "acceptance": "验收单"}
-TITLE_FIELDS = {**KINDS, "claim": "报销", "bank_receipt":"回单", "warranty":"质保期满确认","contract_approval":"审批",
+TITLE_FIELDS = {**KINDS, payment_planned_date.TITLE:"凭证确认单", "claim": "报销", "bank_receipt":"回单", "warranty":"质保期满确认","contract_approval":"审批",
                 "remediation":"整改","reinspection":"复验","power_of_attorney":"委托书","contract_addendum":"补充协议",
                 equipment_exchanges.TITLE:"换货交接单","payment_release":payment_releases.TITLE,warranty_service.TITLE:"质保维修工单"}
 PRINTED_TITLES = {label: field for field, labels in {
+    payment_planned_date.TITLE:payment_planned_date.TITLES,
     "invoice": ("发票", "采购发票", "住宿服务发票", "增值税专用发票", "增值税普通发票", "增值税电子普通发票",
                 "电子发票(普通发票)", "电子发票(增值税专用发票)"),
     "contract": ("采购合同", "设备采购合同", "购销合同", "采购协议"),
@@ -145,6 +147,8 @@ def labelled(field, value, quote):
     if field=="transfer_ref_note":
         return value in quote and partial_line(quote)
     if field in TITLE_FIELDS:
+        if field==payment_planned_date.TITLE:
+            return value==quote and quote in payment_planned_date.TITLES
         if field==warranty_service.TITLE:
             return value==quote and quote in warranty_service.TITLES
         if field==equipment_exchanges.TITLE:
@@ -323,6 +327,10 @@ def build_graph(docs, pages, attestations, amendments=(), *, read_original=None)
                     "field": field, "label": FIELDS[field], "value": value, "quote": quote,
                     "region": item["region"], "status": status, "attestation": signoff,
                     "source_line": {"number": position[0], "text": position[1], "rects": rects} if position else None}
+            if field==payment_windows.FIELD and position and rects:
+                printed_label,_=payment_windows.split_line(position[1])
+                if payment_windows.label_matches(printed_label):
+                    fact["label"]=printed_label
             if origin in headings:
                 fact["origin"] = "verified_printed_heading"
             if fact_id in printed_pairs:

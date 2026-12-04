@@ -29,6 +29,7 @@ import acceptance_execution
 import acceptance_originals
 import addendum_execution
 import contract_calendar
+from payment_planned_date import FIELD_LABELS as PLANNED_DATE_LABELS
 from payment_service_period import FIELD_LABELS as SERVICE_PERIOD_LABELS
 import signing_parties
 import inspection_coverage
@@ -81,6 +82,7 @@ RULES = {
 }
 LABELS = {
     **SERVICE_PERIOD_LABELS,
+    **PLANNED_DATE_LABELS,
     **REINSPECTION_FIELDS,
     **DELEGATION_FIELDS,
     **ADDENDUM_FIELDS,
@@ -121,6 +123,7 @@ LABELS = {
     "payment_designation": ("付款期次说明", "款项用途", "转账用途", "付款用途"),
 }
 FIELD_NAMES = {k: names[0] for k, names in LABELS.items()}
+FIELD_NAMES[payment_windows.FIELD] = "合同付款期限"
 ORD = r"[一二两三四五六七八九十\d]+"
 STAGE_PREFIX = re.compile(r"^(?:第(" + ORD + r")期|(" + "|".join(LABELS["payment_stage"][1:]) + r"))[:、]")
 CHINESE = dict(zip("一二三四五六七八九十两", (1,2,3,4,5,6,7,8,9,10,2)))

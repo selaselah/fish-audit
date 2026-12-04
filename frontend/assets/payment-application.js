@@ -50,8 +50,8 @@ const PaymentApplication = {
   reset(request) {
     $('#payment-payer').value=request?.payer || '';
     $('#payment-total').value=request?.total || '';
-    $('#application-details').open=!!request?.application;
-    for (const input of $('#application-details').querySelectorAll('input')) input.value=request?.application?.[input.dataset.application] || '';
+    $('#application-details').open=Object.keys(request?.application || {}).some(k=>k!=='planned_on');
+    for (const input of $('#payment-entry').querySelectorAll('[data-application]')) input.value=request?.application?.[input.dataset.application] || '';
     this.period();
     $('#expense-editors').replaceChildren();
     $('#payment-expense-entry').open=!!request?.recipients.some(r=>r.expenses?.length);
@@ -59,7 +59,7 @@ const PaymentApplication = {
     for (const row of request?.recipients || [{}]) this.row(row);
   },
   read() {
-    const details=Object.fromEntries([...$('#application-details').querySelectorAll('input')]
+    const details=Object.fromEntries([...$('#payment-entry').querySelectorAll('[data-application]')]
       .map(input=>[input.dataset.application,input.value.trim()]).filter(([,value])=>value));
     return {payer:$('#payment-payer').value.trim(),total:$('#payment-total').value,currency:'CNY',scope:$('#upload-profile').value,
       ...(Object.keys(details).length?{application:details}:{}),
@@ -85,6 +85,7 @@ const PaymentApplication = {
     for (const [key,label] of Object.entries(labels)) {
       if (!data?.[key]) continue;
       const value=el('dd',data[key]);
+      if (key==='planned_on') {value.dataset.submittedPlanDate='';value.tabIndex=-1;}
       if (key.startsWith('period_')) {value.dataset.applicationPeriod=key;value.tabIndex=-1;}
       fields.append(box('',el('dt',label),value));
     }

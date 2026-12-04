@@ -19,13 +19,13 @@ const PaymentDocuments=(()=>{
     const found=index.get(ref) || [];
     return allowed?found.filter(f=>allowed.has(f.id)):found;
   }
-  function openPeriod() {
+  function openApplicationDate(planned) {
     PaymentChat.closeInspectionDrawer();
     state.tab='evidence';PaymentRows.pinTab('evidence');renderCase(true);
     const tab=$('.payment-documents [data-application-view]');
     if (!tab) return;
     tab.click();
-    const field=$('.payment-documents [data-application-period]') || tab;
+    const field=$(planned?'.payment-documents [data-submitted-plan-date]':'.payment-documents [data-application-period]') || tab;
     field.focus({preventScroll:true});field.scrollIntoView({block:'center'});
   }
   function invoices(graph,scope) {
@@ -200,5 +200,5 @@ const PaymentDocuments=(()=>{
     }
     return {root,follow,setExpense};
   }
-  return {panel,openPeriod,citing};
+  return {panel,openApplicationDate,citing};
 })();
