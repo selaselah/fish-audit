@@ -1874,7 +1874,11 @@ async function refresh() {
         state.openedCitation=location.hash; state.tab='evidence'; focusFinding='#case-panel';
       }
       renderCase(Boolean(focusFinding));
-      if (inspectionFinding) PaymentChat.openInspection(inspectionFinding);
+      if (inspectionFinding) {
+        if(savedTab==='report' && !route.params.has('payrow') && PaymentSignoffChecks.required(bundle).some(f=>f.id===inspectionFinding.id))
+          PaymentSignoffChecks.openFinding(bundle,inspectionFinding);
+        else PaymentChat.openInspection(inspectionFinding);
+      }
       if (focusFinding) {
         const target = $(focusFinding);
         if (!target?.closest('#chat-inspection')) PaymentChat.closeInspectionDrawer();
@@ -2206,10 +2210,7 @@ function openReview(facts,reviewVisibility=false) {
   $('#review-error').textContent = '';
   $('#review-title').textContent = facts ? '记录原图核验' : state.bundle.report.graph.payment_request?'本笔付款审核':'人工验收';
   reviewContext(facts);
-  const pending=facts?[]:PaymentReviewLog.pending(state.bundle);
-  if (pending.length) $('#review-context').append(PaymentReviewLog.notice(pending,'review-dialog'));
-  const holds=!facts && state.bundle.expense_review?.approval_holds?.length;
-  if(holds) $('#review-context').append(el('p','收款分配有 '+holds+' 项已查明的问题，请整单退回补件。','note'));
+  const blocked=!facts && PaymentSignoffChecks.decisionContext(state.bundle,$('#review-context'),'review-dialog');
   const decisions = $('#review-decision'); decisions.replaceChildren();
   decisions.closest('fieldset').disabled=false;
   const instruction=state.bundle.report.graph.payment_request;
@@ -2217,7 +2218,7 @@ function openReview(facts,reviewVisibility=false) {
   for (const value of facts ? ['confirm','dispute'] : ['approve','return','escalate']) {
     const {label,icon} = reviewDecisions[value];
     const radio = el('input'); radio.type='radio'; radio.name='decision'; radio.value=value; radio.required=true;
-    if (value==='approve' && instruction) radio.disabled=PaymentApplication.difference(instruction)!==0n || pending.length>0 || !!holds;
+    if (value==='approve') radio.disabled=blocked;
     radio.checked=reviewVisibility && value==='confirm';
     const tile = el('label','','review-choice');
     tile.append(glyph(icon),radio,el('span',label)); decisions.append(tile);

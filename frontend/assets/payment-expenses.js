@@ -298,5 +298,5 @@ const PaymentExpenses = (() => {
     if (!rowKey && !feeKey) {const common=shared(ctx,'整单共用检查',review.common);if (common) tree.append(common);}
     return tree;
   }
-  return {periodEditor,declaredTerms,editor,remove,refresh,read,groups,sheet,hierarchy,isExpenseRule,ruleSources,locate,fromRoute};
+  return {periodEditor,declaredTerms,editor,remove,refresh,read,groups,sheet,hierarchy,isExpenseRule,ruleSources,locate,fromRoute,difference};
 })();

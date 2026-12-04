@@ -78,6 +78,15 @@ export async function checkBatchAllocations(ctx,fixture) {
   assert.equal(await evaluate('document.querySelectorAll(".batch-sheet [data-split-key]").length'),2);
   assert.equal(await evaluate(q('#payment-request-type')+'.textContent'),'批量付款');
   const issue=await evaluate('state.bundle.report.findings.find(f=>f.rule==="F09" && f.status==="issue").id');
+  const holds='#chat-inspection .signoff-holds';
+  await click(holds+' > summary');
+  const cited=holds+' .signoff-check-row:has([data-signoff-check="'+issue+'"]) .review-source-link';
+  await wait(q(cited)+'?.getClientRects().length','issued invoice discrepancy in whole-payment signoff');
+  assert.ok(await evaluate(q(holds+' [data-signoff-check="'+issue+'"]')+'.innerText.includes("超出票面 ¥300.00")'));
+  assert.ok(await evaluate(q(holds+' .signoff-scope')+'.innerText.includes('+js(line.allocations[1].name)+')'));
+  const target=new URL(await evaluate(q(cited)+'.href'));
+  assert.deepEqual(['expense','walkdoc','walkpage','walkline','expense_rule'].map(k=>target.searchParams.get(k)),[member,'d02','2','3',issue]);
+  await click(holds+' > summary');
   await click('.batch-sheet [data-split-key="'+member+'"] td:last-child button');
   await wait(q(scope)+'?.value==='+js(member)+' && '+q('.batch-member-focus')+'?.textContent.includes("300.00")','second allocation and its difference');
   assert.deepEqual(await evaluate('[...document.querySelectorAll("#payment-original [data-payment-file]")].map(b=>b.dataset.paymentFile)'),['d02','d03']);
@@ -135,5 +144,6 @@ export async function checkBatchAllocations(ctx,fixture) {
     ['d02','roster',[{expense:1}]],['d03','invoice',[{expense:1,allocation:2}]]]);
   assert.equal(changes.status,'ok');assert.ok(changes.sources[0].quote.includes('2000.00'));
   assert.deepEqual(await evaluate('state.bundle.expense_review.approval_holds'),[]);
+  assert.equal(await evaluate(q(holds)),null,'returned evidence was corrected in the newly issued edition');
   console.log('PASS · 费用下两笔分配、逐份标注、原件页引用、问题分配整单退回、沿用原件与财务复查 · '+(workspace?'企业':'本机'));
 }

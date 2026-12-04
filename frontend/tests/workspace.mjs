@@ -97,7 +97,8 @@ const returnPoints=mailReply || (itemized || itemizedTeam) && process.argv.inclu
 const receiptMarks=(itemized || itemizedTeam) && (returnPoints || process.argv.includes('--receipt-marks'));
 const runProgress=(itemized || itemizedTeam) && process.argv.includes('--run-progress');
 const batchAllocations=(itemized || itemizedTeam) && process.argv.includes('--batch-allocations');
-const fixtureMode=batchAllocations?'--batch-allocations':runProgress?'--run-progress':mailReply?'--mail-reply':receiptMarks?'--receipt-marks':paymentMail?'--payment-mail':acceptanceTable?'--acceptance-table':feeAcceptance?'--fee-acceptance':deliveryScope?'--delivery-scope':invoiceNumber?'--invoice-number-review':feeCategory?'--fee-category':plannedDate?'--planned-date':servicePeriod?'--service-period':null;
+const signoffHolds=(itemized || itemizedTeam) && process.argv.includes('--signoff-holds');
+const fixtureMode=signoffHolds?'--signoff-holds':batchAllocations?'--batch-allocations':runProgress?'--run-progress':mailReply?'--mail-reply':receiptMarks?'--receipt-marks':paymentMail?'--payment-mail':acceptanceTable?'--acceptance-table':feeAcceptance?'--fee-acceptance':deliveryScope?'--delivery-scope':invoiceNumber?'--invoice-number-review':feeCategory?'--fee-category':plannedDate?'--planned-date':servicePeriod?'--service-period':null;
 const periodFixtureEnv=fixtureMode?{OPENAI_API_KEY:'offline-regression',PYTHONDONTWRITEBYTECODE:'1',AUDIT_DATA_DIR:join(scratch,'data')}:{};
 const walkthroughTeam=process.argv.includes('--walkthrough-team');
 const publicPurchase=process.argv.includes('--public-purchase-preview');
@@ -343,6 +344,9 @@ try {
     assert.ok(!seeded && !['8000','8010'].includes(new URL(root).port));
     const {checkCompanySystems}=await import('./company-systems.mjs');
     await checkCompanySystems({root,call,evaluate,wait},companyTeam);
+  } else if (signoffHolds) {
+    const {checkSignoffHolds}=await import('./payment-signoff-holds.mjs');
+    await checkSignoffHolds({root,call,evaluate,wait,scratch},itemizedCase);
   } else if (batchAllocations) {
     const {checkBatchAllocations}=await import('./payment-batch.mjs');
     await checkBatchAllocations({root,call,evaluate,wait,scratch},itemizedCase);

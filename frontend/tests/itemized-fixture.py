@@ -32,7 +32,8 @@ invoice_number="--invoice-number-review" in sys.argv
 delivery_scope="--delivery-scope" in sys.argv
 payment_mail="--payment-mail" in sys.argv
 acceptance_table=payment_mail or "--acceptance-table" in sys.argv
-fee_acceptance=acceptance_table or "--fee-acceptance" in sys.argv
+signoff_holds="--signoff-holds" in sys.argv
+fee_acceptance=signoff_holds or acceptance_table or "--fee-acceptance" in sys.argv
 mail_reply="--mail-reply" in sys.argv
 receipt_marks=mail_reply or "--receipt-marks" in sys.argv
 run_progress="--run-progress" in sys.argv
@@ -71,7 +72,7 @@ elif acceptance_table:
     configure(documents)
 elif fee_acceptance:
     from fee_acceptance_fixture import configure,browser_intake
-    configure(documents)
+    configure(documents, exclude_migration=signoff_holds)
 elif delivery_scope:
     from delivery_scope_fixture import configure, browser_intake
     configure(documents)

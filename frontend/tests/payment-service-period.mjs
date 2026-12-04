@@ -309,7 +309,7 @@ async function history(ctx,bundle,item) {
   console.log('PASS · R'+rev+' 历史、合同原行与下载包：'+result.trim().split('\n').join(' '));
 }
 
-async function inNewTab(ctx,open,check) {
+export async function inNewTab(ctx,open,check) {
   const pages=async()=>(await ctx.call('Target.getTargets')).targetInfos.filter(t=>t.type==='page');
   const existing=new Set((await pages()).map(t=>t.targetId));
   const created=await open();

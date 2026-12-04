@@ -6,10 +6,11 @@ from itemized_payment import REFERENCE
 from service_period_fixture import write_pdf
 
 
-def configure(documents):
+def configure(documents, *, exclude_migration=False):
     service_documents(documents)
     parties=[("buyer","采购方",BUYER),("seller","供应方",SELLER),("contract_id","合同编号",REFERENCE)]
-    documents["d02"]=("contract","软件服务合同",[*parties,("other","交付范围",ANNUAL+"、"+MIGRATION)])
+    clauses=[("other","交付项目",ANNUAL),("other","排除项目",MIGRATION)] if exclude_migration else [("other","交付范围",ANNUAL+"、"+MIGRATION)]
+    documents["d02"]=("contract","软件服务合同",[*parties,*clauses])
     documents["d03"]=("acceptance","服务验收单",[*parties,("acceptance_number","验收单编号","YS-FW-012"),
         ("other","验收项目",ANNUAL+" | 验收结论：合格"),("other","验收项目",MIGRATION+" | 验收结论：不合格"),
         ("accepted_on","验收日期","2026-11-27"),("acceptance_signer","验收人签字","沈妍（已签字）")])

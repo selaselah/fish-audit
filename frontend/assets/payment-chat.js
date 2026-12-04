@@ -391,6 +391,10 @@ const PaymentChat = (() => {
     const verdict=box('inspection-verdict',titleBar,el('strong',statusName(result.verdict)));
     verdict.dataset.verdict=result.verdict;
     appendHumanReview(verdict,result,'small');
+    if(payment) {
+      const holds=PaymentSignoffChecks.list(bundle,PaymentSignoffChecks.required(bundle));
+      if(holds) verdict.append(holds);
+    }
     const history=payment && PaymentRun.executionHistory(state.detail,ctx.rev,source?.row || rowScope?.key,fee?.fee.key);
     if(history) verdict.append(history);
     if(payment && ctx.rev<state.detail.rev && !PaymentRun.active(state.detail)) {
