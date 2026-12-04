@@ -12,6 +12,7 @@ import payment_identity
 import payment_expense_period
 import payment_expenses
 import payment_categories
+import payment_delivery_scope
 import payment_service_period
 import payment_planned_date
 
@@ -34,6 +35,7 @@ RULES = {
     "F10": payment_service_period.RULE,
     "F11": payment_planned_date.RULE,
     "F12": payment_categories.RULE,
+    "F13": payment_delivery_scope.RULE,
     **payment_expenses.RULES,
 }
 MONEY = re.compile(r"(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?")
@@ -240,7 +242,7 @@ def contract_links(graph, request, identities):
     return links
 
 
-def attach(graph,request,read_text=None,*,version=None,category_policy=None):
+def attach(graph,request,read_text=None,*,version=None,category_policy=None,read_layout=None):
     graph["payment_request"]=request
     graph["payment_request_sha256"]=checksum(request)
     nodes,edges=entries(request)
@@ -254,6 +256,8 @@ def attach(graph,request,read_text=None,*,version=None,category_policy=None):
         graph[payment_expenses.SOURCE_KEY] = payment_expenses.sources(graph,read_text)
     if payment_categories.applicable(request,category_policy,version) and (version is None or version>=payment_categories.SINCE):
         graph[payment_categories.KEY] = category_policy if category_policy is not None else payment_categories.snapshot("local")
+    if payment_delivery_scope.requested(request) and (version is None or version>=payment_delivery_scope.SINCE):
+        graph[payment_delivery_scope.KEY]=payment_delivery_scope.sources(graph,read_text,read_layout)
     if payment_expense_period.requested(request):
         graph[payment_expense_period.KEY]=payment_expense_period.sources(graph,read_text)
     if payment_planned_date.requested(request) and (version is None or version>=payment_planned_date.SINCE):
@@ -264,6 +268,7 @@ def attach(graph,request,read_text=None,*,version=None,category_policy=None):
 
 def verify(graph,request,version="",*,signing=False,findings=None,read_text=None):
     payment_categories.verify(graph,findings,version)
+    payment_delivery_scope.verify(graph,findings,version,read_text)
     payment_planned_date.verify(graph,findings,version,read_text)
     if request!=graph.get("payment_request"):
         raise ValueError("签收所据付款申请与提单原记录不一致。")

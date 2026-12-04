@@ -14,6 +14,7 @@ from contract_effect import expert_rows
 import measurement_spacing
 import inspection_coverage
 import payment_execution
+import payment_delivery_scope
 import signer_timing
 from performance import FIELD_NAMES as PERFORMANCE_FIELDS, compute as performance_checks
 from policy import MAPPING, SOURCES
@@ -353,6 +354,10 @@ def audit_graph(graph, controls):
             procedure["joint_acceptance_timing"] = timing
         if requirement := finding.get("final_signature_condition"):
             procedure["final_signature_condition"] = requirement
+        if scope := finding.get("delivery_scope"):
+            procedure["delivery_scope"] = {k:v for k,v in scope.items() if k!="invoice"}
+            invoice=scope["invoice"]
+            procedure["delivery_scope"]["invoice"] = {k:invoice[k] for k in ("doc","page","line","quote")} if invoice else None
         for key in ("stage","execution_basis","reinspection","delegations","quality_change","acceptance_authority","acceptance_signing_requirements","equipment_models","delivery_register","substitution_dates","substitution_review","date_checks","batch_acceptance","invoice_receipt","payment_change"):
             if key in finding:
                 procedure[key] = finding[key]
@@ -422,6 +427,10 @@ def audit_graph(graph, controls):
     packet = {"profile": graph.get("profile"), "document_types": graph["documents_by_kind"], "entities": entities,
               "relations": relations, "evidence": facts, "eligible_citations": references, "procedures": procedures,
               "methods": {key: SOURCES[key] for key in sorted(method_ids)}}
+    scope_refs = {ref for f in controls if (scope:=f.get("delivery_scope")) for ref in (*scope["lines"],*scope["bindings"])}
+    if scope_refs:
+        packet["delivery_scope_lines"] = {ref:line["quote"] for page in graph[payment_delivery_scope.KEY]["pages"]
+                                          for line in page["lines"] if (ref:=payment_delivery_scope.line_key(page,line)) in scope_refs}
     if signing := expert_rows(graph,controls):
         packet["contract_signing_requirements"] = signing
     if returned := payment_execution.return_evidence(graph,controls):

@@ -1,8 +1,8 @@
 # 本机审计接口
 
-## 人工合同审核
+## 法务合同登记
 
-本机使用 `/api/contract-reviews`，企业在 `/api/w/{workspace}/contract-reviews` 下使用相同路径与 CSRF 保护。合同原件和人工意见存入独立台账。以下操作都在本地完成，使用合同模块无需模型密钥。
+本机使用 `/api/contract-reviews`，企业在 `/api/w/{workspace}/contract-reviews` 下使用相同路径与 CSRF 保护。新合同登记时按公司策略默认通过，台账留存该决定、原件和法务追加的签收意见。以下操作都在本地完成，使用合同模块无需模型密钥。
 
 | 方法和路径 | 用途 |
 | --- | --- |
@@ -1203,6 +1203,21 @@ V0 表示尚未发布。已发布版本保留所属企业、发布人、时间�
 
 质检链接使用 `/workpaper/<case_id>?rev=1&quality_tab=rules&payrow=2&quality_fee=payment%2Fexpense%2F2%2F1`。企业版在路径前加 `/w/<wid>`。`quality_tab` 支持 `attention`、`rules`、`guidance`，费用键必须属于同版同一收款行。报告章节链接单独使用 `rev`、`quality_report=<底稿摘要>` 和可选 `report_section`。章节名为 `report-outcome`、`report-fees`、`report-rules`、`report-originals`。走查记录沿用相同的质检范围或报告版本与章节。
 
+## 费用项目与合同交付范围
+
+自规则版 `2026.12.04.05` 起，付款底稿为每条已填报费用出具独立的 F13。服务端以本费用的票号、购销双方与票面项目定位发票，以合同编号、付款主体及收款人定位合同。独立的范围附件需能逐字定位主合同所引的附件编号、附件所附的合同号及双方。合同登记状态和金额分别由其对应流程处理。
+
+| F13 状态 | 交付依据 |
+| --- | --- |
+| `ok / included` | 归属明确的合同或附件逐字列入该票面项目 |
+| `issue / excluded` | 条款逐字排除该项目 |
+| `risk / conflict` | 同一项目同时被列入与排除 |
+| `missing` | 项目未列明、仅有概括描述、条款带条件、影像待核、合同版本或附件归属待确定 |
+
+`GET …/cases/<id>/reports/<rev>` 的 `delivery_sources` 以检查编号索引可定位的原行。每条保留费用键、收款行、来源种类、文件、页、行、引文、坐标和摘要。独立的 `review-sources` 接口也可取得这些凭证。走查和质检报告的原文链接同时携带 `rev`、`payrow`、`expense`、`expense_rule`、`walktab=report`、`walkdoc`、`walkpage`、`walkline` 和 `walkraw=delivery-scope/<doc>/p<页>/l<行>`。填写处理记录时按 `{expense,ref}` 引用已核对的行。
+
+签收、退回及证据包导出时，服务端从受理原件重新生成页图、文字、坐标和逐项判断，再核对费用归属及人工核图日志。较早版次按当时的规则集复算。
+
 ## 从费用检查定位待核票号
 
 `GET /api/cases/<id>/reports/<rev>/invoice-number-review` 接收三个必填查询参数。企业入口沿用 `/api/w/<wid>/cases/`，限该公司的财务与财务负责人访问。
@@ -1216,6 +1231,8 @@ V0 表示尚未发布。已发布版本保留所属企业、发布人、时间�
 `kind=located` 返回提单号码 `declared`、出具时的模型候选 `candidate.id/value` 和原件 `source`。原件含发票名、文件编号、物理页、从 1 起算的行号、逐字引文、票面值和归一化行矩形，并附原件、页图和页文字摘要。前导零始终保留。此查询只读，不触发模型调用。号码有遮盖、附件归属待辨认、同票项目重名或缺少可核对的原行时，返回 `kind=manual` 与具体原因。错版摘要或原件完整性异常返回 409，费用与检查不对应返回 404。
 
 在 `POST /api/cases/<id>/amend` 的常规核图请求中加入 `invoice_review` 对象，键为上述三个查询参数。服务端重新从该版定位原票，核对请求所指字段、页码、引文、取值和页内位置。提交事务再检查底稿、受理提单、发票原件、页图、文字和所选页的行坐标。成功返回 202，既有字段核图凭证与下一版底稿留存原候选、经办财务、核图意见及重算结果。
+
+在新底稿中，已明确关联到本费用的单页文字范围附件可以随发票一同核验。服务端检查整份附件的标题、结构及编号，复算合同归属并重新核对全部受理原件。正文另有票号、未识读内容或归属有歧义时，返回人工查阅。
 
 原行链接使用 `/workpaper/<id>?rev=…&invoice_finding=…&invoice_fee=…&invoice_basis=…&invoice_tab=…`。企业链接前置 `/w/<wid>`。走查意见可保存相同的版次、范围和栏目，打开时重新核对原行。
 

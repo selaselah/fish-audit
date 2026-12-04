@@ -3,6 +3,7 @@ import payment_request
 import payment_service_period
 import payment_planned_date
 import payment_categories
+import payment_delivery_scope
 from collections import defaultdict
 from datetime import date
 from calculations import CalculationEvidence, in_yuan, money
@@ -190,6 +191,9 @@ def execute(graph, profile=PROFILE, payment_lookup=None):
         for f in payment_categories.issued(graph,project_checks):
             record(f["rule"],f["status"],f["detail"],f["evidence"],f["scope"])
             findings[-1]["fee_category"]=f["fee_category"]
+        for f in payment_delivery_scope.issued(graph,project_checks):
+            record(f["rule"],f["status"],f["detail"],f["evidence"],f["scope"])
+            findings[-1]["delivery_scope"]=f["delivery_scope"]
         contracts=kinds.get("contract",[])
         if performance:
             with_performance()

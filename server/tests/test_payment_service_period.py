@@ -55,7 +55,7 @@ def paper(records=(RANGE,),*,rows=None,extra=(),supplement=None,mixed=False,supp
     request=payment_request.normalize({"payer":BUYER,"currency":"CNY","total":"125","recipients":rows or fees()})
     graph=build_graph(docs,pages,{},[])
     originals={(p["doc"],p["number"]):p["text"] for p in pages}
-    payment_request.attach(graph,request,lambda d,n:originals[d,n])
+    payment_request.attach(graph,request,lambda d,n:originals[d,n],version=period.SINCE)
     results=execute(graph,payment_request.PROFILE)
     return request,graph,results,originals
 

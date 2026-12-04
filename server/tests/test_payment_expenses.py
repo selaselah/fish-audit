@@ -37,7 +37,7 @@ def paper(*, printed=PRINTED, items=None, total="5200", seller=SELLER, image=Fal
             "layer":{"type":"image" if image else "text","lines":{str(n):[[.1,.1,.5,.2]] for n in range(1,len(raw.splitlines())+1)}}}
     graph = build_graph([doc],[page],{})
     graph["profile"] = PROFILE
-    attach(graph,request,lambda d,p:raw,version=version,category_policy=category_policy)
+    attach(graph,request,lambda d,p:raw,version=version,category_policy=category_policy,read_layout=lambda d,n:page["layer"])
     report = {"graph":graph,"findings":execute(graph,PROFILE)}
     return request, report, raw
 
@@ -83,10 +83,11 @@ class PaymentExpenseTests(unittest.TestCase):
         db.execute("INSERT INTO docs VALUES ('case','d01','.pdf',?)",(hashes[0],))
         db.execute("INSERT INTO pages VALUES ('case','d01',1,?,?)",(hashes[1],raw))
         context = {"case_id":"case","payrow":"1","expense":installation["key"],"expense_rule":installation["checks"][1],
-                   "doc":"d01","page":1,"line":source["line"]}
+                   "doc":"d01","page":1,"line":source["line"],"raw_ref":f"expense-item/d01/p1/l{source['line']}"}
         verify_expense_line(db,folder,report,rows,context)
         for fee in (equipment,installation):
-            verify_expense_line(db,folder,report,rows,{**context,"expense":fee["key"],"expense_rule":fee["checks"][0],"line":source["header_line"]})
+            verify_expense_line(db,folder,report,rows,{**context,"expense":fee["key"],"expense_rule":fee["checks"][0],"line":source["header_line"],
+                                                         "raw_ref":f"expense-item/d01/p1/l{source['header_line']}"})
         with self.assertRaises(CaseError) as other_fee:
             verify_expense_line(db,folder,report,rows,{**context,"expense":equipment["key"],"expense_rule":equipment["checks"][1]})
         self.assertEqual(other_fee.exception.status,404)
@@ -115,14 +116,14 @@ class PaymentExpenseTests(unittest.TestCase):
         review = expenses.hierarchy(report, locations(report))
         group, = review["groups"]
         equipment, installation = group["lines"]
-        self.assertEqual([l["result"]["verdict"] for l in group["lines"]],["pass","reject"])
+        self.assertEqual([l["result"]["verdict"] for l in group["lines"]],["review","reject"])
         self.assertEqual([l["sources"][0]["line"] for l in group["lines"]],[8,9])
         self.assertEqual(installation["comparison"],{"invoice_amount":"900.00","difference":"300.00"})
         self.assertEqual(installation["sources"][0]["quote"],PRINTED[2])
         self.assertEqual(installation["sources"][0]["header_quote"],PRINTED[0])
         self.assertFalse(set(equipment["checks"]) & set(installation["checks"]))
         by_id = {f["id"]:f for f in findings}
-        self.assertEqual([by_id[k]["rule"] for k in installation["checks"]],["F08","F09"])
+        self.assertEqual([by_id[k]["rule"] for k in installation["checks"]],["F08","F09","F13"])
         self.assertIn("300.00",by_id[installation["checks"][1]]["detail"])
         self.assertEqual(by_id[next(k for k in group["checks"] if k.startswith("F07-"))]["status"],"ok")
         self.assertEqual(set(equipment["checks"]+installation["checks"]+group["checks"]+review["common"]),set(by_id))

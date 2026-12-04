@@ -42,7 +42,6 @@ from evidence import export_bundle
 from graph import compact
 import payment_request
 import payment_rows
-import payment_expenses
 import payment_categories
 from jobs import Worker
 from invoice_history import InvoiceHistoryChanged, LegacyMaskedInvoice
@@ -345,14 +344,15 @@ def create_app(store, worker):
                     or any(not re.fullmatch(pattern,request.args[k]) for k,pattern in valid.items())):
                 raise CaseError("请选择该版日期检查所引的原件页和行。",400)
             args.update(request.args.to_dict())
-        if {"expense","expense_rule"}.intersection(request.args) or request.args.get("walkraw","").startswith("expense-item/"):
+        if {"expense","expense_rule"}.intersection(request.args) or request.args.get("walkraw","").startswith(("expense-item/","delivery-scope/")):
             fee = EXPENSE_ID.fullmatch(request.args.get("expense",""))
-            raw = re.fullmatch(r"expense-item/(d[0-9]{2,8})/p([1-9][0-9]{0,7})/l([1-9][0-9]{0,7})",request.args.get("walkraw",""))
+            raw = re.fullmatch(r"(?:expense-item|delivery-scope)/(d[0-9]{2,8})/p([1-9][0-9]{0,7})/l([1-9][0-9]{0,7})",request.args.get("walkraw",""))
             keys = {"rev","payrow","expense","walkdoc","walkpage","walkline","walkraw"}
             if (not fee or fee[1]!=args.get("payrow") or not raw or not keys.issubset(request.args)
                     or set(request.args)-keys-{"walktab","expense_rule"} or request.args.get("walktab","report")!="report"
                     or any(len(request.args.getlist(k))!=1 for k in request.args)
                     or raw.groups()!=tuple(request.args[k] for k in ("walkdoc","walkpage","walkline"))
+                    or request.args.get("walkraw","").startswith("delivery-scope/")!=request.args.get("expense_rule","").startswith("F13-")
                     or "expense_rule" in request.args and not EXPENSE_RULE.fullmatch(request.args["expense_rule"])):
                 raise CaseError("请选择同版付款费用所引的发票页和行。",400)
             args.update(request.args.to_dict())
@@ -654,7 +654,9 @@ def create_app(store, worker):
                 db.execute("BEGIN")
                 bundle["review_log"]=payment_review_log.snapshot(db,case_id,*payment_review_log.source(bundle))
         rows=payment_rows.locations(bundle["report"])
-        return jsonify(**bundle,payment_rows=rows,expense_review=payment_expenses.hierarchy(bundle["report"],rows))
+        originals=payment_review_sources.Originals(bundle["report"],rows)
+        delivery={f["id"]:originals.expense(f["delivery_scope"]["expense"],f) for f in bundle["report"]["findings"] if f["rule"]=="F13"}
+        return jsonify(**bundle,payment_rows=rows,expense_review=originals.expense_review,delivery_sources=delivery)
 
     @business.get("/cases/<case_id>/reports/<int:rev>/inspection-report")
     def inspection_report(case_id,rev):

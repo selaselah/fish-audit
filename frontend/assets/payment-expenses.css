@@ -109,3 +109,16 @@ dialog.invoice-number-editing { width:min(920px,96vw); }
     display:block; width:min(48%,190px); margin:4px auto 14px; box-shadow:0 1px 5px rgb(29 38 61 / 12%);
   }
 }
+
+.delivery-scope-card {display:grid;gap:.65rem;min-width:0;padding:.8rem;border:1px solid var(--line);border-radius:10px;background:var(--surface,#fff)}
+.delivery-scope-head,.delivery-scope-location {display:flex;align-items:baseline;justify-content:space-between;gap:.6rem}
+.delivery-scope-head strong,.delivery-scope-source blockquote,.delivery-scope-source small {overflow-wrap:anywhere}
+.delivery-scope-state {flex:none;background:#eef2fa;color:#314e78;border-radius:5px;padding:.16rem .45rem;font-size:.75rem;font-weight:600}
+.delivery-scope-state[data-status="issue"] {background:#fff0ed;color:#922b18}
+.delivery-scope-state[data-status="risk"],.delivery-scope-state[data-status="missing"] {background:#fff4d9;color:#74500d}
+.delivery-scope-source {display:grid;gap:.18rem;border-top:1px solid var(--line);padding-top:.5rem;min-width:0}
+.delivery-scope-location span,.delivery-scope-source small {color:var(--muted);font-size:.75rem}
+.delivery-scope-location .text-button {min-height:28px;flex:none}
+.delivery-scope-source blockquote {margin:0;border:0;padding:0;font-size:.85rem;line-height:1.55}
+.delivery-scope-card summary {cursor:pointer;font-size:.8rem}
+.delivery-scope-card > .text-button {justify-self:start}

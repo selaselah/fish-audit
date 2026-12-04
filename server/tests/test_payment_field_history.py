@@ -64,7 +64,7 @@ class PaymentFieldHistoryTests(unittest.TestCase):
         scoped=self.history(self.second,scope=scope).json
         self.assertEqual(scoped["scope"]["key"],scope)
         self.assertIn("安装费",scoped["scope"]["label"])
-        self.assertEqual(sorted((p["after"]["rule"],p["after"]["fee"]["key"]) for p in scoped["change"]["checks"]),[("F08",scope),("F09",scope)])
+        self.assertEqual(sorted((p["after"]["rule"],p["after"]["fee"]["key"]) for p in scoped["change"]["checks"]),[("F08",scope),("F09",scope),("F13",scope)])
         row=self.history(self.second,scope="payment/recipient/1").json
         self.assertEqual({p["after"]["fee"]["key"] for p in row["change"]["checks"] if (p["after"] or {}).get("fee")},
                          {"payment/expense/1/1",scope})
@@ -81,7 +81,7 @@ class PaymentFieldHistoryTests(unittest.TestCase):
         third=self.amend(self.second,self.ref,second["value"][1:],second["quote"])
         data=self.history(third,scope="payment/expense/1/2").json
         checks=data["change"]["checks"]
-        self.assertEqual({p["before"]["rule"] for p in checks},{"F08","F09"})
+        self.assertEqual({p["before"]["rule"] for p in checks},{"F08","F09","F13"})
         self.assertTrue(all(p["before"]["cites"] and not p["after"]["cites"] for p in checks))
         self.assertEqual(self.history(third,scope="payment/expense/2/1").status_code,404)
 

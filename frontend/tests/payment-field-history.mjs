@@ -37,7 +37,7 @@ export async function checkFieldHistory(ctx,id,wid) {
   await wait(q('#qc-'+amount.id)+'?.parentElement.open && '+q('.quality-scope select')+'?.value==='+JSON.stringify(feeKey),'signed finding link opens its own fee');
   await click('#chat-inspection .field-history-open');await ready(invoice.id,second);
   assert.equal(await evaluate(q(modal)+'.dataset.historyScope'),feeKey);
-  assert.deepEqual(await evaluate('[...document.querySelectorAll("[data-history-expense]")].map(f=>f.dataset.historyCheck).sort()'),['F08','F09']);
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("[data-history-expense]")].map(f=>f.dataset.historyCheck).sort()'),['F08','F09','F13']);
   assert.ok((await evaluate(q('.field-history-scope')+'.textContent')).includes('安装费'));
   await click('.field-history-scope button');
   await wait(q('[data-history-expense="payment/expense/1/1"]')+' && !'+q(modal)+'.dataset.historyScope','whole view also has equipment');

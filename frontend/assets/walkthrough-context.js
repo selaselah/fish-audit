@@ -42,7 +42,7 @@ export function originalLine(context, bundle) {
 }
 function printedRef(context, ref) {
   const address=context.doc+'/p'+context.page+'/l'+context.line;
-  return context.rev && ['expense-item/','inspection-use/','payment-approval/','payment-clock/','contract-approver/','approval-change/','installment-count/','measurement-note/','contract-signing-form/','measurement-number/','inspection-line/','inspection-report-line/','execution/','signer-date/','joint-clock/'].some(prefix=>ref===prefix+address);
+  return context.rev && ['expense-item/','delivery-scope/','inspection-use/','payment-approval/','payment-clock/','contract-approver/','approval-change/','installment-count/','measurement-note/','contract-signing-form/','measurement-number/','inspection-line/','inspection-report-line/','execution/','signer-date/','joint-clock/'].some(prefix=>ref===prefix+address);
 }
 function knownParams(search, keys) {
   const out = {};
@@ -320,7 +320,7 @@ function capturePosition(owner, element, pagePoint) {
             context.line=+row.dataset.gapLine;
             const raw=row.dataset.sourceRef;
             if (printedRef(context,raw) && (!/^(signer-date|joint-clock)\//u.test(raw) || SignerEvidence.citedRow(state.bundle.report,raw))) context.raw_ref=raw;
-            if (context.raw_ref?.startsWith('expense-item/')) {
+            if (/^(?:expense-item|delivery-scope)\//u.test(context.raw_ref || '')) {
               context.payrow=row.dataset.payrow;context.expense=row.dataset.expense;
               if (row.dataset.expenseRule) context.expense_rule=row.dataset.expenseRule;
             }

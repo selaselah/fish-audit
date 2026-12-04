@@ -164,7 +164,7 @@ export async function checkPaymentExpenses(ctx,cid,wid) {
   await wait(q('#chat-inspection .quality-scope select')+'?.value==='+JSON.stringify(equipment.key),'reload restores the last reviewed fee');
   await evaluate('(()=>{const s='+q('#chat-inspection .quality-scope select')+';s.value="";s.dispatchEvent(new Event("change"));})()');
   await wait('document.querySelectorAll("#chat-inspection .expense-branch").length===2','whole-payment scope includes both reviewed expenses');
-  assert.ok(await evaluate('[...document.querySelectorAll("#chat-inspection .expense-branch")].every(n=>n.textContent.includes("人工已复核 1/2 项"))'));
+  assert.ok(await evaluate('[...document.querySelectorAll("#chat-inspection .expense-branch")].every(n=>n.textContent.includes("人工已复核 1/3 项"))'));
   await size(ctx,390);
   for (const [rule,fields] of [['H01',['effect_clause','seller_signature']],['H02',['acceptance_result']]]) {
     const item=current.report.findings.find(f=>f.rule===rule),choices=await sourceRefs(item.id);

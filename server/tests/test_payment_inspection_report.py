@@ -65,7 +65,7 @@ class InspectionReportTests(unittest.TestCase):
         first,second=self.bundles
         model=issue(first,"http://localhost/workpaper/"+self.cid)
         self.assertEqual((model["total"],model["verdict"],model["human"]),("5,200.00","建议不通过","需人工校验"))
-        self.assertEqual([f["verdict"] for f in model["groups"][0]["fees"]],["相符","发现问题"])
+        self.assertEqual([f["verdict"] for f in model["groups"][0]["fees"]],["待核验","发现问题"])
         selected=next(f for f in model["checks"] if f["id"]==self.warning["id"])
         self.assertEqual(len(selected["refs"]),2)
         self.assertEqual({r["quote"] for r in selected["refs"]},{"安装费 | 1 项 | 900.00","项目名称 | 数量 | 含税金额（人民币元）"})

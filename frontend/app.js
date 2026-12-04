@@ -601,16 +601,16 @@ function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,r
     const held=gap.quality==='service_period_hold';
     const timingRow=timingRefs.find(r=>r.rawLine===gap.line);
     const raw = !held && rawLines.find(source => source.rawLine === gap.line);
-    const heading=held?'服务期间待核条款':contractRefs.includes(raw) || ['acceptance_clock_source','signer_date_source','payment_execution_source','batch_stamp_source','advance_guarantee_source','warranty_date_source','inspection_use_source','installment_count_source','contract_form_source','measurement_number_source','delivery_register_source','inspection_report_source','payment_expense_line','invoice_number_line'].includes(raw?.quality)
+    const heading=held?'服务期间待核条款':contractRefs.includes(raw) || ['acceptance_clock_source','signer_date_source','payment_execution_source','batch_stamp_source','advance_guarantee_source','warranty_date_source','inspection_use_source','installment_count_source','contract_form_source','measurement_number_source','delivery_register_source','inspection_report_source','payment_expense_line','invoice_number_line','delivery_scope_line'].includes(raw?.quality)
       ? raw.label : timingRow?.label || (gap.quality==='register_reference'?'复验附注':gap.quality==='measurement_precision'?'测量精度说明':label);
-    const quote=['batch_stamp_source','advance_guarantee_source','warranty_date_source','inspection_use_source','delivery_register_source','inspection_report_source','payment_expense_line','invoice_number_line'].includes(raw?.quality)?raw.quote:gap.quote;
+    const quote=['batch_stamp_source','advance_guarantee_source','warranty_date_source','inspection_use_source','delivery_register_source','inspection_report_source','payment_expense_line','invoice_number_line','delivery_scope_line'].includes(raw?.quality)?raw.quote:gap.quote;
     const section = box('evidence-row',el('h4',heading+' · 第 '+gap.line+' 行'),el('blockquote',quote));
     if (raw?.invoiceReview) PaymentInvoiceReview.register(section,raw.invoiceReview);
     if (raw?.quality==='installment_count_source') section.append(el('small','模型摘录（独立复读支持） · '+raw.modelQuote,'small'));
     section.dataset.gapLine = String(gap.line);
     if (raw) {
       section.dataset.sourceRef = raw.ref;
-      if (raw.quality==='payment_expense_line') {
+      if (['payment_expense_line','delivery_scope_line'].includes(raw.quality)) {
         section.dataset.expense=raw.expense;section.dataset.payrow=raw.payrow;
         if (raw.expense_rule) section.dataset.expenseRule=raw.expense_rule;
       }
@@ -621,7 +621,7 @@ function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,r
       section.classList.add('located');
       focusRow=section;
     }
-    if (raw?.quality==='payment_expense_line' && raw.expense_rule && PaymentReviewLog.writable(state.bundle)) {
+    if (['payment_expense_line','delivery_scope_line'].includes(raw?.quality) && raw.expense_rule && PaymentReviewLog.writable(state.bundle)) {
       const finding=paper.findings.find(f=>f.id===raw.expense_rule);
       const cite=action('引用作复核凭证',()=>{
         const reviewed=state.bundle.review_log.states[finding.id]?.action==='review';
@@ -1750,7 +1750,8 @@ async function refresh() {
       state.detail = data; state.bundle = rev ? bundle : null;
       const reviewOriginal=route.params.has('review_finding') || route.params.has('review_ref');
       const periodOriginal=route.params.has('period_finding'), invoiceOriginal=PaymentInvoiceReview.hasRoute(route.params);
-      const boundOriginal=reviewOriginal || periodOriginal || invoiceOriginal;
+      const scopeOriginal=route.params.get('walkraw')?.startsWith('delivery-scope/') || route.params.get('expense_rule')?.startsWith('F13-');
+      const boundOriginal=reviewOriginal || periodOriginal || invoiceOriginal || scopeOriginal;
       const requestedFinding = boundOriginal?null:route.params.get('finding');
       const requestedView=boundOriginal?null:route.params.get('view');
       const savedTab=boundOriginal?null:route.params.get('walktab');
@@ -1764,7 +1765,7 @@ async function refresh() {
       }
       const requestedScope=requestedView?.endsWith('-checks') && state.bundle &&
         PerformanceIndex.groups(bundle.report.findings).find(g=>g.id+'-checks'===requestedView);
-      if (periodOriginal) state.tab='report';
+      if (periodOriginal || scopeOriginal) state.tab='report';
       else if (requestedFinding && state.openedCitation!==location.hash && state.bundle?.report.findings.some(f=>f.id===requestedFinding)) {
         state.openedCitation=location.hash; state.traceKey=data.id+'@'+rev; state.traceId=requestedFinding;
         if (savedTab!=='report' && graphIndex(bundle.report.graph).nodes.has('finding/'+requestedFinding)) {
@@ -1912,6 +1913,8 @@ async function refresh() {
             if (!message.isConnected) $('#case-panel').prepend(message);
           }
         }
+      } else if (scopeOriginal) {
+        PaymentDeliveryScope.follow(state.bundle,route.params);
       } else if (invoiceOriginal) {
         await PaymentInvoiceReview.follow(state.bundle,route.params);
         if (epoch!==state.epoch) return;

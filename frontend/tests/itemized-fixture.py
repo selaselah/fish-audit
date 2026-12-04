@@ -19,7 +19,7 @@ from storage import Store
 parties=[("buyer","采购方",BUYER),("seller","供应方",SELLER),("contract_id","合同编号",REFERENCE),
          ("total","含税总额","4,900.00"),("currency","币种","人民币"),("unit","金额单位","元")]
 contract=[*parties,("payment_term","结算条款","验收合格后一次性全额结算"),("effect_clause","生效条件","双方签字盖章后生效"),
-          ("buyer_signature","甲方签署栏","已签字盖章"),("seller_signature","乙方签署栏","待盖章")]
+          ("buyer_signature","甲方签署栏","已签字盖章"),("seller_signature","乙方签署栏","待盖章"),("other","交付项目","设备款、安装费")]
 acceptance=[*parties,("acceptance_result","验收结论","不合格，安装待整改")]
 documents={"d01":("invoice","增值税普通发票",[*parties,("invoice_id","发票号码",INVOICE)]),
            "d02":("contract","设备采购合同",contract),"d03":("acceptance","设备验收单",acceptance)}
@@ -28,7 +28,11 @@ planned_date="--planned-date" in sys.argv
 service_period="--service-period" in sys.argv
 fee_category="--fee-category" in sys.argv
 invoice_number="--invoice-number-review" in sys.argv
-if service_period:
+delivery_scope="--delivery-scope" in sys.argv
+if delivery_scope:
+    from delivery_scope_fixture import configure, browser_intake
+    configure(documents)
+elif service_period:
     from service_period_fixture import add_contracts, browser_intake
     add_contracts(documents)
 elif planned_date:
@@ -62,7 +66,7 @@ worker=Worker(store,extract,audit)
 app=create_app(store,worker)
 if "--serve" in sys.argv:
     from waitress import serve
-    assert (corrections or service_period or planned_date or fee_category or invoice_number) and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
+    assert (corrections or service_period or planned_date or fee_category or invoice_number or delivery_scope) and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
     worker.start()
     serve(app,host="127.0.0.1",port=int(os.environ["PORT"]))
     raise SystemExit
@@ -112,7 +116,7 @@ if fee_category or invoice_number:
     req["total"]="5380.00"
     print(json.dumps({"workspace":workspace,"request":req,"files":[str(path.resolve())],"title":"合成演练 · PPR003 同票设备与安装费用类别"}))
     raise SystemExit
-if service_period or planned_date:
+if service_period or planned_date or delivery_scope:
     print(json.dumps({"workspace":workspace,**browser_intake(req,path,documents)}))
     raise SystemExit
 files=[(BytesIO(path.read_bytes()),path.name)]

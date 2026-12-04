@@ -35,7 +35,7 @@ def issue(bundle, paper):
         return paper+"?"+urlencode({"rev":rev,**params})
     findings={f["id"]:f for f in report["findings"]}
     originals=Originals(report,payment_rows.locations(report))
-    hierarchy=payment_expenses.hierarchy(report,originals.locations)
+    hierarchy=originals.expense_review
     owners={}
     groups=[]
     for i,recipient in enumerate(request_data["recipients"],1):
@@ -75,6 +75,8 @@ def issue(bundle, paper):
         source=(category or {}).get("origin") or {}
         sources=(originals.expense(fee["key"],f) if fee and f["rule"] in payment_expenses.INVOICE_RULES and source.get("kind")!="fact"
                  else originals.choices(f).values())
+        if f["rule"]=="F13" and fee:
+            sources=originals.expense(fee["key"],f) or sources
         pages_with_lines={(s["doc"],s["page"]) for s in sources if "line" in s}
         refs=[]
         for s in sources:
@@ -84,7 +86,7 @@ def issue(bundle, paper):
             if "line" in s:
                 position+=f' {s["line"]} 行'
             if s.get("expense"):
-                label="费用原行" if s["kind"]=="expense_line" else "项目表头" if category else "金额表头"
+                label=s.get("label") or ("费用原行" if s["kind"]=="expense_line" else "项目表头" if category else "金额表头")
                 url=link(payrow=row,expense=fee["key"],expense_rule=f["id"],walktab="report",
                          walkdoc=s["doc"],walkpage=s["page"],walkline=s["line"],walkraw=s["ref"])
             else:

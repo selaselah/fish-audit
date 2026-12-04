@@ -85,6 +85,7 @@ import payment_categories
 import payment_review_sources
 import payment_expense_period
 import payment_service_period
+import payment_delivery_scope
 import payment_planned_date
 from evidence import has_contract_dates, verify_contract_dates
 
@@ -904,7 +905,7 @@ class Store:
                 try:
                     period_docs, period_hash = self.period_signoff_inputs(db,case_id,revision,paper,read_original)
                 except (ValueError,OSError,KeyError,TypeError,CaseError) as error:
-                    subject = "费用类别" if payment_categories.KEY in graph else "费用服务期或计划付款日"
+                    subject = "费用服务期、类别或交付范围" if payment_delivery_scope.KEY in graph else "费用类别" if payment_categories.KEY in graph else "费用服务期或计划付款日"
                     raise CaseError(f"签收前核对{subject}失败。{error}",409) from error
                 if decision != "approve":
                     fields = [f["id"] for f in graph["facts"] if f["doc"] in period_docs]
@@ -1002,7 +1003,7 @@ class Store:
                 if expense_docs:
                     checks.extend(f for f in paper["findings"] if f["rule"]=="F06")
                 if active:
-                    checks.extend(f for f in paper["findings"] if f["rule"] in ("F10","F11"))
+                    checks.extend(f for f in paper["findings"] if f["rule"] in ("F10","F11","F13"))
                 checks.extend(f for f in paper["findings"] if f.get("delegations") and f not in full_page_checks)
                 packets = graph.get("receipt_packet_sources",{}).get("packets",[])
                 timing_pages = graph.get("reinspection_wait_sources", {}).get("pages", [])
@@ -1249,7 +1250,7 @@ class Store:
         multi_transfers = any(f.get("stage_payments") for f in paper["findings"])
         packets_checked = bool(graph.get("receipt_packet_sources",{}).get("packets")) and any(f["rule"]=="H02" for f in paper["findings"])
         expense_checked=bool(graph.get(payment_expense_period.KEY,{}).get("pages"))
-        period_checked = payment_service_period.KEY in graph or payment_planned_date.KEY in graph
+        period_checked = any(m.KEY in graph for m in (payment_service_period,payment_planned_date,payment_delivery_scope))
         if graph.get("profile")!=BANK and (period_checked or expense_checked or contract_comments_checked or comments_checked or folios_checked or changed or named_acceptance or chronology or batches or packets_checked or multi_transfers or invoice_terms_checked or guarantee_checked or model_checked or inspection_checked or bank_sources_checked or purpose_checked or execution_checked or effect_checked or warranty_checked or windows_checked or reservations_checked or any(f.get("delegations") for f in paper["findings"])):
             if not payment_sources or len(payment_sources)!=1:
                 raise CaseError("签收前需重新核对合同及所据履约附件原件。",409)
@@ -1259,6 +1260,8 @@ class Store:
             if period_checked and not isinstance(source,ContractDateSources):
                 raise CaseError("签收前需重新核对费用服务期所据的合同原页。",409)
             source.guard(db)
+            if payment_delivery_scope.KEY in graph:
+                event(db,case_id,"delivery_scope_sources",f"签收前核对 R{revision} 各项费用的发票原行、合同及交付范围附件。")
             if payment_planned_date.KEY in graph:
                 event(db,case_id,"planned_date_sources",f"签收前核对 R{revision} 计划付款日的提单、合同期限和起算凭证。")
             if payment_service_period.KEY in graph:
@@ -1378,6 +1381,8 @@ class Store:
                 raise CaseError("签收前需重新核对费用服务期所据的合同原页。",409)
             source.guard(db)
             markers=json.loads(row["content"])["graph"]
+            if payment_delivery_scope.KEY in markers:
+                event(db,case_id,"delivery_scope_sources",f"签收前核对 R{source_rev} 各项费用的发票原行、合同及交付范围附件。")
             if payment_planned_date.KEY in markers:
                 event(db,case_id,"planned_date_sources",f"签收前核对 R{source_rev} 计划付款日的提单、合同期限和起算凭证。")
             if payment_service_period.KEY in markers:

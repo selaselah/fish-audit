@@ -16,6 +16,7 @@ import payment_review_log
 import payment_service_period
 import payment_planned_date
 import payment_categories
+import payment_delivery_scope
 import payment_expenses
 from cn_workdays import SOURCE as WORKDAY_NOTICE, SOURCE_KEY as WORKDAY_KEY
 from peer_review import journal_decision, verify_referrals, verify_review
@@ -25,7 +26,7 @@ from protocol import canonical as encode
 def contract_date_checks(report, request=None):
     graph = report["graph"]
     modules = []
-    for module,rule in ((payment_service_period,"F10"),(payment_planned_date,"F11"),(payment_categories,"F12")):
+    for module,rule in ((payment_service_period,"F10"),(payment_planned_date,"F11"),(payment_categories,"F12"),(payment_delivery_scope,"F13")):
         current = report.get("policy",{}).get("version","") >= module.SINCE
         required = (current or rule=="F10" or module.__name__+".py" in report.get("policy",{}).get("code_sha256",{}))
         applies = required and (module.requested(request) or module.requested(graph.get("payment_request")))
@@ -52,7 +53,12 @@ def verify_contract_dates(report, history, revision, read_text, read_original, r
     payment_request.verify(graph, request, policy["version"], findings=report["findings"], read_text=read_text)
     checks = contract_date_checks(report, request)
     required_methods = {"evidence.py", *(module.__name__+".py" for module in checks)}
-    subject = "费用服务期" if payment_service_period in checks else "计划付款日" if payment_planned_date in checks else "费用类别"
+    subject = "费用服务期" if payment_service_period in checks else "计划付款日" if payment_planned_date in checks else "费用交付范围" if payment_delivery_scope in checks else "费用类别"
+    if payment_delivery_scope in checks:
+        if policy["version"]<payment_delivery_scope.SINCE or payment_delivery_scope.KEY not in graph:
+            raise ValueError("费用交付范围原文与出具时的程序版本不符。")
+        required_methods.update({"payment_expenses.py","payment_categories.py","payment_identity.py","graph.py","payment_request.py","controls.py",
+                                 "advance_guarantee.py","documents.py","acceptance_comments.py","contract_comments.py"})
     if payment_categories in checks:
         required_methods.update({"payment_expenses.py","payment_identity.py","graph.py","payment_request.py","controls.py"})
     if payment_planned_date in checks:
@@ -104,9 +110,21 @@ def verify_contract_dates(report, history, revision, read_text, read_original, r
 
     rebuilt = build_graph(docs, pages, attestations, amendments, read_original=read_original)
     texts = {(p["doc"],p["number"]):p["text"] for p in pages}
-    payment_request.attach(rebuilt, request, lambda d,n: texts[d,n], version=policy["version"],category_policy=category)
+    layouts = {(p["doc"],p["number"]):p["layer"] for p in pages}
+    payment_request.attach(rebuilt,request,lambda d,n:texts[d,n],version=policy["version"],category_policy=category,
+                           read_layout=lambda d,n:layouts[d,n])
     facts = {}
     for module in checks:
+        if module is payment_delivery_scope:
+            fields = {"invoice","invoice_id","subject","contract","contract_addendum","contract_id","base_contract_ref","buyer","seller"}
+            def scope_inputs(g):
+                return [g.get(module.KEY),g.get(payment_expenses.SOURCE_KEY),
+                        [f for f in g["facts"] if f["field"] in fields],
+                        [edge for edge in g["edges"] if edge["type"]=="payment_contract_basis"]]
+            if encode(scope_inputs(rebuilt)) != encode(scope_inputs(graph)):
+                raise ValueError("费用交付范围所据发票、合同原行或主体归属与提交原件不符。")
+            facts.update((f["id"],f) for f in graph["facts"] if f["field"] in fields)
+            continue
         if module is payment_categories:
             fields = {"invoice","invoice_id","subject","buyer","seller"}
             def invoice_fields(g):
@@ -164,7 +182,7 @@ def journal(store, case_id):
             pins = payment_categories.pins(db,case_id)
         if pins:
             result["expense_category_pins"] = pins
-        if pins or payment_service_period.requested(case["payment_request"]) or payment_planned_date.requested(case["payment_request"]):
+        if pins or any(m.requested(case["payment_request"]) for m in (payment_service_period,payment_planned_date,payment_delivery_scope)):
             result["documents"] = case["documents"]
     if case["supplement_of"]:
         result["supplement_of"] = case["supplement_of"]
@@ -242,7 +260,7 @@ def check_export_period(store, report, history, revision, pages):
                               lambda d: (store.files/case_id/d["id"]/("original"+d["ext"])).read_bytes(), read_revision,
                               read_layout=lambda d,n: pages[d,n]["layer"])
     except (ValueError,TypeError,KeyError,OSError,CaseError) as error:
-        subject = "费用类别" if payment_categories.KEY in report["graph"] else "合同日期"
+        subject = "费用类别或合同范围" if payment_delivery_scope.KEY in report["graph"] else "费用类别" if payment_categories.KEY in report["graph"] else "合同日期"
         raise CaseError(f"导出时核对{subject}原件及字段证据失败。{error}",409) from error
 
 

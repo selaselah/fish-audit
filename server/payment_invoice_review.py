@@ -14,6 +14,7 @@ from documents import prepare
 from field_sources import FieldSources
 from invoice_identity import InvoiceIdentities
 import payment_expenses as expenses
+import payment_delivery_scope as delivery_scope
 from payment_field_history import DIGEST, reading
 from payment_identity import PaymentIdentities, literal
 from payment_request import checksum
@@ -51,9 +52,12 @@ def check_request(db, case_id, expected):
 class InvoiceSources(FieldSources):
     layouts: dict = field(default_factory=dict)
     application_hash: str = ""
+    scope_guard: FieldSources | None = None
 
     def guard(self, db):
         super().guard(db)
+        if self.scope_guard:
+            self.scope_guard.guard(db)
         check_request(db, self.case_id, self.application_hash)
         try:
             for (doc,n), original in self.layouts.items():
@@ -148,6 +152,35 @@ def original_page(folder, doc, source, expected_text):
     return page
 
 
+def only_scope_annexes(db,case_id,report,expense,units):
+    """A linked annex can leave the invoice search only when its entire body is accounted for."""
+    graph=report["graph"]
+    finding=next((f for f in report["findings"] if f["rule"]=="F13" and f["delivery_scope"]["expense"]==expense),None)
+    if not finding or not units.issubset(finding["delivery_scope"]["annexes"]):
+        return False
+    pages=graph[delivery_scope.KEY]["pages"]
+    docs={d["id"]:d for d in graph["documents"]}
+    for unit in units:
+        doc=docs.get(unit,{})
+        records=[p for p in pages if p["unit"]==unit]
+        if doc.get("ext")!=".pdf" or doc["pages"]!=1 or len(records)!=1 or not records[0]["complete"]:
+            return False
+        stored=db.execute("SELECT text FROM pages WHERE case_id=? AND doc=? AND number=1",(case_id,unit)).fetchone()
+        if not stored or not isinstance(stored[0],str):
+            raise inconsistent()
+        texts=[literal(s) for s in stored[0].splitlines() if s.strip()]
+        titles=[i for i,s in enumerate(texts) if s in delivery_scope.ANNEX_TITLES]
+        if len(titles)!=1 or any(re.search(r"发票|票号|票据|收据|税额|税率|价税|含税金额|invoice|[0-9]{8}|[*•●■□…]",s,re.I) for s in texts):
+            return False
+        head=titles[0]
+        if head>1 or any(not re.fullmatch(r"[\u3400-\u9fffA-Za-z ·()（）]{1,100}",s) for s in texts[:head]):
+            return False
+        allowed={"buyer","seller","contract_id","parent","annex_id","include","exclude"}
+        if any(delivery_scope.labelled(s,())[0] not in allowed for s in texts[head+1:]):
+            return False
+    return True
+
+
 def resolve(store, case_id, rev, params):
     if (set(params) != PARAMS or not all(isinstance(v, str) for v in params.values())
             or not DIGEST.fullmatch(params["basis"]) or not EXPENSE.fullmatch(params["expense"])
@@ -176,8 +209,9 @@ def resolve(store, case_id, rev, params):
         if not COMPLETE.fullmatch(declared):
             return manual("本行缺少可整串核对的 8 位或 20 位票号，请查阅附件。")
         kinds = {unit for group in graph["documents_by_kind"].values() for unit in group}
-        if (any(d["id"] not in kinds for d in graph.get("audit_documents", graph["documents"]))
-                or any(g.get("quality") in {"section_unresolved","uncovered_title"} for g in graph.get("gaps", ()))):
+        unknown={d["id"] for d in graph.get("audit_documents",graph["documents"])}-kinds
+        if (any(g.get("quality") in {"section_unresolved","uncovered_title"} for g in graph.get("gaps", ()))
+                or unknown and not only_scope_annexes(db,case_id,report,params["expense"],unknown)):
             return manual("本版含待辨认的附件或合订页，请先核对原件归属。")
         if not pages or any(not p["readable"] or nodes[f'{p["doc"]}/p{p["page"]}'].get("clause_text_only") is not True for p in pages):
             return manual("本版发票含未定位或需看图的页面，请到附件逐页核对。")
@@ -239,6 +273,15 @@ def resolve(store, case_id, rev, params):
     inventory.layouts[source["doc"],source["page"]] = page["layer"]
     with store.connect() as db:
         db.execute("BEGIN")
+        if unknown:
+            if not only_scope_annexes(db,case_id,report,params["expense"],unknown):
+                raise inconsistent()
+            try:
+                docs,pin=store.period_signoff_inputs(db,case_id,rev,report,lambda d:(folder/d["id"]/("original"+d["ext"])).read_bytes())
+                checked=store.checked_signoff_files(db,case_id,rev,bundle["sha256"],report,docs,[],pin)
+                inventory.scope_guard=checked[0][0]
+            except (OSError,KeyError,TypeError,ValueError,CaseError) as error:
+                raise inconsistent() from error
         inventory.guard(db)
     return {**base, "kind": "located", "candidate": {"id": fact["id"], "value": fact["value"]},
             "source": {k:source[k] for k in ("doc", "page", "line", "quote", "value", "source_sha256", "page_sha256", "text_sha256")}

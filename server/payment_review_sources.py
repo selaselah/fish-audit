@@ -5,7 +5,9 @@ import re
 from functools import cached_property
 
 import payment_expenses
+import payment_delivery_scope as delivery_scope
 import payment_rows
+from payment_identity import literal
 from advance_guarantee import rectangles
 from config import CaseError
 from field_sources import check_cited_files
@@ -13,7 +15,7 @@ from field_sources import check_cited_files
 
 EXPENSE = re.compile(r"payment/expense/([1-9][0-9]{0,2})/[1-9][0-9]{0,2}")
 PAGE_OR_FIELD = re.compile(r"d[0-9]{2,8}/p[1-9][0-9]{0,7}(?:/(?:[ft][1-9][0-9]{0,7}|h[a-f0-9]{12}))?")
-REF = re.compile(r"(?:expense-item/d[0-9]{2,8}/p[1-9][0-9]{0,7}/l[1-9][0-9]{0,7}|"+PAGE_OR_FIELD.pattern+")")
+REF = re.compile(r"(?:(?:expense-item|delivery-scope)/d[0-9]{2,8}/p[1-9][0-9]{0,7}/l[1-9][0-9]{0,7}|"+PAGE_OR_FIELD.pattern+")")
 FINDING = re.compile(r"[A-Z][0-9]{2}-(?:[1-9][0-9]{0,7}|invalid)")
 MAX_SELECTED = 8
 
@@ -29,7 +31,7 @@ def requested(values):
     for point in values:
         if (not isinstance(point,dict) or not isinstance(point.get("ref"),str) or not REF.fullmatch(point["ref"])):
             raise CaseError("请选择本项检查可引用的原文。",400)
-        if point["ref"].startswith("expense-item/"):
+        if point["ref"].startswith(("expense-item/","delivery-scope/")):
             if set(point)!={"ref","expense"} or not isinstance(point["expense"],str) or not EXPENSE.fullmatch(point["expense"]):
                 raise CaseError("发票原行需要对应的付款费用行。",400)
         elif set(point)!={"ref"}:
@@ -54,12 +56,15 @@ class Originals:
         return self.rows if self.rows is not None else payment_rows.locations(self.report)
 
     @cached_property
+    def expense_review(self):
+        return payment_expenses.hierarchy(self.report,self.locations)
+
+    @cached_property
     def fees(self):
         ledger = self.graph.get(payment_expenses.SOURCE_KEY,{})
         if ledger.get("format")!=payment_expenses.FORMAT:
             return {}
-        review = payment_expenses.hierarchy(self.report,self.locations)
-        return {fee["key"]:(group["row"],fee) for group in (review or {}).get("groups",[]) for fee in group["lines"]}
+        return {fee["key"]:(group["row"],fee) for group in (self.expense_review or {}).get("groups",[]) for fee in group["lines"]}
 
     @cached_property
     def invoice_pages(self):
@@ -80,6 +85,8 @@ class Originals:
         row,fee = group
         if finding and finding["id"] not in fee["checks"]:
             return []
+        if finding and finding["rule"]=="F13":
+            return self.delivery(finding,row,fee)
         result = {}
         for s in fee["sources"]:
             doc,page = s["doc"],s["page"]
@@ -105,12 +112,68 @@ class Originals:
                 result[ref] = entry
         return list(result.values())
 
+    @cached_property
+    def delivery_lines(self):
+        return {delivery_scope.line_key(page,line):(page,line) for page in self.graph.get(delivery_scope.KEY,{}).get("pages",())
+                if page["native"] for line in page["lines"]}
+
+    def delivery(self,finding,row,fee):
+        meta=finding["delivery_scope"]
+        if (meta["expense"]!=fee["key"] or meta["recipient"]!="payment/recipient/"+row
+                or not {meta["recipient"],meta["expense"]}.issubset(finding["evidence"])):
+            raise CaseError("交付范围所据原行与本版收款人或费用不符。",409)
+        candidates=[]
+        origin=meta["invoice"]
+        if origin:
+            page=self.invoice_pages.get((origin["doc"],origin["page"]))
+            if origin["kind"]=="line":
+                original_line=next((s for s in (page or {}).get("lines",()) if s["line"]==origin["line"]),None)
+                matches=bool(original_line and original_line["quote"]==origin["quote"]
+                             and payment_expenses.read_row(original_line)[0]==literal(fee["description"])
+                             and self.graph[delivery_scope.KEY]["invoice_rects"].get(delivery_scope.line_key(origin,origin))==origin["rects"])
+            else:
+                fact=self.facts.get(origin.get("ref"),{})
+                native=fact.get("source_line") or {}
+                matches=(origin["kind"]=="fact" and fact.get("field")=="subject" and literal(fact["value"])==literal(fee["description"])
+                         and (fact["doc"],fact["page"],native.get("number"),native.get("text"),native.get("rects"))==
+                         (origin["doc"],origin["page"],origin["line"],origin["quote"],origin["rects"]))
+            if not matches:
+                raise CaseError("所引发票项目与本费用的票面原行不一致。",409)
+            candidates.append((page,origin,"invoice","发票项目"))
+        for section,refs in (("clause",meta["lines"]),("binding",meta["bindings"])):
+            for ref in refs:
+                record=self.delivery_lines.get(ref)
+                if not record:
+                    raise CaseError("本版合同原件未收录所引条款。",409)
+                page,line=record
+                annex=page["unit"] in meta["annexes"]
+                if page["unit"]!=meta["contract"] and not annex:
+                    raise CaseError("条款与本费用所据的合同或附件不一致。",409)
+                label="附件归属" if section=="binding" else "附件条款" if annex else "合同条款"
+                if section=="clause" and line["kind"] in {"version","additional_title"}:
+                    label="合同版本" if line["kind"]=="version" else "材料标题"
+                candidates.append((page,line,section,label))
+        result=[]
+        for page,line,section,label in candidates:
+            if not page or page["unit"] not in finding["scope"] or f"{page['doc']}/p{page['page']}" not in finding["evidence"]:
+                raise CaseError("费用依据未引用所选原页。",409)
+            base=self.page(page["doc"],page["page"])
+            node=self.nodes[f"{page['doc']}/p{page['page']}"]
+            if any(page[k]!=base[k] for k in ("source_sha256","page_sha256")) or node["layer"]!="text":
+                raise CaseError("费用交付范围页与已归档原件不符。",409)
+            if rectangles(line["rects"]):
+                result.append({**base,"kind":"delivery_scope_line","section":section,"label":label,
+                               "ref":"delivery-scope/"+delivery_scope.line_key(page,line),"expense":fee["key"],"payrow":row,
+                               "description":fee["description"],"line":line["line"],"quote":line["quote"],
+                               "rects":line["rects"],"text_sha256":node["text_sha256"]})
+        return result
+
     def choices(self, finding):
         result = {}
         owners = [row for row in self.locations if finding["id"] in row["checks"] or finding["id"] in row.get("terms",())]
         row = owners[0] if len(owners)==1 else None
         for ref in finding["evidence"]:
-            if ref.startswith("payment/expense/") and finding["rule"] in payment_expenses.INVOICE_RULES:
+            if ref.startswith("payment/expense/") and (finding["rule"] in payment_expenses.INVOICE_RULES or finding["rule"]=="F13"):
                 for entry in self.expense(ref,finding):
                     result[key(entry)] = entry
         for ref in finding["evidence"]:

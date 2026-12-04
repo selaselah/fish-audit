@@ -15,6 +15,7 @@ from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfgen import canvas
 
 import payment_request
+import payment_delivery_scope as delivery_scope
 import payment_review_log
 import payment_service_period as period
 import payment_planned_date as planned_dates
@@ -272,6 +273,8 @@ class ServicePeriodSignoffTests(unittest.TestCase):
         def hide_scan(files,report,journal):
             graph = report["graph"]
             graph["documents_by_kind"]["claim"] = ["d02"]
+            lookup={(p["doc"],p["number"]):p["layer"] for p in self.store.pages(self.case)}
+            graph[delivery_scope.KEY]=delivery_scope.sources(graph,lambda d,n:texts[d,n],lambda d,n:lookup[d,n])
             graph[period.KEY] = period.sources(graph,lambda d,n:texts[d,n])
             self.assertEqual([p["doc"] for p in graph[period.KEY]["pages"]],["d01"])
             report["findings"] = execute(graph,payment_request.PROFILE)
@@ -300,6 +303,8 @@ class ServicePeriodSignoffTests(unittest.TestCase):
             patched = "".join(lines[:-1])
             files[path] = patched.encode()
             next(n for n in graph["nodes"] if n["id"]=="d01/p1")["text_sha256"] = sha(files[path])
+            layer=self.store.pages(self.case)[0]["layer"]
+            graph[delivery_scope.KEY]=delivery_scope.sources(graph,lambda d,n:patched,lambda d,n:layer)
             graph[period.KEY] = period.sources(graph,lambda d,n:patched)
             report["findings"] = execute(graph,payment_request.PROFILE)
             self.assertEqual(next(f["status"] for f in report["findings"] if f["rule"]=="F10"),"ok")
@@ -378,9 +383,10 @@ class ServicePeriodSignoffTests(unittest.TestCase):
         self.peer(1,"return",f["id"])
         self.assertEqual(verify(self.export(2),True)[:2],(self.case,2))
 
-    def test_expenses_without_dates_keep_the_original_return_path(self):
+    def test_expenses_without_dates_recheck_only_the_applicable_originals_on_return(self):
         bundle = self.issue(dates=False)
         self.assertNotIn(period.KEY,bundle["report"]["graph"])
-        with patch("storage.verify_contract_dates",side_effect=AssertionError("unexpected period check")):
-            self.sign(1,"return")
+        self.assertIn(delivery_scope.KEY,bundle["report"]["graph"])
+        self.assertFalse(any(f["rule"]=="F10" for f in bundle["report"]["findings"]))
+        self.sign(1,"return")
         self.assertEqual(verify(self.export(1),True)[:2],(self.case,1))
