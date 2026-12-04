@@ -31,7 +31,7 @@ def declared_rows(graph, findings, facts, request):
     known = set(recipients)
     checks = defaultdict(list)
     for finding in findings:
-        if finding["rule"] in ("F02", "F03", "F04", "F05", "F06", "F07", "F08", "F09", "F10", "F11"):
+        if finding["rule"] in ("F02", "F03", "F04", "F05", "F06", "F07", "F08", "F09", "F10", "F11", "F12"):
             addressed = known.intersection(finding["evidence"])
             if len(addressed) == 1 or finding["rule"] == "F05":
                 for recipient in addressed:
@@ -76,7 +76,7 @@ def declared_rows(graph, findings, facts, request):
         for f in direct:
             if f["rule"]=="F11":
                 pages.update(dict.fromkeys(ref for ref in f["evidence"] if ref in deadline_pages and deadline_pages[ref] in f["scope"]))
-            if f["rule"] in ("F08", "F09"):
+            if f["rule"] in ("F08", "F09", "F12"):
                 pages.update(dict.fromkeys(ref for ref in f["evidence"] if ref in expense_pages and expense_pages[ref] in f["scope"]))
             if f["rule"]=="F10":
                 pages.update(dict.fromkeys(ref for ref in f["evidence"] if ref in period_pages and period_pages[ref] in f["scope"]))

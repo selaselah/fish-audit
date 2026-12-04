@@ -54,6 +54,27 @@ class EnterpriseFlow(unittest.TestCase):
         self.assertEqual(response.status_code,202,response.json)
         return response.json["id"]
 
+    def test_category_policy_is_finance_readable_and_only_its_own_finance_head_can_publish(self):
+        admin,wid,headers=self.register("category-admin")
+        other,other_wid,other_headers=self.register("category-outside")
+        endpoint=f"/api/w/{wid}/rules"
+        body={"revision":0,"entries":[{"item":"云端协作系统年度服务","category":"软件与技术服务"}]}
+        result=admin.put(endpoint+"/expense-categories",headers=headers,json=body)
+        self.assertEqual(result.status_code,200,result.json)
+        issued=result.json["expense_categories"]
+        self.assertEqual((issued["workspace"],issued["publisher"]["name"]),(wid,"category-admin"))
+        self.assertEqual(other.get(f"/api/w/{other_wid}/rules").json["expense_categories"]["entries"],[])
+        self.assertIn(other.put(endpoint+"/expense-categories",headers=other_headers,json=body).status_code,(403,404))
+        for role in ("auditor","employee","legal"):
+            token=admin.post(f"/api/workspaces/{wid}/invites",headers=headers,json={"role":role}).json["token"]
+            member,_,csrf=self.register("category-"+role,invite=token)
+            self.assertEqual(member.put(endpoint+"/expense-categories",headers=csrf,json={"revision":1,"entries":[]}).status_code,403)
+            data=member.get(endpoint)
+            if role=="auditor":
+                self.assertEqual(data.json["expense_categories"],issued)
+            else:
+                self.assertEqual(data.status_code,403)
+
     def test_auditor_can_read_all_rules_and_only_workspace_admin_can_edit(self):
         admin, wid, headers = self.register("rules-admin")
         token = admin.post(f"/api/workspaces/{wid}/invites", headers=headers, json={"role": "auditor"}).json["token"]

@@ -15,6 +15,8 @@ import payment_request
 import payment_review_log
 import payment_service_period
 import payment_planned_date
+import payment_categories
+import payment_expenses
 from cn_workdays import SOURCE as WORKDAY_NOTICE, SOURCE_KEY as WORKDAY_KEY
 from peer_review import journal_decision, verify_referrals, verify_review
 from protocol import canonical as encode
@@ -23,7 +25,7 @@ from protocol import canonical as encode
 def contract_date_checks(report, request=None):
     graph = report["graph"]
     modules = []
-    for module,rule in ((payment_service_period,"F10"),(payment_planned_date,"F11")):
+    for module,rule in ((payment_service_period,"F10"),(payment_planned_date,"F11"),(payment_categories,"F12")):
         current = report.get("policy",{}).get("version","") >= module.SINCE
         required = (current or rule=="F10" or module.__name__+".py" in report.get("policy",{}).get("code_sha256",{}))
         applies = required and (module.requested(request) or module.requested(graph.get("payment_request")))
@@ -50,7 +52,9 @@ def verify_contract_dates(report, history, revision, read_text, read_original, r
     payment_request.verify(graph, request, policy["version"], findings=report["findings"], read_text=read_text)
     checks = contract_date_checks(report, request)
     required_methods = {"evidence.py", *(module.__name__+".py" for module in checks)}
-    subject = "费用服务期" if payment_service_period in checks else "计划付款日"
+    subject = "费用服务期" if payment_service_period in checks else "计划付款日" if payment_planned_date in checks else "费用类别"
+    if payment_categories in checks:
+        required_methods.update({"payment_expenses.py","payment_identity.py","graph.py","payment_request.py","controls.py"})
     if payment_planned_date in checks:
         required_methods.update({"cn_workdays.py","payment_windows.py","payment_identity.py","graph.py","performance.py","payment_request.py","controls.py"})
         if any("source/"+WORKDAY_KEY in f["evidence"] for f in report["findings"] if f["rule"]=="F11"):
@@ -59,6 +63,8 @@ def verify_contract_dates(report, history, revision, read_text, read_original, r
     if not policy.get("archived_methods") or not required_methods <= policy["code_sha256"].keys():
         raise ValueError(f"{subject}底稿缺少出具时的规则源码。")
     source_revision = report.get("peer_review", {}).get("source_rev", revision)
+    category = graph.get(payment_categories.KEY)
+    payment_categories.verify_pin(report,history.get("workspace"),history.get("expense_category_pins",[]),revision)
     attestations = {a["fact"]: {k:v for k,v in a.items() if k != "seq"}
                     for a in history["attestations"] if a["rev"] < source_revision}
     amendments = [a for a in history["amendments"] if a["rev"] < source_revision]
@@ -98,9 +104,18 @@ def verify_contract_dates(report, history, revision, read_text, read_original, r
 
     rebuilt = build_graph(docs, pages, attestations, amendments, read_original=read_original)
     texts = {(p["doc"],p["number"]):p["text"] for p in pages}
-    payment_request.attach(rebuilt, request, lambda d,n: texts[d,n], version=policy["version"])
+    payment_request.attach(rebuilt, request, lambda d,n: texts[d,n], version=policy["version"],category_policy=category)
     facts = {}
     for module in checks:
+        if module is payment_categories:
+            fields = {"invoice","invoice_id","subject","buyer","seller"}
+            def invoice_fields(g):
+                return [f for f in g["facts"] if f["field"] in fields]
+            if (encode(rebuilt.get(payment_expenses.SOURCE_KEY)) != encode(graph.get(payment_expenses.SOURCE_KEY))
+                    or encode(invoice_fields(rebuilt)) != encode(invoice_fields(graph))):
+                raise ValueError("费用类别的发票原行、购销双方或原页字段与出具时不一致。")
+            facts.update((f["id"],f) for f in invoice_fields(graph))
+            continue
         ledger = rebuilt[module.KEY]
         cited = {(p["doc"],p["page"]) for p in ledger["pages"]}
         fields = (payment_planned_date.FIELDS if module is payment_planned_date else
@@ -145,7 +160,11 @@ def journal(store, case_id):
             "attestations":case["attestations"], "amendments":case["amendments"]}
     if case.get("payment_request"):
         result.update(payment_request=case["payment_request"],submitter_name=case["submitter_name"],submitter_department=case["submitter_department"])
-        if payment_service_period.requested(case["payment_request"]) or payment_planned_date.requested(case["payment_request"]):
+        with store.connect() as db:
+            pins = payment_categories.pins(db,case_id)
+        if pins:
+            result["expense_category_pins"] = pins
+        if pins or payment_service_period.requested(case["payment_request"]) or payment_planned_date.requested(case["payment_request"]):
             result["documents"] = case["documents"]
     if case["supplement_of"]:
         result["supplement_of"] = case["supplement_of"]
@@ -280,6 +299,7 @@ def export_bundle(store, case_id, revision, stream):
 
         write("report.json", raw_report, bundle["sha256"])
         history = journal(store,case_id)
+        payment_categories.verify_pin(report,history["workspace"],history.get("expense_category_pins",[]),revision)
         write("journal.json", encode(history).encode())
         if report["graph"].get("payment_request"):
             with store.connect() as db:

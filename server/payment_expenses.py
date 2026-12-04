@@ -12,7 +12,7 @@ RULES = {
     "F08": ("费用项目与发票对应", "按所填票号、购销双方及票面费用项目核对本项费用。"),
     "F09": ("费用行含税金额", "将本次填报金额与唯一对应的发票项目人民币含税金额逐分比较。少付须核实分期或部分付款。"),
 }
-INVOICE_RULES = {"F08", "F09"}
+INVOICE_RULES = {"F08", "F09", "F12"}
 DIRECT = INVOICE_RULES | {"F10"}
 SOURCE_KEY = "payment_expense_sources"
 FORMAT = "invoice-expense-lines/1"
@@ -257,7 +257,8 @@ def hierarchy(report, rows):
     pages = (graph.get(SOURCE_KEY) or {}).get("pages", [])
     assigned, groups = set(), []
     for i, (recipient, location) in enumerate(zip(request["recipients"], rows), 1):
-        common = [k for k in dict.fromkeys([*location["checks"], *location.get("terms",[])]) if findings[k]["rule"] not in DIRECT]
+        common = [k for k in dict.fromkeys([*location["checks"], *location.get("terms",[])]) if findings[k]["rule"] not in DIRECT
+                  or findings[k]["rule"]=="F12" and not findings[k]["fee_category"]["expense"]]
         lines = []
         for j, item in enumerate(recipient.get("expenses", []), 1):
             key = expense_id(i,j)

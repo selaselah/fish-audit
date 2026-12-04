@@ -85,8 +85,9 @@ const itemized=process.argv.includes('--itemized-payment'),itemizedTeam=process.
 const fieldHistory=(itemized || itemizedTeam) && process.argv.includes('--corrections');
 const servicePeriod=(itemized || itemizedTeam) && process.argv.includes('--service-period');
 const plannedDate=(itemized || itemizedTeam) && process.argv.includes('--planned-date');
-const dateMode=plannedDate?'--planned-date':servicePeriod?'--service-period':null;
-const periodFixtureEnv=dateMode?{OPENAI_API_KEY:'offline-regression',PYTHONDONTWRITEBYTECODE:'1',AUDIT_DATA_DIR:join(scratch,'data')}:{};
+const feeCategory=(itemized || itemizedTeam) && process.argv.includes('--fee-category');
+const fixtureMode=feeCategory?'--fee-category':plannedDate?'--planned-date':servicePeriod?'--service-period':null;
+const periodFixtureEnv=fixtureMode?{OPENAI_API_KEY:'offline-regression',PYTHONDONTWRITEBYTECODE:'1',AUDIT_DATA_DIR:join(scratch,'data')}:{};
 const walkthroughTeam=process.argv.includes('--walkthrough-team');
 const publicPurchase=process.argv.includes('--public-purchase-preview');
 const publicPeriod=process.argv.includes('--public-guarantee-period');
@@ -249,9 +250,9 @@ try {
   let walkthroughCase,pointWorkspace,manyRows,itemizedCase;
   if (itemized || itemizedTeam) {
     const args=['frontend/tests/itemized-fixture.py',join(scratch,'data')];
-    if(dateMode) {
+    if(fixtureMode) {
       assert.ok(!seeded && root==='http://127.0.0.1:'+port && ![8000,8010].includes(port));
-      args.push(dateMode);
+      args.push(fixtureMode);
     }
     if(process.argv.includes('--inspection')) args.push('--inspection');
     if(fieldHistory) args.push('--corrections');
@@ -267,8 +268,8 @@ try {
     if (walkthroughLocal) ({case:walkthroughCase,many_rows:manyRows}=JSON.parse(result));
     else pointWorkspace=JSON.parse(result);
   }
-  const serverArgs=dateMode || fieldHistory?['frontend/tests/itemized-fixture.py',join(scratch,'data'),
-    dateMode || '--corrections','--serve']:['server/main.py'];
+  const serverArgs=fixtureMode || fieldHistory?['frontend/tests/itemized-fixture.py',join(scratch,'data'),
+    fixtureMode || '--corrections','--serve']:['server/main.py'];
   if (!seeded) start(process.env.AUDIT_PYTHON || 'server/.venv/bin/python', serverArgs, {...process.env,...periodFixtureEnv,
     PORT:String(port), AUDIT_BIND:'127.0.0.1', AUDIT_ACCESS_MODE:walkthroughLocal || itemized || companyLocal?'local':'saas', AUDIT_PUBLIC_ORIGIN:walkthroughLocal || itemized || companyLocal?'':root,
     AUDIT_DATA_DIR:join(scratch, 'data')});
@@ -331,6 +332,9 @@ try {
     assert.ok(!seeded && !['8000','8010'].includes(new URL(root).port));
     const {checkCompanySystems}=await import('./company-systems.mjs');
     await checkCompanySystems({root,call,evaluate,wait},companyTeam);
+  } else if (feeCategory) {
+    const {checkCategories}=await import('./payment-categories.mjs');
+    await checkCategories({root,call,evaluate,wait,scratch},itemizedCase);
   } else if (plannedDate) {
     const {checkPlannedDate}=await import('./payment-planned-date.mjs');
     await checkPlannedDate({root,call,evaluate,wait,scratch},itemizedCase);

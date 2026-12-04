@@ -19,16 +19,17 @@ PAYER, SELLER, INVOICE = "青禾演练采购中心", "云桥演练设备中心",
 PRINTED = ["项目名称 | 数量 | 含税金额（人民币元）", "设备款 | 1 台 | 4,000.00", "安装费 | 1 项 | 900.00"]
 
 
-def paper(*, printed=PRINTED, items=None, total="5200", seller=SELLER, image=False, legacy=False, hashes=("1"*64,"2"*64)):
+def paper(*, printed=PRINTED, items=None, total="5200", seller=SELLER, image=False, legacy=False, hashes=("1"*64,"2"*64),
+          application=None, category_policy=None, extra_facts=(), version=None):
     declared = [{"description":"设备款","amount":"4000","invoice_id":INVOICE},
                 {"description":"安装费","amount":"1200","invoice_id":INVOICE}] if items is None else items
     payee = {"name":SELLER, "amount":total, "reference":"YL-23119"}
     if not legacy:
         payee["expenses"] = declared
-    request = normalize({"payer":PAYER,"currency":"CNY","total":total,"recipients":[payee]})
+    request = normalize({"payer":PAYER,"currency":"CNY","total":total,"recipients":[payee],"application":application or {}})
     facts = [("invoice","采购发票","采购发票"), ("invoice_id",INVOICE,"发票号码："+INVOICE),
              ("buyer",PAYER,"购方："+PAYER), ("seller",seller,"销方："+seller),
-             ("contract_id","YL-23119","合同编号：YL-23119"), ("total","4900.00","含税总额：4900.00")]
+             ("contract_id","YL-23119","合同编号：YL-23119"), ("total","4900.00","含税总额：4900.00"),*extra_facts]
     raw = "\n".join([f[2] for f in facts]+list(printed))
     data = {"facts":[{"field":f,"value":v,"quote":q,"region":"top"} for f,v,q in facts],"quality":"readable"}
     doc = {"id":"d01","name":"合成发票.pdf","ext":".pdf","sha256":hashes[0]}
@@ -36,7 +37,7 @@ def paper(*, printed=PRINTED, items=None, total="5200", seller=SELLER, image=Fal
             "layer":{"type":"image" if image else "text","lines":{str(n):[[.1,.1,.5,.2]] for n in range(1,len(raw.splitlines())+1)}}}
     graph = build_graph([doc],[page],{})
     graph["profile"] = PROFILE
-    attach(graph,request,lambda d,p:raw)
+    attach(graph,request,lambda d,p:raw,version=version,category_policy=category_policy)
     report = {"graph":graph,"findings":execute(graph,PROFILE)}
     return request, report, raw
 

@@ -81,6 +81,7 @@ from work_progress import checkpoints, install as install_progress, set_activity
 from workbench import prepare_index, project
 import payment_request as payment_instructions
 import payment_review_log
+import payment_categories
 import payment_review_sources
 import payment_expense_period
 import payment_service_period
@@ -126,6 +127,7 @@ def period_inputs(db, case_id, revision):
                "attestations":[source_row(r) for r in db.execute("""SELECT fact,decision,reviewer,actor,note,time,rev,source_check
                     FROM attestations WHERE case_id=? AND rev<? ORDER BY seq""",(case_id,revision))],
                "amendments":[a for a in Store.amendment_rows(db,case_id) if a["rev"] < revision]}
+    history["expense_category_pins"] = payment_categories.pins(db,case_id,revision)
     return docs, pages, history
 
 
@@ -198,6 +200,11 @@ class Store:
                 CREATE TABLE IF NOT EXISTS workspace_rules(
                     workspace TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, basis TEXT NOT NULL,
                     revision INTEGER NOT NULL, PRIMARY KEY(workspace,id));
+                CREATE TABLE IF NOT EXISTS expense_category_policies(
+                    workspace TEXT NOT NULL, revision INTEGER NOT NULL, content TEXT NOT NULL, PRIMARY KEY(workspace,revision));
+                CREATE TABLE IF NOT EXISTS case_category_policies(
+                    case_id TEXT NOT NULL REFERENCES cases(id), rev INTEGER NOT NULL, policy_rev INTEGER NOT NULL,
+                    sha256 TEXT NOT NULL, PRIMARY KEY(case_id,rev));
                 CREATE TABLE IF NOT EXISTS cases(
                     id TEXT PRIMARY KEY, title TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL,
                     status TEXT NOT NULL, stage TEXT NOT NULL, progress INTEGER NOT NULL, message TEXT NOT NULL,
@@ -520,7 +527,15 @@ class Store:
 
     def save_report(self, case_id, report, digest, methods):
         with self.connect(True) as db:
-            revision = db.execute("SELECT rev FROM cases WHERE id=?", (case_id,)).fetchone()["rev"] + 1
+            case = db.execute("SELECT rev,workspace FROM cases WHERE id=?", (case_id,)).fetchone()
+            revision = case["rev"] + 1
+            category = report["graph"].get(payment_categories.KEY)
+            if category is not None:
+                published = payment_categories.published(db, case["workspace"], category["revision"])
+                if encode(category) != encode(published):
+                    raise ValueError("本版底稿的费用归类表与所属企业的发布原文不符。")
+                db.execute("INSERT INTO case_category_policies VALUES(?,?,?,?)",
+                           (case_id,revision,published["revision"],published["sha256"]))
             now = stamp()
             db.executemany("INSERT OR IGNORE INTO method_sources VALUES(?,?)",
                            [(report["policy"]["code_sha256"][name], contents) for name, contents in methods.items()])
@@ -864,7 +879,7 @@ class Store:
         with self.connect() as db:
             db.execute("BEGIN")
             authorize_case_write(db,case_id,actor)
-            row = db.execute("""SELECT r.content,r.hash,r.created,c.profile,c.payment_request FROM cases c JOIN reports r ON r.case_id=c.id AND r.rev=c.rev
+            row = db.execute("""SELECT r.content,r.hash,r.created,c.profile,c.workspace,c.payment_request FROM cases c JOIN reports r ON r.case_id=c.id AND r.rev=c.rev
                               WHERE c.id=? AND c.rev=? AND c.status=?""",
                              (case_id,revision,"in_review" if peer else "ready")).fetchone()
             if row is None:
@@ -873,6 +888,7 @@ class Store:
                 return None
             try:
                 paper = json.loads(row["content"])
+                payment_categories.verify_pin(paper, row["workspace"], payment_categories.pins(db,case_id,revision), revision)
                 active = has_contract_dates(paper, json.loads(row["payment_request"] or "null"))
             except (ValueError,KeyError,TypeError) as error:
                 raise CaseError("待签收底稿或付款申请原记录损坏。",409) from error

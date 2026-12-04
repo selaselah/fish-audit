@@ -4,15 +4,15 @@ const PaymentExpenses = (() => {
   const money=value=>'¥'+PaymentApplication.display(PaymentApplication.cents(value));
   const verdict={pass:'相符',review:'待核验',reject:'发现问题'};
   const severity={ok:'相符',missing:'待补证',risk:'风险',issue:'问题'};
-  const invoiceRules=new Set(['F08','F09']);
+  const invoiceRules=new Set(['F08','F09','F12']);
   const isExpenseRule=rule=>invoiceRules.has(rule) || rule==='F10';
   let nextPeriodId=0;
 
   function periodEditor(item) {
     const fields=box('expense-period-fields');
     fields.id='expense-service-period-'+(++nextPeriodId);
-    fields.setAttribute('role','group');fields.setAttribute('aria-label','费用服务期间');
-    const toggle=action('服务期间',()=>expand(fields.hidden),'text-button expense-period-toggle');
+    fields.setAttribute('role','group');fields.setAttribute('aria-label','费用类别与服务期间');
+    const toggle=action('类别与期间',()=>expand(fields.hidden),'text-button expense-period-toggle');
     toggle.append(glyph('chevron-down'));toggle.setAttribute('aria-controls',fields.id);
     function expand(open) {
       fields.hidden=!open;toggle.setAttribute('aria-expanded',String(open));
@@ -26,6 +26,9 @@ const PaymentExpenses = (() => {
       });
       field.append(input);fields.append(field);return input;
     }
+    const label=el('label','本行费用类别'), category=el('input');
+    category.maxLength=120;category.dataset.expenseField='category';category.value=item.category || '';
+    category.placeholder='沿用整单类别';label.append(category);fields.append(label);
     const start=date('service_start','服务起日'), end=date('service_end','服务止日');
     const copy=action('使用申请费用期间',()=>{
       start.value=$('[data-application=period_start]').value;
@@ -34,9 +37,9 @@ const PaymentExpenses = (() => {
     },'text-button expense-copy-period');
     function sync() {
       PaymentApplication.period(start,end);
-      const filled=Boolean(start.value || end.value);
+      const filled=Boolean(category.value || start.value || end.value);
       toggle.dataset.filled=String(filled);
-      toggle.title=filled?(start.value || '未填起日')+' 至 '+(end.value || '未填止日'):'服务期间（选填）';
+      toggle.title=[category.value,start.value || end.value?(start.value || '未填起日')+' 至 '+(end.value || '未填止日'):''].filter(Boolean).join(' · ') || '本行费用类别与服务期间（选填）';
     }
     fields.append(copy);fields.addEventListener('input',sync);
     expand(false);sync();
@@ -120,9 +123,11 @@ const PaymentExpenses = (() => {
       for (const line of g.lines) {
         const tr=body.insertRow(), th=el('th');th.scope='row';tr.dataset.expenseRow=line.key;
         const fee=request.recipients[Number(g.row)-1]?.expenses?.[line.number-1];
-        if (fee?.service_start || fee?.service_end) {
-          const period=fold(line.description,el('small','服务期间 · '+(fee.service_start || '未填起日')+' 至 '+(fee.service_end || '未填止日')));
-          period.className='expense-sheet-period';th.append(period);
+        if (fee?.category || fee?.service_start || fee?.service_end) {
+          const details=fold(line.description);
+          if (fee.category) details.append(el('small','本行费用类别 · '+fee.category));
+          if (fee.service_start || fee.service_end) details.append(el('small','服务期间 · '+(fee.service_start || '未填起日')+' 至 '+(fee.service_end || '未填止日')));
+          details.className='expense-sheet-period';th.append(details);
         } else th.textContent=line.description;
         tr.append(th);tr.insertCell().textContent=g.name;tr.insertCell().textContent=money(line.amount);
         const last=tr.insertCell();
@@ -167,11 +172,13 @@ const PaymentExpenses = (() => {
     const group=bundle.expense_review?.groups.find(group=>group.row===payrow);
     const fee=group?.lines.find(item=>item.key===expense);
     if (!fee || !report.findings.some(f=>invoiceRules.has(f.rule) && fee.checks.includes(f.id) &&
-      (expense_rule==null || f.id===expense_rule && f.evidence.includes(doc+'/p'+page)))) return null;
+      (expense_rule==null || f.id===expense_rule && f.evidence.includes(doc+'/p'+page) && (f.rule!=='F12' ||
+        f.fee_category?.origin?.kind==='line' && f.fee_category.origin.doc===doc && f.fee_category.origin.page===page &&
+        [f.fee_category.origin.line,f.fee_category.origin.header_line].includes(line))))) return null;
     const source=fee.sources?.find(s=>s.doc===doc && s.page===page && (s.line===line || s.header_line===line));
     const file=report.graph.documents.find(d=>d.id===doc);
     if (!source || !file) return null;
-    const header=source.header_line===line, label=header?'金额表头':'费用项目原行';
+    const header=source.header_line===line, label=header?(expense_rule?.startsWith('F12-')?'项目表头':'金额表头'):'费用项目原行';
     const call=report.calls.pages.find(p=>p.doc===doc && p.page===page);
     return {doc:file,page,rawLine:line,ref:raw_ref,quote:header?source.header_quote:source.quote,
       rects:call?.payment_expense_rects?.[String(line)] || [],label,option:label+' · 第 '+line+' 行',
@@ -198,7 +205,7 @@ const PaymentExpenses = (() => {
       button.setAttribute('aria-haspopup','dialog');return button;
     }
     const links=box('expense-source-actions',jump(source.line,'发票原行'));
-    if (source.header_quote) links.append(jump(source.header_line,'金额表头'));
+    if (source.header_quote) links.append(jump(source.header_line,rule?.startsWith('F12-')?'项目表头':'金额表头'));
     const file=el('small',(doc?.name || '发票')+' · 第 '+source.page+' 页','expense-source-file');
     return box('expense-original',file,el('blockquote',source.quote),links);
   }
@@ -208,6 +215,19 @@ const PaymentExpenses = (() => {
   }
   function ruleSources(ctx,f,showAmount=false) {
     if (!invoiceRules.has(f.rule)) return [];
+    if (f.rule==='F12') {
+      const pane=ExpenseCategories.comparison(ctx.bundle,f);
+      if (!pane) return [];
+      const proof=f.fee_category.origin, owner=PaymentInspection.findingExpense(ctx.bundle,f);
+      if (proof?.kind==='line' && owner) {
+        const src=owner.fee.sources.find(s=>s.doc===proof.doc && s.page===proof.page && s.line===proof.line);
+        if (src) pane.append(original(ctx,src,owner.group,owner.fee,f.id));
+      } else if (proof?.kind==='fact' && ctx.index.facts.has(proof.ref)) {
+        const doc=ctx.index.documents.get(proof.doc), query=new URLSearchParams({rev:ctx.bundle.rev,fact:proof.ref});
+        pane.append(el('blockquote',proof.quote),Team.paperLink((doc?.name || '发票')+' · 第 '+proof.page+' 页',ctx.id,'text-button',query));
+      }
+      return [pane];
+    }
     for (const group of ctx.bundle.expense_review?.groups || []) {
       const line=group.lines.find(item=>item.checks.includes(f.id));
       if (line) {

@@ -11,6 +11,7 @@ from decimal import Decimal
 import payment_identity
 import payment_expense_period
 import payment_expenses
+import payment_categories
 import payment_service_period
 import payment_planned_date
 
@@ -32,6 +33,7 @@ RULES = {
     "F06": payment_expense_period.RULE,
     "F10": payment_service_period.RULE,
     "F11": payment_planned_date.RULE,
+    "F12": payment_categories.RULE,
     **payment_expenses.RULES,
 }
 MONEY = re.compile(r"(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?")
@@ -105,12 +107,15 @@ def normalize(raw):
         if items:
             normalized = []
             for item in items:
-                if not isinstance(item,dict) or not {"description","amount"}<=item.keys() or item.keys()-{"description","amount","invoice_id","service_start","service_end"}:
+                if not isinstance(item,dict) or not {"description","amount"}<=item.keys() or item.keys()-{"description","amount","invoice_id","service_start","service_end","category"}:
                     raise ValueError("每条费用明细须填写费用项目和金额。")
                 line = {"description":name(item["description"],"费用项目"), "amount":amount(item["amount"])}
                 number = name(item.get("invoice_id",""),"费用行发票号码",required=False)
                 if number:
                     line["invoice_id"] = number
+                category = name(item.get("category",""),"费用行申报类别",required=False)
+                if category:
+                    line["category"] = category
                 for field,label in (("service_start","服务起日"),("service_end","服务止日")):
                     value=name(item.get(field,""),label,required=False)
                     if value:
@@ -186,7 +191,7 @@ def entries(request):
         for number,item in enumerate(row.get("expenses",[]),1):
             ref=payment_expenses.expense_id(index,number)
             nodes.append({"id":ref,"type":"payment_expense","label":item["description"],"amount":item["amount"],"recipient":index,"line":number,
-                          **{k:item[k] for k in ("service_start","service_end") if k in item}})
+                          **{k:item[k] for k in ("service_start","service_end","category") if k in item}})
             edges.append({"from":ident,"to":ref,"type":"itemizes_payment","evidence":[ident,ref]})
     return nodes,edges
 
@@ -235,7 +240,7 @@ def contract_links(graph, request, identities):
     return links
 
 
-def attach(graph,request,read_text=None,*,version=None):
+def attach(graph,request,read_text=None,*,version=None,category_policy=None):
     graph["payment_request"]=request
     graph["payment_request_sha256"]=checksum(request)
     nodes,edges=entries(request)
@@ -247,6 +252,8 @@ def attach(graph,request,read_text=None,*,version=None):
     graph["edges"].extend(shared_account_edges(shared_accounts(request)))
     if any(row.get("expenses") for row in request["recipients"]):
         graph[payment_expenses.SOURCE_KEY] = payment_expenses.sources(graph,read_text)
+    if payment_categories.applicable(request,category_policy) and (version is None or version>=payment_categories.SINCE):
+        graph[payment_categories.KEY] = category_policy if category_policy is not None else payment_categories.snapshot("local")
     if payment_expense_period.requested(request):
         graph[payment_expense_period.KEY]=payment_expense_period.sources(graph,read_text)
     if payment_planned_date.requested(request) and (version is None or version>=payment_planned_date.SINCE):
@@ -256,6 +263,7 @@ def attach(graph,request,read_text=None,*,version=None):
 
 
 def verify(graph,request,version="",*,signing=False,findings=None,read_text=None):
+    payment_categories.verify(graph,findings,version)
     payment_planned_date.verify(graph,findings,version,read_text)
     if request!=graph.get("payment_request"):
         raise ValueError("签收所据付款申请与提单原记录不一致。")

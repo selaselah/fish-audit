@@ -5,6 +5,7 @@ import json
 import payment_review_log
 import payment_expense_period
 import payment_expenses
+import payment_categories
 import payment_service_period
 import payment_planned_date
 import tempfile
@@ -285,14 +286,16 @@ def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,
     def page_text(doc, page):
         return bundle.read(f"{page_dir}/{doc}/{page}.txt").decode()
     graph=report["graph"]
+    if journal is not None:
+        payment_categories.verify_pin(report,journal.get("workspace"),journal.get("expense_category_pins",[]),revision)
     def read_original(doc):
         path = originals[doc["id"]] if originals is not None else "originals/" + doc["id"] + doc["ext"]
         return bundle.read(path)
     if has_contract_dates(report, (journal or {}).get("payment_request")):
         require(journal is not None and type(revision) is int, "费用服务期缺少提单或出具时的核图日志")
         docs = graph["documents"]
-        if payment_planned_date.KEY in graph:
-            require(journal.get("documents")==docs, "计划付款日缺少受理时的原件清单")
+        if payment_planned_date.KEY in graph or payment_categories.KEY in graph:
+            require(journal.get("documents")==docs, "付款底稿缺少受理时的原件清单")
         paths = originals or {d["id"]:"originals/"+d["id"]+d["ext"] for d in docs}
         local = folder+"originals/"
         require({p for p in hashes if p.startswith(local)} == {p for p in paths.values() if p.startswith(local)},

@@ -86,6 +86,10 @@ class Originals:
             page_id = f"{doc}/p{page}"
             if finding and page_id not in finding["evidence"]:
                 continue
+            if finding and finding["rule"] == "F12":
+                origin = finding["fee_category"]["origin"] or {}
+                if (origin.get("kind"),origin.get("doc"),origin.get("page"),origin.get("line")) != ("line",doc,page,s["line"]):
+                    continue
             base = self.page(doc,page)
             issued = self.invoice_pages.get((doc,page),{})
             if any(issued.get(k)!=base[k] for k in ("source_sha256","page_sha256")):

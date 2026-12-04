@@ -97,6 +97,10 @@ const RuleCatalog = (() => {
       release.append(box('catalog-module-list',el('strong','业务模块'),modules));
     }
     const toolbar=box('catalog-toolbar',modes,profiles.length?release:el('span',version.textContent,'catalog-release'));
+    if (workspace?.expense_categories) toolbar.append(action('费用归类表',()=>{
+      mode='rule';selected='F12';sourceKey=null;filter.value='';populate();address();
+      detail.querySelector('.category-policy')?.scrollIntoView({block:'nearest'});
+    },'category-shortcut'));
     if (create) toolbar.append(create);
     const filter=el('input'); filter.type='search'; filter.placeholder='搜编号、关键词或条文';
     filter.setAttribute('aria-label','检索当前目录'); filter.maxLength=120; filter.value=(params.get('q') || '').slice(0,120);
@@ -188,6 +192,18 @@ const RuleCatalog = (() => {
         const controls=box('catalog-rule-actions',action('编辑',()=>edit(rule),'catalog-edit-rule'));
         if (rule.manual) controls.append(action('删除',()=>confirmDelete(rule),'catalog-delete-rule'));
         detail.append(controls);
+      }
+      if (row.key==='F12' && workspace?.expense_categories) {
+        detail.append(ExpenseCategories.catalog(workspace.expense_categories,canManage,async (revision,entries)=>{
+          const result=await api(ruleUrl+'/expense-categories',{method:'PUT',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({revision,entries})});
+          workspace.expense_categories=result.expense_categories;
+          return result.expense_categories;
+        },async ()=>{
+          const latest=await api(ruleUrl);
+          workspace.expense_categories=latest.expense_categories;
+          return latest.expense_categories;
+        }));
       }
       const entries=(mappings[row.key] || []).filter(id=>sources[id]).map(id=>[id,sources[id]]);
       if (entries.length) detail.append(sourceChooser(entries,null,sourceKey,key=>{sourceKey=key;address();}));

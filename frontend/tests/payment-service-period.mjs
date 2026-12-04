@@ -42,6 +42,7 @@ async function login(ctx,role,wid) {
   const credentials={login:'expense-'+role,password:'synthetic-expenses-17'};
   const session=await ctx.evaluate('post("/api/auth/login",'+js(credentials)+')');
   assert.ok(session.workspaces.some(w=>w.id===wid && w.role===role),'fixture account in the expected workspace');
+  await ctx.evaluate('Team.load()');
 }
 
 export async function submitPayment(ctx,{workspace,files,request,title}) {
@@ -50,7 +51,7 @@ export async function submitPayment(ctx,{workspace,files,request,title}) {
   if(workspace) {
     await login(ctx,'employee',workspace);
     await call('Page.navigate',{url:root+'/app#w/'+workspace+'/my-payments'});
-    await call('Page.reload',{ignoreCache:true});
+    await wait('Team.route().page==="my-payments" && Team.current?.role==="employee"','employee payment desk');
     await click('#nav-apply');
   } else {
     await call('Page.navigate',{url:root+'/app#desk'});
@@ -64,6 +65,10 @@ export async function submitPayment(ctx,{workspace,files,request,title}) {
   await fill('#payment-total',request.total);
   if(request.application?.planned_on) {
     await fill('[data-application="planned_on"]',request.application.planned_on);
+  }
+  if(request.application?.category) {
+    if(!await evaluate(q('#application-details')+'.open')) await click('#application-details > summary');
+    await fill('[data-application="category"]',request.application.category);
   }
   await click('#payment-expense-entry > summary');
   for(const [i,payee] of request.recipients.entries()) {

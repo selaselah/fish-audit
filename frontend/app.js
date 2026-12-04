@@ -1010,6 +1010,12 @@ function findingTitle(item) {
 function findingDetails(item,rowScope,sources) {
   const detail=el('p',item.detail,'finding-detail'), basis=el('p','执行依据 · '+item.basis,'muted');
   const node=box('finding-body');
+  const category=sources.find(source=>source.matches('.category-comparison'));
+  if (category) {
+    node.append(category,...(item.status==='missing'?[detail]:[]),...sources.filter(source=>source!==category),
+      fold('核对说明',...(item.status==='missing'?[]:[detail]),basis));
+    return finishFinding(item,node);
+  }
   if (sources.some(source=>source.matches('.expense-period-comparison,.planned-date-comparison'))) {
     node.append(...sources,fold('核对说明',detail,basis));
     return finishFinding(item,node);

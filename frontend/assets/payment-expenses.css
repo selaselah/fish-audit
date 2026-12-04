@@ -9,9 +9,18 @@
 .expense-period-toggle { display:inline-flex; align-items:center; gap:3px; white-space:nowrap; }
 .expense-period-toggle[data-filled=true] { color:var(--accent); font-weight:650; }
 .expense-period-toggle[aria-expanded=true] i { transform:rotate(180deg); }
-.expense-period-fields:not([hidden]) { grid-column:1/-1; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) auto; align-items:end;
+.expense-period-fields:not([hidden]) { grid-column:1/-1; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) auto; align-items:end;
   gap:6px 12px; padding:8px 10px; background:var(--soft); border-inline-start:2px solid var(--accent-line); }
 .expense-copy-period { justify-self:start; }
+.category-comparison { min-width:0; margin-block:6px; padding:8px; border:1px solid var(--line); border-radius:8px; }
+.category-comparison dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin:0 0 4px; gap:8px; }
+.category-value :is(dt,dd) { margin:0; overflow-wrap:anywhere; }
+.category-value dt,.category-comparison > small { display:block; font-size:.75rem; color:var(--secondary); }
+.category-value dd { font-size:.88rem; font-weight:600; }
+.category-archive { margin:5px 0; }
+.category-archive summary { cursor:pointer; color:var(--accent-hover); font-size:.78rem; }
+.category-archive small { display:block; color:var(--secondary); }
+.category-fingerprint { overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 .expense-sheet-period > summary { cursor:pointer; }
 .expense-sheet-period small { display:block; font-weight:400; font-variant-numeric:tabular-nums; }
 .expense-input-group output { font-size:.8rem; display:block; margin-top:4px; }

@@ -12,6 +12,7 @@ from flask import Response, g, render_template, request, url_for
 
 from config import CaseError
 import payment_expenses
+import payment_categories
 import payment_rows
 import payment_service_period
 import payment_planned_date
@@ -58,7 +59,22 @@ def issue(bundle, paper):
             if len(owners_for_date)!=1:
                 raise CaseError("计划付款日与本版收款行不一致。",409)
             row=owners_for_date[0]
-        sources=originals.expense(fee["key"],f) if fee and f["rule"] in payment_expenses.INVOICE_RULES else originals.choices(f).values()
+        category=f.get("fee_category") if f["rule"]=="F12" else None
+        category_lines=[]
+        if category:
+            policy=report["graph"][payment_categories.KEY]
+            row=category["recipient"].rsplit("/",1)[-1]
+            if (fee["key"] if fee else None)!=category["expense"] or policy["sha256"]!=category["sha256"]:
+                raise CaseError("费用类别与本版归类表或费用行不一致。",409)
+            mapping=category["mapping"] or {}
+            declared="整单申报" if category["declared_from"]=="application" else "本行申报"
+            category_lines=[declared+" · "+(category["declared"] or "未填写"),"企业应归类别 · "+mapping.get("category","待核")]
+            if mapping:
+                category_lines.append("匹配项目 · "+mapping["item"])
+            category_lines.append("企业归类表 V"+str(policy["revision"])+" · "+(policy["publisher"] or {}).get("name","尚未发布"))
+        source=(category or {}).get("origin") or {}
+        sources=(originals.expense(fee["key"],f) if fee and f["rule"] in payment_expenses.INVOICE_RULES and source.get("kind")!="fact"
+                 else originals.choices(f).values())
         pages_with_lines={(s["doc"],s["page"]) for s in sources if "line" in s}
         refs=[]
         for s in sources:
@@ -68,7 +84,7 @@ def issue(bundle, paper):
             if "line" in s:
                 position+=f' {s["line"]} 行'
             if s.get("expense"):
-                label="费用原行" if s["kind"]=="expense_line" else "金额表头"
+                label="费用原行" if s["kind"]=="expense_line" else "项目表头" if category else "金额表头"
                 url=link(payrow=row,expense=fee["key"],expense_rule=f["id"],walktab="report",
                          walkdoc=s["doc"],walkpage=s["page"],walkline=s["line"],walkraw=s["ref"])
             else:
@@ -112,7 +128,8 @@ def issue(bundle, paper):
                     calculation.append(notice["edition"]+" · "+notice["title"])
                     calculation.extend(d["date"]+" · "+d["kind"]+(" · 第 "+str(d["total"])+" 天" if d["counted"] else " · 跳过") for d in planned["days"])
         checks.append({"id":f["id"],"title":f["title"],"status":STATUS.get(f["status"],"状态待核"),"key":f["status"],
-                       "version":f.get("version"),"detail":f["detail"],"holds":other_holds,"date_calculation":calculation,"basis":f.get("basis"),"refs":refs,"fee":fee["key"] if fee else None,
+                       "version":f.get("version"),"detail":f["detail"],"holds":other_holds,"date_calculation":calculation,
+                       "categories":category_lines,"basis":f.get("basis"),"refs":refs,"fee":fee["key"] if fee else None,
                        "url":link(walktab="report",finding=f["id"],**({"payrow":row} if row else {}))})
     result=report["result"]
     corrected=[{"name":(f.get("label") or f["field"])+" · "+originals.docs[f["doc"]]["name"]+f' 第 {f["page"]} 页',
@@ -150,6 +167,9 @@ def markdown(model):
     output.extend(["## 规则与依据",""])
     for f in m["checks"]:
         output.extend([f'### {literal(f["id"])} · {literal(f["title"])} · {f["status"]}',"",literal(f["detail"]),""])
+        if f.get("categories"):
+            output.extend("- "+literal(text) for text in f["categories"])
+            output.append("")
         for step in f.get("date_calculation",()):
             output.append("- "+literal(step))
         if f.get("date_calculation"):

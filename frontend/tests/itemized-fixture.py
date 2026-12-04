@@ -26,6 +26,7 @@ documents={"d01":("invoice","增值税普通发票",[*parties,("invoice_id","发
 corrections="--corrections" in sys.argv
 planned_date="--planned-date" in sys.argv
 service_period="--service-period" in sys.argv
+fee_category="--fee-category" in sys.argv
 if service_period:
     from service_period_fixture import add_contracts, browser_intake
     add_contracts(documents)
@@ -60,7 +61,7 @@ worker=Worker(store,extract,audit)
 app=create_app(store,worker)
 if "--serve" in sys.argv:
     from waitress import serve
-    assert (corrections or service_period or planned_date) and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
+    assert (corrections or service_period or planned_date or fee_category) and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
     worker.start()
     serve(app,host="127.0.0.1",port=int(os.environ["PORT"]))
     raise SystemExit
@@ -93,6 +94,14 @@ if team:
     submitter,_,employee_headers=members["employee"]
     client,_,review_headers=members["auditor"]
     headers.update(employee_headers)
+if fee_category:
+    req["application"]={"category":"设备采购"}
+    req["recipients"][0]["expenses"][1]["category"]="办公用品"
+    req["recipients"].append({"name":"南桥演练维保公司","amount":"180.00","reference":"NT-WB-082","account":"0001800000002002",
+                              "expenses":[{"description":"安装费","amount":"180.00","invoice_id":"00000000000000812301"}]})
+    req["total"]="5380.00"
+    print(json.dumps({"workspace":workspace,"request":req,"files":[str(path.resolve())],"title":"合成演练 · PPR003 同票设备与安装费用类别"}))
+    raise SystemExit
 if service_period or planned_date:
     print(json.dumps({"workspace":workspace,**browser_intake(req,path,documents)}))
     raise SystemExit

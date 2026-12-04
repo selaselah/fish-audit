@@ -42,6 +42,7 @@ from graph import compact
 import payment_request
 import payment_rows
 import payment_expenses
+import payment_categories
 from jobs import Worker
 from invoice_history import InvoiceHistoryChanged, LegacyMaskedInvoice
 from field_sources import PaymentSourceError
@@ -537,11 +538,25 @@ def create_app(store, worker):
             rows = db.execute(
                 "SELECT id,name,basis,revision FROM workspace_rules WHERE workspace=? ORDER BY name,id", (g.workspace,)
             ).fetchall()
+            category_policy = payment_categories.published(db,g.workspace)
         saved = {row["id"]: dict(row) for row in rows}
         rules = [{**saved.pop(key, {"id": key, "name": name, "basis": basis, "revision": 0}), "manual": False}
                  for key, (name, basis) in CATALOG.items()]
         rules.extend({**row, "manual": True} for row in saved.values())
-        return jsonify(rules=rules, can_manage=g.role == "admin")
+        return jsonify(rules=rules, can_manage=g.role == "admin", expense_categories=category_policy)
+
+    @business.put("/rules/expense-categories")
+    def publish_expense_categories():
+        if g.role != "admin":
+            raise CaseError("只有财务负责人可以发布费用归类表。",403)
+        body = json_body()
+        actor, name, _ = actor_for({"admin"}, "admin")
+        publisher = {"id":actor,"name":name}
+        with store.connect(True) as db:
+            if authorize_write(db,g.workspace,actor) != "admin":
+                raise CaseError("只有财务负责人可以发布费用归类表。",403)
+            policy = payment_categories.publish(db,g.workspace,body.get("revision"),body.get("entries"),publisher,stamp())
+        return jsonify(expense_categories=policy)
 
     @business.post("/rules")
     @business.route("/rules/<rule_id>", methods=["PUT", "DELETE"])
