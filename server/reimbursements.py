@@ -23,6 +23,7 @@ from workbench import page_info, page_number
 import workbook_original
 import package_original
 import reimbursement_office
+import reimbursement_followup
 import claim_sources
 
 
@@ -37,6 +38,8 @@ def install(db):
         claim TEXT NOT NULL REFERENCES reimbursements(id), version INTEGER NOT NULL, batch TEXT NOT NULL UNIQUE,
         title TEXT NOT NULL, department TEXT NOT NULL, lines TEXT NOT NULL, total TEXT NOT NULL, submitted TEXT NOT NULL,
         PRIMARY KEY(claim,version))""")
+    if 'previous_lines' not in {r['name'] for r in db.execute('PRAGMA table_info(reimbursement_versions)')}:
+        db.execute('ALTER TABLE reimbursement_versions ADD COLUMN previous_lines TEXT')
     db.execute("""CREATE TABLE IF NOT EXISTS reimbursement_files(
         batch TEXT NOT NULL REFERENCES reimbursement_versions(batch), id TEXT NOT NULL, name TEXT NOT NULL,
         ext TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY(batch,id))""")
@@ -52,6 +55,7 @@ def install(db):
         action TEXT NOT NULL, actor TEXT NOT NULL, person TEXT NOT NULL, role TEXT NOT NULL, note TEXT NOT NULL,
         at TEXT NOT NULL, workspace TEXT NOT NULL, request_key TEXT NOT NULL, fingerprint TEXT NOT NULL,
         UNIQUE(workspace,actor,request_key))""")
+    db.execute("CREATE INDEX IF NOT EXISTS reimbursement_event_version ON reimbursement_events(claim,version,action)")
     columns = {r["name"] for r in db.execute("PRAGMA table_info(reimbursement_events)")}
     if "line_no" not in columns:
         db.execute("ALTER TABLE reimbursement_events ADD COLUMN line_no INTEGER")
@@ -221,6 +225,18 @@ def register_reimbursements(business, store, json_body):
             rows = db.execute(source+" ORDER BY c.updated DESC,c.id LIMIT ? OFFSET ?",
                               [*args,page["page_size"],(page["page"]-1)*page["page_size"]])
             response=dict(claims=[dict(r) for r in rows],counts=counts,actor={"name":name,"role":role},**page)
+            if portal=="mine":
+                returned = {c['id']:c for c in response['claims'] if c['stage']=='returned'}
+                if returned:
+                    placeholders = ','.join('?' for _ in returned)
+                    feedback = db.execute(f"""SELECT e.claim,e.line_no,e.note,
+                        CASE WHEN e.line_no>=1 THEN json_extract(v.lines,'$['||(e.line_no-1)||'].description') END AS expense
+                        FROM reimbursement_events e JOIN reimbursements c ON c.id=e.claim AND c.version=e.version
+                        JOIN reimbursement_versions v ON v.claim=c.id AND v.version=c.version
+                        WHERE c.workspace=? AND c.owner=? AND e.action='return' AND c.id IN ({placeholders})""",
+                        (g.workspace,who,*returned))
+                    for entry in feedback:
+                        returned[entry['claim']]['current_return'] = {k:entry[k] for k in ('line_no','expense','note')}
             if portal=="mine" and status=="all" and not query and page["page"]==1:
                 requested=page_number({"page":request.args.get("return_page","1")})
                 response["payment_returns"]=returned_payments(db,g.workspace,who,requested)
@@ -239,8 +255,11 @@ def register_reimbursements(business, store, json_body):
             snapshot = db.execute("SELECT * FROM reimbursement_versions WHERE claim=? AND version=?", (claim,version)).fetchone()
             if not snapshot:
                 raise CaseError("找不到这次提交。",404)
+            docs = documents(db,claim,version)
+            previous, submission = reimbursement_followup.verified_versions(
+                db,claim,version,docs,require_return=version<data['version'] or data['stage']=='returned')
             data.update({k:snapshot[k] for k in ("title","department","total","submitted")},view_version=version,
-                        lines=json.loads(snapshot["lines"]),documents=documents(db,claim,version),
+                        lines=submission.lines,documents=docs,
                         actor={"name":name,"role":role})
             owner = db.execute("SELECT owner FROM reimbursements WHERE id=?", (claim,)).fetchone()[0]
             data["can_decide"] = portal=="review" and who!=owner and version==data["version"]
@@ -254,6 +273,8 @@ def register_reimbursements(business, store, json_body):
                         entry[label] = json.loads(stored)
                 if entry["version"]==version:
                     data["view_stage"] = stage_after[entry["action"]]
+            if previous:
+                data['followup']=reimbursement_followup.compare(previous,submission,docs,data['history'])
             if portal=="review":
                 if data["can_decide"] and data["stage"]=="submitted":
                     data["available_rules"] = [dict(r) for r in db.execute(
@@ -390,7 +411,7 @@ def register_reimbursements(business, store, json_body):
         key = request_key()
         if request.mimetype!="multipart/form-data":
             raise CaseError("请以表单提交费用和原件。",415)
-        allowed = {"title","department","lines"} | ({"version","note"} if claim else set())
+        allowed = {"title","department","lines"} | ({"version","note","previous_lines"} if claim else set())
         if set(request.form)-allowed or set(request.files)-{"files"} or any(len(request.form.getlist(k))!=1 for k in request.form):
             raise CaseError("报销表单字段无效。",400)
         title = text_field(request.form.get("title"),"报销事由",120)
@@ -413,7 +434,8 @@ def register_reimbursements(business, store, json_body):
                                     extra_formats=workbook_original.FORMATS | package_original.FORMATS | reimbursement_office.SLIDES)
                 docs.append(doc)
                 size += doc["size"]
-            fingerprint = digest(encode([claim,base,title,dept,lines,note,docs]).encode())
+            origins=reimbursement_followup.line_origins(request.form.get('previous_lines'),len(lines),100)
+            fingerprint=reimbursement_followup.submission_hash(claim,base,title,dept,lines,note,docs,origins)
             with store.connect(write=True) as db:
                 if g.workspace!="local" and authorize_write(db,g.workspace,actor[0])!="employee":
                     raise CaseError("请以员工身份提交。",403)
@@ -427,7 +449,11 @@ def register_reimbursements(business, store, json_body):
                     if old["stage"]!="returned" or base!=str(old["version"]):
                         raise CaseError("这笔单据状态已更新，请刷新后补件。",409)
                     version = old["version"]+1
-                    known = {d["ref"] for d in documents(db,claim,version-1)}
+                    prior_docs = documents(db,claim,version-1)
+                    _, prior = reimbursement_followup.verified_versions(db,claim,version-1,prior_docs,require_return=True)
+                    if origins is not None and any(n is not None and n>len(prior.lines) for n in origins):
+                        raise CaseError('所选费用行不属于上次提交。',400)
+                    known = {d["ref"] for d in prior_docs}
                 else:
                     claim, version = uuid.uuid4().hex, 1
                 known.update("new/"+d["id"] for d in docs)
@@ -442,8 +468,9 @@ def register_reimbursements(business, store, json_body):
                                (claim,g.workspace,actor[0],actor[1],now,now,version))
                 else:
                     db.execute("UPDATE reimbursements SET stage='submitted',version=?,updated=? WHERE id=?",(version,now,claim))
-                db.execute("INSERT INTO reimbursement_versions VALUES(?,?,?,?,?,?,?,?)",
-                           (claim,version,batch,title,dept,encode(lines),total,now))
+                db.execute("""INSERT INTO reimbursement_versions(claim,version,batch,title,department,lines,total,submitted,previous_lines)
+                              VALUES(?,?,?,?,?,?,?,?,?)""",(claim,version,batch,title,dept,encode(lines),total,now,
+                                                           encode(origins) if origins is not None else None))
                 db.executemany("INSERT INTO reimbursement_files VALUES(?,?,?,?,?,?)",[
                     (batch,d["id"],d["name"],d["ext"],d["size"],d["sha256"]) for d in docs])
                 log(db,claim,version,"submit" if version==1 else "resubmit",actor,note,now,key,fingerprint)
@@ -527,12 +554,12 @@ def register_reimbursements(business, store, json_body):
                 if not saved:
                     raise CaseError("所选企业规则已变更，请刷新并核对适用版本。",409)
                 rule_snapshot = dict(saved)
+            docs = documents(db,claim,version)
+            _, submission = reimbursement_followup.verified_versions(db,claim,version,docs)
+            lines = submission.lines
             if action in ("approve","return"):
-                latest = db.execute("SELECT lines FROM reimbursement_versions WHERE claim=? AND version=?",(claim,version)).fetchone()
-                lines = json.loads(latest["lines"])
                 if line_no and line_no>len(lines):
                     raise CaseError("本次提交没有这条费用行。",400)
-                docs = documents(db,claim,version)
                 checks = evidence_checks(db,g.workspace,claim,lines,docs,now)
                 if signature and signature!=checks["signature"]:
                     raise CaseError("其他报销单的审核状态已变化，请刷新凭证比对后再处理。",409)

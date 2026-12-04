@@ -5,6 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {browserInput,openFeedback,openPageTools,size} from './review-screen.mjs';
 import {checkReceiptPhoto} from './claim-photo.mjs';
 import {checkOfficeOriginals} from './claim-office.mjs';
+import {checkClaimFollowup,checkPaymentProgress} from './reimbursement-followup.mjs';
 
 export async function checkCompanySystems(ctx,enterprise) {
   const {root,call,evaluate,wait}=ctx, q=selector=>'document.querySelector('+JSON.stringify(selector)+')';
@@ -21,6 +22,7 @@ export async function checkCompanySystems(ctx,enterprise) {
   }
   const ticket=await receipt('去程车票','52.50',1),material=await receipt('现场耗材','18.02',2);
   const signed=await receipt('双方签收 · 整改后安装复验通过','18.02',1);
+  const allocation=process.argv.includes('--claim-followup')?await receipt('耗材分摊确认 · 现场实施组','19.52',1):null;
   const fixture=name=>readFile(new URL('../../server/tests/fixtures/'+name,import.meta.url),'base64');
   const [word,slides]=await Promise.all([fixture('acceptance-minutes.docx'),fixture('acceptance-slides.pptx')]);
   const workbook=execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',['server/tests/workbook_fixture.py'],{encoding:'utf8'}).trim();
@@ -234,8 +236,11 @@ export async function checkCompanySystems(ctx,enterprise) {
     finance:()=>enterprise?login('company-finance'):localRole('auditor')};
   await checkReceiptPhoto(ctx,people);
   await checkOfficeOriginals(ctx,{...people,signed});
+  if(allocation) await checkClaimFollowup(ctx,{...people,signed,allocation});
   await click('#claim-decision [value=approve]');
   await wait(q('#reimbursements .claim-status')+'?.textContent==="待付款"','approve remains payable');
+  assert.match(await evaluate(q('.claim-progress')+'.textContent'),/财务已通过.*待付款登记/);
+  assert.equal(await evaluate('!!document.querySelector(".claim-payment-record")'),false);
   await evaluate(q('#claim-decision [name=note]')+'.value="合成回执 001"');
   await click('#claim-decision [value=pay]');
   await wait(q('#reimbursements .claim-status')+'?.textContent==="已报销"','paid entry recorded');
@@ -267,6 +272,7 @@ export async function checkCompanySystems(ctx,enterprise) {
   if (enterprise) await login('company-staff'); else await localRole('employee');
   await wait(q('.claim-row[href]')+'?.textContent.includes("已报销")','employee sees final paid status');
   await click('.claim-row[href]');await wait(q('.claim-history a[href*="receipt=3"]')+'?.getClientRects().length','paid claim still links to the earlier marked expense');
+  if(allocation) await checkPaymentProgress(ctx);
   await click('.claim-history a[href*="receipt=3"]');
   await wait(q('#reimbursements')+'.dataset.version==="3" && '+q('.visual-reader')+'?.dataset.region && '+q('.visual-reader')+'.dataset.page==="2"','payment retains the exact R3 returned ticket');
   console.log(enterprise?'Enterprise company roles and complete reimbursement verified':'Local identities and complete reimbursement verified');

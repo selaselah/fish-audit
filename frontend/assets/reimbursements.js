@@ -91,7 +91,15 @@ const Reimbursements = (() => {
       for (const c of data.claims) {
         const a=link('',href(r,'/'+c.id),'claim-row');
         const short=c.id.slice(0,8).toUpperCase();
-        a.append(box('claim-name',el('strong',c.title),el('small','BX-'+short,'muted')),
+        const detail=el('small','BX-'+short,'muted');
+        if(c.current_return) {
+          const feedback=c.current_return;
+          detail.className='claim-return-excerpt';
+          const scope=feedback.line_no?'费用 '+feedback.line_no+' · '+feedback.expense:'整份报销单';
+          detail.textContent=scope+' · '+feedback.note;
+          detail.title=detail.textContent;
+        }
+        a.append(box('claim-name',el('strong',c.title),detail),
           el('span',mine?c.department:c.applicant,'claim-who'),el('strong',money(c.total),'claim-amount'),
           badge(c.stage),el('time',time(c.updated),'claim-updated'));rows.append(a);
       }
@@ -115,6 +123,20 @@ const Reimbursements = (() => {
     files.type='file';files.multiple=true;files.accept=accept;files.id='claim-files';
     const oldFiles=data?.documents.map(d=>({key:d.ref,name:d.name})) || [];
     let uploads=[],lines=[],key=crypto.randomUUID();
+    const returned=data?.history.find(h=>h.version===data.version && h.action==='return');
+    const originalRow=returned?.line_no;
+    const returnContext=box('claim-form-return'),restoreRow=action('恢复这条费用',()=>undo?.(),'plain');
+    const targetedFiles=el('input');targetedFiles.type='file';targetedFiles.accept=accept;targetedFiles.multiple=true;targetedFiles.hidden=true;
+    const attach=action('为这条费用补凭证',()=>targetedFiles.click(),'plain');attach.dataset.attachReturnedExpense='';
+    const attachStatus=el('small','','claim-attach-status');attachStatus.setAttribute('role','status');
+    const referenceLimit='每条费用最多关联 12 份凭证，可先取消旧件再添加。';
+    let undo=null;
+    if(returned) {
+      const label=originalRow?'费用 '+originalRow+' · '+data.lines[originalRow-1].description:'整份报销单';
+      returnContext.append(el('strong','财务退回 · '+label),el('p',returned.note),ClaimFollowup.returnLink(returned,
+        params=>href(r,'/'+data.id+'?'+params),sourceLabel));
+      if(originalRow) returnContext.append(attach,targetedFiles,restoreRow,attachStatus);
+    }
     const dirty=()=>{key=crypto.randomUUID();};
     const total=el('output','','claim-total');total.setAttribute('aria-live','polite');
     const updateTotal=()=>{
@@ -125,8 +147,16 @@ const Reimbursements = (() => {
       total.textContent='合计 ¥'+(cents/100n).toLocaleString('zh-CN')+'.'+String(cents%100n).padStart(2,'0');
     };
     function sources() {return [...oldFiles,...uploads];}
+    function reportAttached() {
+      if(!originalRow) return;
+      const target=lines.find(line=>line.previous===originalRow);
+      const names=uploads.filter(doc=>target?.selected.has(doc.key)).map(doc=>doc.name);
+      attachStatus.textContent=names.length?'本行已补传 '+names.join('、'):'';
+    }
     function retitle() {
       lines.forEach((line,i)=>{line.index.textContent=String(i+1);line.remove.disabled=lines.length===1;});updateTotal();
+      attach.hidden=!lines.some(line=>line.previous===originalRow);restoreRow.hidden=!undo;
+      reportAttached();
     }
     function pick(line) {
       const available=sources();
@@ -138,7 +168,11 @@ const Reimbursements = (() => {
       for (const doc of available) {
         const check=el('input');check.type='checkbox';check.checked=line.selected.has(doc.key);
         const name=el('label');name.append(check,el('span',doc.name));
-        check.onchange=()=>{if(check.checked) line.selected.add(doc.key);else line.selected.delete(doc.key);label();dirty();};
+        check.onchange=()=>{
+          if(check.checked && line.selected.size>=12) {check.checked=false;error.textContent=referenceLimit;return;}
+          if(check.checked) line.selected.add(doc.key);else line.selected.delete(doc.key);
+          error.textContent='';label();reportAttached();dirty();
+        };
         line.choices.append(name);
       }
       if (!available.length) line.choices.append(el('small','请先添加凭证。','muted'));
@@ -153,28 +187,44 @@ const Reimbursements = (() => {
         fileList.append(chip);
       }
       for (const line of lines) pick(line);
+      reportAttached();
     }
-    function addLine(item={}) {
+    function addLine(item={},previous=null) {
       const description=input('description',item.description),spent=input('spent_on',item.spent_on),amount=input('amount',item.amount);
       spent.type='date';amount.type='text';amount.inputMode='decimal';amount.pattern='[0-9]{1,13}(\\.[0-9]{1,2})?';amount.placeholder='0.00';
       description.placeholder='例如，高铁票';
       const pickBox=el('details','','claim-pick'),summary=el('summary'),choices=box('claim-pick-list');pickBox.append(summary,choices);
       const index=el('span','','claim-index');
-      const row=box('claim-edit-row'),remove=action('移除',()=>{lines=lines.filter(x=>x!==line);row.remove();retitle();dirty();},'plain');
-      const line={index,description,spent,amount,selected:new Set(item.evidence || []),choices,summary,remove};
+      const row=box('claim-edit-row'),remove=action('移除',()=>{
+        const at=lines.indexOf(line);lines.splice(at,1);row.remove();
+        if(previous && previous===originalRow) undo=()=>{
+          const spot=Math.min(at,lines.length);lines.splice(spot,0,line);table.insertBefore(row,table.children[spot] || null);
+          undo=null;pick(line);retitle();dirty();description.focus();
+        };
+        retitle();dirty();
+      },'plain');
+      const line={index,description,spent,amount,previous,selected:new Set(item.evidence || []),choices,summary,remove};
       lines.push(line);pick(line);amount.addEventListener('input',updateTotal);
-      row.append(index,field('费用项目',description),field('发生日期',spent),field('金额（元）',amount),box('claim-source-control',el('span','所据凭证'),pickBox),remove);
+      const subject=previous && previous===originalRow?'费用项目 · 待补件':'费用项目';
+      if(previous) row.dataset.previousLine=String(previous);
+      row.append(index,field(subject,description),field('发生日期',spent),field('金额（元）',amount),box('claim-source-control',el('span','所据凭证'),pickBox),remove);
       table.append(row);retitle();return description;
     }
     const error=el('p','','claim-error');error.setAttribute('role','alert');
-    files.onchange=()=>{
-      const newFiles=[...files.files];files.value='';
+    function addFiles(input,line) {
+      const newFiles=[...input.files];input.value='';
       const proposed=[...uploads.map(d=>d.file),...newFiles];
+      const message=line?attachStatus:error;
       if (proposed.length>12 || proposed.some(f=>!f.size || f.size>16*1024**2) || proposed.reduce((sum,f)=>sum+f.size,0)>48*1024**2) {
-        error.textContent='每次最多 12 份非空原件，单份 16 MiB，合计 48 MiB。';return;
+        message.textContent='每次最多 12 份非空原件，单份 16 MiB，合计 48 MiB。';return;
       }
-      error.textContent='';uploads.push(...newFiles.map(file=>({file,name:file.name,key:crypto.randomUUID()})));dirty();showFiles();
-    };
+      if(line && line.selected.size+newFiles.length>12) {message.textContent=referenceLimit;return;}
+      const added=newFiles.map(file=>({file,name:file.name,key:crypto.randomUUID()}));
+      if(line) added.forEach(doc=>line.selected.add(doc.key));
+      error.textContent='';uploads.push(...added);dirty();showFiles();
+    }
+    files.onchange=()=>addFiles(files);
+    targetedFiles.onchange=()=>{const row=lines.find(l=>l.previous===originalRow);if(row) addFiles(targetedFiles,row);};
     const submit=el('button',data?'提交补件':'提交报销','primary');submit.type='submit';
     const plus=action('添加费用行',()=>{if(lines.length<100) addLine().focus();dirty();},'button');
     form.append(box('claim-form-top',field('报销事由',title),field('提单部门',dept)),box('claim-form-section',
@@ -182,7 +232,7 @@ const Reimbursements = (() => {
       box('claim-form-section',box('panel-head',el('h2','费用明细'),plus),table));
     if (data) form.append(field('补充说明（选填）',note));
     form.append(error,box('claim-form-foot',total,submit));form.addEventListener('input',dirty);
-    showFiles();(data?.lines || [{}]).forEach(addLine);
+    showFiles();(data?.lines || [{}]).forEach((item,i)=>addLine(item,data?i+1:null));
     form.onsubmit=async event=>{
       event.preventDefault();error.textContent='';
       if (lines.some(l=>!l.selected.size)) {error.textContent='请选择每条费用所据的凭证。';return;}
@@ -192,17 +242,17 @@ const Reimbursements = (() => {
       payload.set('lines',JSON.stringify(lines.map(l=>({description:l.description.value,spent_on:l.spent.value,amount:l.amount.value,
         evidence:[...l.selected].map(k=>refs.get(k) || k)}))));
       for(const u of uploads) payload.append('files',u.file);
-      if (data) {payload.set('version',data.version);payload.set('note',note.value);}
+      if (data) {payload.set('version',data.version);payload.set('note',note.value);payload.set('previous_lines',JSON.stringify(lines.map(l=>l.previous)));}
       submit.disabled=true;
       try {
         const result=await api(apiBase(r)+(data?'/'+data.id+'/resubmit':''),{method:'POST',body:payload,headers:{'Idempotency-Key':key}});
         if(state.epoch===epoch) location.hash=href(r,'/'+result.id);
       } catch(e) {error.textContent=e.message;} finally {submit.disabled=false;}
     };
-    host.replaceChildren(back,sectionTitle(data?'补件重提':'新建报销单'),el('p','申请人 '+identity.name,'claim-applicant'),form);
+    host.replaceChildren(back,sectionTitle(data?'补件重提':'新建报销单'),el('p','申请人 '+identity.name,'claim-applicant'),...(returned?[returnContext]:[]),form);
   }
   function sourceLabel(s) {
-    const name=s.members?.at(-1)?.name;
+    const name=s.members?.at(-1)?.name || s.name;
     if(s.cell) return [name,s.sheet_name+'!'+s.cell].filter(Boolean).join(' · ');
     if(s.body_line) return name+' · 第 '+s.body_line+' 行';
     if(s.page) {
@@ -221,13 +271,10 @@ const Reimbursements = (() => {
       if(h.note) li.append(el('p',h.note));
       if(h.rule) li.append(fold('所据规则 · '+h.rule.name+' · R'+h.rule.revision,el('p',h.rule.basis)));
       if(h.line_no) {
-        const query=new URLSearchParams({v:h.version,row:h.line_no});
+        const query=ClaimFollowup.locationFor(h);
         let label='查看费用 '+h.line_no;
         if(h.source) {
-          const s=h.source;query.set('source',s.document);
-          for(const key of ['part','body_line','sheet','cell','page','page_sha256','region']) if(s[key]) query.set(key,s[key]);
-          if(s.visual) query.set('receipt',h.version);
-          if(s.members?.length) query.set('member_sha',s.members.at(-1).sha256);
+          const s=h.source;
           label+=' · '+sourceLabel(s);
           const proof=[el('strong',s.name),el('small',s.sha256,'claim-digest')];
           for(const member of s.members || []) proof.push(el('strong','#'+member.part+' '+member.name),el('small',member.sha256,'claim-digest'));
@@ -278,6 +325,13 @@ const Reimbursements = (() => {
       if(focus) tabs.children[index].focus();
       const info=box('claim-line-info',el('strong',row.description),el('time',row.spent_on),el('strong',money(row.amount),'claim-amount'));
       const originals=box('claim-support'),viewer=box('claim-viewer');
+      const many=row.evidence.length>3;
+      const files=many?box('claim-support-list'):originals;
+      if(many) {
+        const label='本行凭证 · '+row.evidence.length+' 份';
+        files.tabIndex=0;files.setAttribute('role','region');files.setAttribute('aria-label',label);
+        originals.append(el('strong',label,'claim-support-label'),files);
+      }
       selected.replaceChildren(info,originals,viewer);
       const previewButtons=[];
       for (const ref of row.evidence) {
@@ -300,10 +354,19 @@ const Reimbursements = (() => {
           },'plain');
           preview.dataset.ref=ref;preview.setAttribute('aria-pressed','false');previewButtons.push(preview);item.insertBefore(preview,a);
         }
-        originals.append(item,fold('原件摘要',el('code',doc.sha256)));
+        files.append(item,fold('原件摘要',el('code',doc.sha256)));
       }
       const requested=previewButtons.find(btn=>btn.dataset.ref===source);
       if(requested || (!mine && previewButtons.length)) (requested || previewButtons[0]).click();
+      if(requested && many) requestAnimationFrame(()=>{
+        if(!files.isConnected) return;
+        const item=requested.closest('.claim-original'),bounds=files.getBoundingClientRect();
+        files.scrollTop+=item.getBoundingClientRect().top-bounds.top-2;
+      });
+      if(requested && focus) {
+        viewer.tabIndex=-1;viewer.setAttribute('role','region');viewer.setAttribute('aria-label','原件预览');
+        viewer.focus({preventScroll:true});viewer.scrollIntoView({block:'start',behavior:'instant'});
+      }
     }
     data.lines.forEach((row,i)=>{
       const tab=action('费用 '+(i+1),()=>choose(i));tab.setAttribute('role','tab');
@@ -314,11 +377,20 @@ const Reimbursements = (() => {
     });
     function selectLocation() {
       const params=Team.route().params,requested=Number(params.get('row'));
-      choose(Number.isInteger(requested) && requested>=1 && requested<=data.lines.length?requested-1:0,false,params.get('source'),
-        Object.fromEntries(['part','body_line','sheet','cell','member_sha','page','page_sha256','region','receipt'].map(key=>[key,params.get(key)])));
+      const explicit=Number.isInteger(requested) && requested>=1 && requested<=data.lines.length;
+      const returned=data.history.find(e=>e.version===data.view_version && e.action==='return');
+      const suggested=returned?.line_no || data.followup?.current?.number || 1;
+      const added=!mine && !explicit && !returned && data.followup?.scope==='expense' &&
+        data.followup.files.find(f=>f.kind==='uploaded' && data.documents.some(d=>d.ref===f.ref && d.preview));
+      const location=!explicit && returned?.source?ClaimFollowup.locationFor(returned):params;
+      choose(explicit?requested-1:suggested-1,false,location.get('source') || added?.ref,
+        Object.fromEntries(['part','body_line','sheet','cell','member_sha','page','page_sha256','region','receipt'].map(key=>[key,location.get(key)])));
     }
     draft.addEventListener('claim-location',selectLocation);selectLocation();
-    const side=box('claim-side');
+    const side=box('claim-side'),priority=box('claim-priority');
+    const where=params=>href(r,'/'+data.id+'?'+params);
+    const comparison=ClaimFollowup.comparison(data,where,choose,money,sourceLabel,ref=>apiBase(r)+'/'+data.id+'/documents/'+ref);
+    if(comparison) priority.append(comparison);
     if (!mine && data.checks) {
       const checks=data.checks, panel=box('panel claim-checks',el('h2','凭证比对'));
       panel.append(el('p',checks.line_count+' 条费用 · '+checks.original_count+' 份不同原件','small'));
@@ -348,7 +420,7 @@ const Reimbursements = (() => {
       if (latest?.line_no) notice.append(action('定位费用 '+latest.line_no+(latest.source?' · '+sourceLabel(latest.source):''),
         ()=>choose(latest.line_no-1,true,latest.source?.document,{...latest.source,receipt:latest.source?.visual?latest.version:null,
           member_sha:latest.source?.members?.at(-1)?.sha256}),'plain'));
-      notice.append(link('补件重提',href(r,'/'+data.id+'/edit'),'button primary'));side.append(notice);
+      notice.append(link('补件重提',href(r,'/'+data.id+'/edit'),'button primary'));priority.prepend(notice);
     }
     if(data.can_decide && ['submitted','approved'].includes(data.stage)) {
       const form=el('form','','panel claim-decision');form.id='claim-decision';
@@ -394,7 +466,8 @@ const Reimbursements = (() => {
     const sub=box('claim-byline',el('span','BX-'+data.id.slice(0,8).toUpperCase()),el('span','第 '+data.view_version+' 次提交'));
     if(!current) sub.append(link('最新提交 · '+stages[data.stage],href(r,'/'+data.id)));
     const host=$('#reimbursements');host.dataset.claim=data.id;host.dataset.version=String(data.view_version);
-    host.replaceChildren(top,head,sub,meta,box('claim-columns',draft,side));
+    const columns=box('claim-columns',...(priority.childElementCount?[priority]:[]),draft,side);
+    host.replaceChildren(top,head,sub,meta,ClaimFollowup.progress(data,where),columns);
   }
   async function render(r,params,epoch) {
     if(!r.id) return collection(r,params,epoch);

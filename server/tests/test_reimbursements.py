@@ -153,7 +153,18 @@ class ReimbursementFlow(unittest.TestCase):
         self.assertEqual(staff.post(f"/api/w/{wid}/walkthrough",json=located,headers=sh).status_code,201)
         self.assertFalse(finance.get(f"/api/w/{wid}/rules").json["can_manage"])
         self.assertTrue(lead.get(f"/api/w/{wid}/rules").json["can_manage"])
-        decision={"version":1,"action":"approve","note":"核对两份原件"}
+        ret={"version":1,"action":"return","line":2,"note":"请补实施组现场耗材用途。"}
+        self.assertEqual(finance.post(review+"/decision",json=ret,headers=fh).status_code,200)
+        visible=staff.get(base+"/mine?stage=returned").json["claims"]
+        self.assertEqual(visible[0]["current_return"],{"line_no":2,"expense":"安装耗材","note":ret["note"]})
+        self.assertEqual(other.get(base+"/mine?stage=returned").json["claims"],[])
+        body={"version":"1","title":"项目现场费用","department":"实施组","lines":json.dumps(staff.get(mine).json["lines"]),
+              "previous_lines":"[1,2]","note":"已说明项目用途。"}
+        self.assertEqual(staff.post(mine+"/resubmit",data=body,content_type="multipart/form-data",headers=sh).status_code,201)
+        self.assertEqual(finance.get(review).json["followup"]["scope"],"expense")
+        for client,url,status in [(other,mine,404),(legal,review,403),(outsider,review.replace(wid,w2),404)]:
+            self.assertEqual(client.get(url+"?v=2").status_code,status)
+        decision={"version":2,"action":"approve","note":"核对两份原件"}
         self.assertEqual(lead.post(f"/api/workspaces/{wid}/members/{uid}",headers=lh,json={"role":"admin"}).status_code,200)
         self.assertFalse(staff.get(review).json["can_decide"])
         self.assertEqual(staff.post(review+"/decision",json=decision,headers=sh).status_code,403)

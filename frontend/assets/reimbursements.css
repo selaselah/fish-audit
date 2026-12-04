@@ -37,6 +37,7 @@ a.claim-row:hover,a.claim-row:focus-visible {background:#f4f7fe}
 .claim-labels {background:#f6f7fa;font-size:.78rem;color:#586477!important;padding-block:10px}
 .claim-name {display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
 .claim-name small,.claim-updated,.claim-who {font-size:.82rem}
+.claim-return-excerpt {color:#844819;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .claim-amount,.claim-total,.claim-meta dd:first-child {font-variant-numeric:tabular-nums}
 .claim-status {display:inline-flex;align-items:center;gap:6px;border-radius:5px;background:#edf2fc;color:#295299;font-size:.8rem;font-weight:600;width:fit-content;padding:4px 9px}
 .claim-status::before {content:'';background:currentColor;border-radius:50%;width:6px;height:6px}
@@ -51,7 +52,47 @@ a.claim-row:hover,a.claim-row:focus-visible {background:#f4f7fe}
 .claim-meta dt,.claim-source-control>span {font-size:.81rem;color:#5c6574}
 .claim-meta dd {margin:5px 0 0;overflow-wrap:anywhere;font-weight:600}
 .claim-meta>div:first-child dd {font-size:1.1rem;font-variant-numeric:tabular-nums}
+.claim-progress {margin:0 0 18px;padding:12px 16px;background:#fff;border:1px solid #dce1ea;border-radius:9px;color:#24334c}
+.claim-progress ol {list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0;padding:0}
+.claim-progress li {position:relative;min-width:0;padding:1px 10px 1px 18px;font-size:.85rem}
+.claim-progress li::before {content:'';position:absolute;inset:6px auto auto 0;width:8px;height:8px;border-radius:50%;background:#e3e7ef;box-shadow:inset 0 0 0 1px #7b8799}
+.claim-progress li[data-state=done]::before {background:#365eb1;box-shadow:none}
+.claim-progress li[data-state=current]::before {background:#fff;box-shadow:inset 0 0 0 2px #365eb1}
+.claim-progress li[data-state=returned]::before {background:#a15c24;box-shadow:none}
+.claim-progress li[data-state=later] {color:#647084}
+.claim-step-by {display:flex;flex-wrap:wrap;gap:0 6px;color:#526178;font-size:.76rem}
+.claim-progress li a {font-size:.77rem}
+.claim-payment-record {margin-top:10px;padding-top:8px;border-top:1px solid #e4e8ef;display:flex;gap:8px;font-size:.86rem;overflow-wrap:anywhere}
+.claim-payment-record strong {flex:none}
+.claim-form-return {display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;padding:12px 16px;margin:8px 0 14px;border-inline-start:3px solid #b1682b;background:#fcf6ee;border-radius:5px}
+.claim-form-return strong,.claim-form-return p {flex-basis:100%;margin:0;overflow-wrap:anywhere}
+.claim-form-return p,.claim-follow-request p,.claim-follow-answer p,.claim-payment-record span {white-space:pre-wrap}
+.claim-return-ref {font-size:.84rem;overflow-wrap:anywhere}
+.claim-attach-status {flex-basis:100%;color:#684c36;overflow-wrap:anywhere}
+.claim-attach-status:empty {display:none}
+.claim-comparison {min-width:0;overflow-wrap:anywhere}
+.claim-comparison > summary {cursor:pointer;min-height:32px;align-content:center}
+.claim-comparison > summary span {margin-inline-start:10px;font-size:.78rem;color:#55647b}
+.claim-follow-request,.claim-follow-answer {padding:9px 12px;margin-top:8px;background:#f4f6fa;border-inline-start:2px solid #aab7cb;border-radius:3px}
+.claim-follow-answer {background:#f1f5fc;border-color:#6381bb}
+.claim-comparison p {margin:4px 0;overflow-wrap:anywhere}
+.claim-comparison small {color:#4d5f79;font-size:.78rem}
+.claim-follow-scope > small {display:block}
+.claim-comparison ul {padding:0;list-style:none;margin:7px 0 0}
+.claim-comparison li {display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 7px;padding:4px 0}
+.claim-comparison li button {text-align:start;white-space:normal;overflow-wrap:anywhere}
+.claim-follow-answer details > summary {cursor:pointer;font-size:.8rem;min-height:30px;align-content:center;color:#485e7c}
+@media(max-width:600px){
+  .claim-progress {padding:10px;margin-bottom:12px}
+  .claim-progress li {padding-inline:13px 5px;font-size:.78rem}
+  .claim-step-by {display:grid;font-size:.71rem}
+  .claim-payment-record {display:grid;gap:2px}
+}
 .claim-columns {display:grid;grid-template-columns:minmax(0,1.8fr) minmax(280px,1fr);align-items:start;gap:16px}
+.claim-columns:has(.claim-priority) {grid-template-areas:"reading priority" "reading side";grid-template-rows:auto 1fr}
+.claim-columns:has(.claim-priority) > .claim-reading {grid-area:reading}
+.claim-columns:has(.claim-priority) > .claim-side {grid-area:side}
+.claim-priority {grid-area:priority;display:grid;gap:12px;min-width:0}
 .claim-side,.claim-pick-list,.claim-edit-lines {display:grid;gap:12px;min-width:0}
 .claim-history {list-style:none;margin:0;padding:0}
 .claim-history li {border-left:2px solid #d7dfeb;padding:0 0 16px 13px;margin-left:3px}
@@ -70,6 +111,11 @@ a.claim-row:hover,a.claim-row:focus-visible {background:#f4f7fe}
 .claim-line-info strong:first-child,.claim-original .claim-name {flex:1;overflow-wrap:anywhere}
 .claim-line-info time,.claim-support details {font-size:.8rem;color:#556173}
 .claim-support {border-top:1px solid #e3e7ef}
+.claim-support-label {display:block;font-size:.8rem;padding:8px 0;color:#4d5f79}
+.claim-support-list {max-height:min(24vh,195px);overflow:auto;scrollbar-gutter:stable;border-block:1px solid #e3e7ef;padding:0 6px}
+.claim-support-list .claim-original {padding:7px 0 3px}
+.claim-support-list details {margin-bottom:6px}
+.claim-support-list .claim-original:has([aria-pressed=true]) {box-shadow:inset 2px 0 #5272b7;padding-inline-start:7px}
 .claim-support code {overflow-wrap:anywhere}
 .claim-support summary {cursor:pointer}
 .claim-viewer iframe,.claim-viewer img {width:100%;margin-top:10px;border:1px solid #dce1ea}
@@ -115,6 +161,7 @@ a.claim-row:hover,a.claim-row:focus-visible {background:#f4f7fe}
   .claim-row .claim-status {grid-column:2;justify-self:end}
   .claim-labels {display:none}
   .claim-columns,.claim-form-top {grid-template-columns:1fr}
+  .claim-columns:has(.claim-priority) {grid-template-areas:"priority" "reading" "side";grid-template-rows:auto auto auto}
   .claim-meta {grid-template-columns:1fr 1fr}
   .claim-meta>div {padding:9px 12px}
   .claim-line-info {flex-wrap:wrap}
