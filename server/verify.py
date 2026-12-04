@@ -82,7 +82,7 @@ from protocol import canonical, response_request
 from rule_replay import check_receipt, replay_from_git, replay_installed
 import payment_request
 import payment_identity
-from supplements import compare_return, observations, observations_from_log, reply_hash, verify_target
+from supplements import mail_note_from_log, compare_return, observations, observations_from_log, reply_hash, verify_target
 
 
 def sha(data):
@@ -513,7 +513,10 @@ def verify_return_seal(log,decision):
     target=decision.get("return_target")
     expected=sha(canonical(target).encode()) if target else None
     require(log.get("return_target_sha256")==expected,"员工收到的退回费用与签收时的处理记录不一致")
-    if target:
+    if target and target.get("kind")=="mail_lines":
+        require(mail_note_from_log(log,target)=={k:target[k] for k in ("sources","reviewer","note")},
+                "邮件退回要求与财务签收的原文及核实记录不符")
+    elif target:
         require(observations_from_log(log,target)==observations(target),"员工收到的选区与财务核图记录不符")
 
 
@@ -538,6 +541,7 @@ def verify_returned_source(bundle, hashes, report, journal):
         verify_return_seal(log,signoff)
         parent_rev,basis=payment_review_log.source({"report":parent,"rev":signoff["rev"],"sha256":hashes["supplement/report.json"]})
         payment_review_log.verify_archive(log,parent,parent_rev,basis,workspace=journal["workspace"],
+                                          read_mail=lambda sha:bundle.read("supplement/mail-originals/"+sha+".eml"),
                                           read_image=lambda d,n:bundle.read(f"supplement/pages/{d}/{n}.jpg"),
                                           read_text=lambda d,n:bundle.read(f"supplement/pages/{d}/{n}.txt").decode())
     expected = compare_return(report,parent,signoff,hashes["supplement/report.json"],intake["retained"],intake["note"],intake.get("point_replies"))
@@ -732,6 +736,7 @@ def verify(source, strict_rules=False, *, rule_checker=None, render_addenda=Fals
                                               peer["source_rev"] if peer else revision,peer["source_hash"] if peer else hashes["report.json"],
                                               approved=bool(seal) and decision.get("decision")=="approve",workspace=journal.get("workspace",""),
                                               read_text=lambda doc,page:bundle.read(f"pages/{doc}/{page}.txt").decode(),
+                                              read_mail=lambda sha:bundle.read("mail-originals/"+sha+".eml"),
                                               read_image=lambda doc,page:bundle.read(f"pages/{doc}/{page}.jpg"))
         require(case_id == report["case_id"] == journal["id"], "底稿归属不一致")
         if report["policy"]["profile"]==payment_request.PROFILE or "payment_request" in journal or "payment_request" in report["graph"]:

@@ -169,7 +169,7 @@ def review_markdown(entry):
         lines.extend([f'财务引用的企业规定 · {literal(rule["name"])} · V{rule["revision"]}',"",literal(rule["basis"]),"",
                       f'规则编号 `{rule["id"]}` · SHA-256 `{rule["sha256"]}`',""])
     for source in entry["sources"]:
-        where=source["name"]+f' · 第 {source["page"]} 页'+(f'第 {source["line"]} 行' if source.get("line") else "")
+        where=source.get("location") or source["name"]+f' · 第 {source["page"]} 页'+(f'第 {source["line"]} 行' if source.get("line") else "")
         lines.extend([f'[{literal(where)}]({source["url"]})',""])
         if source.get("quote"):
             lines.extend(["> "+literal(source["quote"]).replace("\n","\n> "),""])
@@ -185,13 +185,17 @@ def decision_basis(sign,currency):
         return f'[{check["id"]} · {literal(check["title"])}]({check["url"]})'
     if target:=sign.get("return_target"):
         check=target["check"]
-        lines.extend(["### 指定补件费用","",f'{literal(check["scope"])} · {literal(target["amount"])} {literal(currency)}',"",check_link(check),""])
+        if target.get("kind")=="mail_lines":
+            lines.extend(["### 需核实的付款邮件","",literal(target["note"]),"",check_link(check),""])
+        else:
+            lines.extend(["### 指定补件费用","",f'{literal(check["scope"])} · {literal(target["amount"])} {literal(currency)}',"",check_link(check),""])
         for note in target["requests"]:
             visual=note["visual"]
             lines.append(f'- {literal(note["note"])} · [{visual["purpose"]}原图]({visual["url"]})')
         lines.append("")
         for source in target["sources"]:
-            lines.extend([f'[{literal(source["name"])} · 第 {source["page"]} 页第 {source["line"]} 行]({source["url"]})',"",
+            where=source.get("location") or f'{source["name"]} · 第 {source["page"]} 页第 {source["line"]} 行'
+            lines.extend([f'[{literal(where)}]({source["url"]})',"",
                           '> '+literal(source['quote']).replace('\n','\n> '),""])
     if first:=sign.get("referral"):
         lines.extend(["### 第二人复核","",f'{literal(first["reviewer"])} · {first["time"]} · [R{first["rev"]} 转交意见]({first["url"]})',"",

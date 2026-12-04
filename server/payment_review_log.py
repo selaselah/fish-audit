@@ -8,6 +8,7 @@ from datetime import datetime
 from config import CaseError
 from original_files import text_field
 from payment_expenses import DIRECT as EXPENSE_RULES
+import payment_mail_files as mail_files
 import payment_review_sources as originals
 import payment_receipt_marks as marks
 
@@ -199,7 +200,8 @@ def save(store, case_id, rev, data, reviewer, actor):
                 raise CaseError("这项检查的复核状态已更新，请刷新查看处理记录。",409)
         sources=[]
         if keys:
-            sources=originals.selected(originals.Originals(report).choices(item),keys)
+            index=originals.Originals(report,read_mail=lambda sha:mail_files.read_saved(store.files/case_id,sha))
+            sources=index.selected(item,keys,index.choices(item))
             originals.verify_files(db,store.files/case_id,case_id,report["graph"],sources)
         rule_snapshot=None
         if rule:
@@ -232,7 +234,7 @@ def archive(db, case_id, rev, fingerprint):
     return log
 
 
-def verify_archive(log, report, rev, fingerprint, *, approved=False, read_text=None, read_image=None, workspace=None):
+def verify_archive(log, report, rev, fingerprint, *, approved=False, read_text=None, read_image=None, read_mail=None, workspace=None):
     if (log["case_id"],log["rev"],log["sha256"])!=(report["case_id"],rev,fingerprint) or not isinstance(log["entries"],list):
         raise ValueError("处理记录不属于本版付款底稿。")
     items={f["id"]:f for f in report["findings"]}
@@ -262,15 +264,15 @@ def verify_archive(log, report, rev, fingerprint, *, approved=False, read_text=N
         if "sources" in entry:
             sources=entry["sources"]
             if (not finding or not isinstance(sources,list) or not sources or any(not isinstance(s,dict)
-                    or type(s.get("page")) is not int or "line" in s and type(s["line"]) is not int for s in sources)):
+                    or (s.get("kind")!="mail_line" and type(s.get("page")) is not int) or ("line" in s and type(s["line"]) is not int) for s in sources)):
                 raise ValueError("原文引证缺少对应的处理检查。")
             try:
                 if index is None:
-                    index=originals.Originals(report)
+                    index=originals.Originals(report,read_mail=read_mail)
                 if finding not in options:
                     options[finding]=index.choices(items[finding])
                 points=[{k:s[k] for k in ("ref","expense") if k in s} for s in sources]
-                if sources!=originals.selected(options[finding],originals.requested(points)):
+                if sources!=index.selected(items[finding],originals.requested(points),options[finding]):
                     raise ValueError("处理记录中的引文、位置或摘要与本版检查所引的原件不一致。")
             except (CaseError,KeyError,TypeError) as exc:
                 raise ValueError("处理记录的原文不属于该版检查。") from exc

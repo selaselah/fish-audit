@@ -8,6 +8,8 @@ from zoneinfo import ZoneInfo
 
 from config import CaseError
 from field_sources import check_cited_files
+import payment_mail_files as mail_files
+import payment_mail_citations as mail_citations
 import payment_review_log as journal
 import payment_review_sources as originals
 from payment_receipt_marks import PURPOSES
@@ -75,7 +77,7 @@ def sealed_journal(db,store,bundle,record):
         return (folder/doc/(str(page)+".jpg")).read_bytes()
     try:
         cited=journal.verify_archive(log,report,version,basis,approved=record["decision"]=="approve",
-                                     workspace=record["workspace"],read_image=image)
+                                     workspace=record["workspace"],read_image=image,read_mail=lambda sha:mail_files.read_saved(folder,sha))
         originals.verify_files(db,folder,case,report["graph"],cited)
         marks=[e["visual"] for e in log["entries"] if e.get("visual")]
         if marks:
@@ -86,6 +88,9 @@ def sealed_journal(db,store,bundle,record):
 
 
 def source_link(paper,rev,finding,source):
+    if source.get("kind")==mail_citations.KIND:
+        query=urlencode({"rev":rev,"mail_finding":finding,"mail_ref":source["ref"]})
+        return {**source,"location":mail_citations.location(source),"url":paper+"?"+query}
     params={"rev":rev}
     if source.get("payrow"):
         params["payrow"]=source["payrow"]
@@ -102,6 +107,12 @@ def returned_lines(db,store,bundle,target,paper):
         return []
     report=bundle["report"]
     finding=next(f for f in report["findings"] if f["id"]==target["finding"])
+    if target.get("kind")=="mail_lines":
+        reader=mail_citations.Reader(report["graph"],lambda sha:mail_files.read_saved(store.files/report["case_id"],sha))
+        selected=[reader.resolve(finding,s["ref"]) for s in target["sources"]]
+        if selected!=target["sources"]:
+            raise CaseError("退回的邮件原行与签收时的核实记录不符。",409)
+        return [source_link(paper,bundle["rev"],finding["id"],s) for s in selected]
     prefix="fee-acceptance" if finding["rule"]=="F14" else "delivery-scope"
     choices=originals.Originals(report).choices(finding)
     selected=[]
@@ -162,8 +173,11 @@ def attach(store,bundle,model,paper,pin,workspace):
     if target:
         check=signed_check(target["finding"])
         notes={e["seq"]:e for e in checks[check["id"]].get("reviews",[])}
-        sign["return_target"]={"check":check,"amount":target["amount"],"sources":printed,
-                               "requests":[notes[seq] for seq in mark_ids(target)]}
+        if target.get("kind")=="mail_lines":
+            sign["return_target"]={"kind":"mail_lines","check":check,"note":target["note"],"sources":printed,"requests":[]}
+        else:
+            sign["return_target"]={"check":check,"amount":target["amount"],"sources":printed,
+                                   "requests":[notes[seq] for seq in mark_ids(target)]}
 
     peer=bundle["report"].get("peer_review")
     if peer:

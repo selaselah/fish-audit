@@ -88,7 +88,8 @@ const plannedDate=(itemized || itemizedTeam) && process.argv.includes('--planned
 const feeCategory=(itemized || itemizedTeam) && process.argv.includes('--fee-category');
 const invoiceNumber=(itemized || itemizedTeam) && process.argv.includes('--invoice-number-review');
 const deliveryScope=(itemized || itemizedTeam) && process.argv.includes('--delivery-scope');
-const paymentMail=(itemized || itemizedTeam) && process.argv.includes('--payment-mail');
+const mailLines=(itemized || itemizedTeam) && process.argv.includes('--mail-lines');
+const paymentMail=mailLines || (itemized || itemizedTeam) && process.argv.includes('--payment-mail');
 const acceptanceTable=paymentMail || (itemized || itemizedTeam) && process.argv.includes('--acceptance-table');
 const feeAcceptance=acceptanceTable || (itemized || itemizedTeam) && process.argv.includes('--fee-acceptance');
 const mailReply=(itemized || itemizedTeam) && process.argv.includes('--mail-reply');
@@ -344,6 +345,9 @@ try {
   } else if (runProgress) {
     const {checkPaymentRun}=await import('./payment-run.mjs');
     await checkPaymentRun({root,call,evaluate,wait,scratch},itemizedCase);
+  } else if (mailLines) {
+    const {checkMailLines}=await import('./payment-mail-lines.mjs');
+    await checkMailLines({root,call,evaluate,wait,scratch},itemizedCase);
   } else if (returnPoints) {
     const {checkReturnPoints}=await import('./payment-return-points.mjs');
     await checkReturnPoints({root,call,evaluate,wait,scratch},itemizedCase);

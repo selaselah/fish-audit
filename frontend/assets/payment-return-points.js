@@ -3,7 +3,7 @@ const PaymentReturnPoints=(()=>{
   const fileKeys=new WeakMap(),digests=new WeakMap(),expanded=new WeakMap();
   let selection=0;
   const points=target=>target?.observations || (target?.observation?[target.observation]:[]);
-  const purpose=entry=>PaymentReceiptMarks.names[entry.visual.purpose];
+  const purpose=entry=>entry.kind==='mail_lines'?'邮件核实要求':PaymentReceiptMarks.names[entry.visual.purpose];
   function picker(bundle,finding,initial,target) {
     const checked=new Set(initial?[initial.seq]:[]),available=new Map();
     const root=el('fieldset','','return-mark-picker'),count=el('output'),list=el('div'),status=el('small');
@@ -117,7 +117,7 @@ const PaymentReturnPoints=(()=>{
       const file=documents.find(d=>d.id===reply.attachment.doc && d.sha256===reply.attachment.sha256);
       if(file) {
         const name=file.mail_source?file.name+' · '+PaymentMail.locationLabel(file.mail_source):file.name;
-        const open=action(name,()=>{selectSource?.();openPage(file.id,1);},'text-button');
+        const open=action(name,()=>{selectSource?.(file);openPage(file.id,1);},'text-button');
         open.dataset.pointAttachment=file.id;
         if(state.bundle?.report.case_id===caseId && state.bundle.rev===rev) group.append(open);
         else group.append(link(name,Team.cases()+'/'+caseId+'/documents/'+file.id+'/original','source-jump'));
@@ -178,5 +178,5 @@ const PaymentReturnPoints=(()=>{
     }
     return group;
   }
-  return {points,picker,replyEditor,refreshFiles,replies,comparison,submitted};
+  return {points,picker,replyEditor,refreshFiles,replies,comparison,submitted,employeeAnswer};
 })();

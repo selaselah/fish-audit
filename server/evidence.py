@@ -281,16 +281,20 @@ def check_export_period(store, report, history, revision, pages):
 
 
 def check_export_marks(store,case_id,rev,basis,log):
-    if not any("visual" in entry for entry in log["entries"]):
+    import payment_mail_files as mail
+    mail_lines=any(s.get("kind")=="mail_line" for entry in log["entries"] for s in entry.get("sources",()))
+    if not mail_lines and not any("visual" in entry for entry in log["entries"]):
         return
     source=store.report(case_id,rev)
+    subject="邮件原行" if mail_lines else "验收选区"
     if source["sha256"]!=basis:
-        raise CaseError("验收选区所据底稿摘要不符。",409)
+        raise CaseError(f"{subject}所据底稿摘要不符。",409)
     try:
         payment_review_log.verify_archive(log,source["report"],rev,basis,
+                                          read_mail=lambda sha:mail.read_saved(store.files/case_id,sha),
                                           read_image=lambda d,n:(store.files/case_id/d/f"{n}.jpg").read_bytes())
     except (ValueError,KeyError,TypeError) as error:
-        raise CaseError(f"导出时核对验收选区失败。{error}",409) from error
+        raise CaseError(f"导出时核对{subject}失败。{error}",409) from error
 
 
 def write_payment_mail(store, report, write, prefix=""):

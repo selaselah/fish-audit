@@ -16,6 +16,18 @@
 
 F15「随附邮件的付款说明」按每封邮件出具人工核验事项。专家输入包括每封邮件至多两种正文版本的摘录和已提交附件的摘要。完整邮件与各附件分别归档。财务签收、报告和证据包核对来源关系。证据包以 `mail-originals/{sha256}.eml` 留存原邮件，补件前案使用 `supplement/mail-originals/`。
 
+### 引用邮件正文并退回补件
+
+财务可在 F15 检查的处理记录中引用具体正文行，并选择同一封邮件中参加本项检查的一个附件。位置格式为 `mail-line/{原始邮件SHA-256}/b{正文项}/l{行号}`，附加 `/a{附件项}` 时同时引用该附件。正文及附件共用原邮件的 MIME 序号，正文行号自 1 起算。
+
+| 操作 | 请求和核对内容 |
+| --- | --- |
+| 核对原行 | `GET /cases/{id}/reports/{rev}/review-sources`，传 `finding`、`basis` 及 `mail_ref`。服务端从原始 EML 读取该版本，核对正文行、所属检查及所选附件。返回的 `kind=mail_line` 凭证包含原文、正文版本、位置、原始邮件和正文摘要。 |
+| 保存人工记录 | 向该版本 `/review-log` 提交 `sources: [{"ref":"…"}]`。同条记录至多 8 处。原文及摘要均由服务端读取。 |
+| 指定补件要求 | 退回签收时传 `return_target: {basis, finding, mail_entry}`。`mail_entry` 是同一底稿、同一 F15 检查下已保存的备注或复核记录序号。签收冻结原文、附件、财务核实要求及登记人。 |
+| 员工回复 | 员工通过自己的单据读取签收的 `return_target.kind=mail_lines`，通过 `payment-mails/{sha256}?rev=…&part=…&line=…` 回看原行。补件表单的 `point_replies` 可关联该记录序号、回复及本次资料的编号和 SHA-256。 |
+| 复审和归档 | 新底稿 `supplement.mail_followup` 保留前案邮件要求，`point_replies` 保留员工实交资料。签收报告链接使用 `rev`、`mail_finding` 和 `mail_ref`。离线验包从本案或前案的原始 EML 复算所引正文和所选附件。 |
+
 ## 法务合同登记
 
 本机使用 `/api/contract-reviews`，企业在 `/api/w/{workspace}/contract-reviews` 下使用相同路径与 CSRF 保护。新合同登记时按公司策略默认通过，台账留存该决定、原件和法务追加的签收意见。以下操作都在本地完成，使用合同模块无需模型密钥。

@@ -23,3 +23,13 @@
 .payment-mail-members { list-style:none; padding:0; }
 .payment-mail-members li { padding:5px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
 .payment-mail-members .selected { font-weight:600; }
+.payment-mail-body li[aria-current="true"],.payment-mail-body li:has(input:checked) { background:var(--accent-soft); box-shadow:inset 2px 0 var(--accent); }
+.payment-mail-body li label { display:flex; align-items:baseline; gap:.5rem; padding:4px; cursor:pointer; }
+.payment-mail-body li input { flex:none; width:auto; }
+.mail-line-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:10px; }
+.mail-line-controls select { min-width:0; max-width:100%; }
+.mail-line-controls [role="status"]:empty { display:none; }
+.mail-return blockquote { margin:0; overflow-wrap:anywhere; white-space:pre-wrap; }
+.mail-long-quote summary { cursor:pointer; overflow-wrap:anywhere; }
+.mail-long-quote summary small { color:var(--accent); margin-inline-start:.4em; white-space:nowrap; }
+.mail-long-quote[open] summary span { display:none; }

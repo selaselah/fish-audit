@@ -76,7 +76,7 @@ from contract_changes import verify_sources as verify_addendum_sources
 from delegation import verify_sources as verify_delegation_sources
 from peer_review import different_reviewers, review_record, valid_findings, verify_review
 from payment_reference import FORMAT as PAYMENT_REFERENCE_FORMAT, SUPPORTED as REFERENCE_FORMATS
-from supplements import compare_return, observations, observations_from_log, point_replies, reply_hash, return_target, verify_target
+from supplements import compare_return, mail_note_from_log, observations, observations_from_log, point_replies, reply_hash, return_target, verify_target
 from work_progress import checkpoints, install as install_progress, payment_event, set_activity
 from workbench import prepare_index, project
 import payment_request as payment_instructions
@@ -791,6 +791,8 @@ class Store:
             try:
                 verify_target(report,checksum,signoff)
                 cited=signoff["return_target"]
+                if cited.get("kind")=="mail_lines" and (not review_hash or mail_note_from_log(log,cited)!={k:cited[k] for k in ("sources","reviewer","note")}):
+                    raise ValueError("邮件退回要求与签收的财务核实记录不符。")
                 if observations(cited) and (not review_hash or observations_from_log(log,cited)!=observations(cited)):
                     raise ValueError("退回影像与签收时的财务备注不符。")
                 if source_hashes(content,signoff)[1]!=target["signature"]:
@@ -1448,7 +1450,8 @@ class Store:
                 try:
                     paper=json.loads(row["content"])
                     cited=payment_review_log.verify_archive(log,paper,source_rev,row["hash"],approved=signoff["decision"]=="approve",
-                                                            workspace=signoff["workspace"],read_image=lambda d,n:(self.files/case_id/d/f"{n}.jpg").read_bytes())
+                                                            workspace=signoff["workspace"],read_mail=lambda sha:mail_files.read_saved(self.files/case_id,sha),
+                                                            read_image=lambda d,n:(self.files/case_id/d/f"{n}.jpg").read_bytes())
                     if cited:
                         payment_review_sources.verify_files(db,self.files/case_id,case_id,paper["graph"],cited)
                 except (ValueError,KeyError,TypeError) as exc:
@@ -1598,7 +1601,11 @@ class Store:
                         data,signed=self.signed_source(db,case_id,parent["id"],parent["rev"])
                         if source_hashes(data,signed)!=(parent["parent_hash"],parent["signoff_hash"]):
                             raise CaseError("逐项补件所据的前案签收摘要不符。",409)
-                        detail["submitted_questions"]=observations(signed.get("return_target"))
+                        target=signed.get("return_target") or {}
+                        if target.get("kind")=="mail_lines":
+                            detail["submitted_mail_question"]=target
+                        else:
+                            detail["submitted_questions"]=observations(target)
                 else:
                     del detail["supplement_of"]["point_replies"],detail["supplement_of"]["point_reply_hash"]
             detail["supplements"] = [dict(r) for r in db.execute("""SELECT c.id,c.title,c.rev,c.status,c.created,s.parent_rev FROM case_supplements s
@@ -1736,7 +1743,8 @@ class Store:
                     try:
                         log=payment_review_log.archive(db,case_id,revision,stored["hash"])
                         selected=observations_from_log(log,target) if isinstance(target,dict) else []
-                        signoff["return_target"]=return_target(json.loads(content),stored["hash"],target,selected=selected)
+                        mail_note=mail_note_from_log(log,target) if isinstance(target,dict) else None
+                        signoff["return_target"]=return_target(json.loads(content),stored["hash"],target,selected=selected,mail_note=mail_note)
                         log["return_target_sha256"]=hashlib.sha256(encode(signoff["return_target"]).encode()).hexdigest()
                         signoff["review_log_hash"]=hashlib.sha256(encode(log).encode()).hexdigest()
                     except (ValueError,KeyError,TypeError) as error:

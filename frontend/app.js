@@ -1942,6 +1942,11 @@ async function refresh() {
             if (!message.isConnected) $('#case-panel').prepend(message);
           }
         }
+      } else if (route.params.has('mail_ref')) {
+        if(state.openedCitation!==location.hash) {
+          state.openedCitation=location.hash;
+          await PaymentMailLines.follow(state.bundle,route.params);
+        }
       } else if (route.params.has('source_mail')) {
         if(state.openedCitation!==location.hash) {
           state.openedCitation=location.hash;
@@ -2114,6 +2119,12 @@ function draftSupplement(note,finding=null,entry=null) {
         delete state.review.returnTarget;holder.hidden=true;$('#review-note').focus();
       },'text-button')));
     if(finding.rule==='F14') holder.append(PaymentReturnPoints.picker(state.bundle,finding,entry,state.review.returnTarget));
+    holder.hidden=false;
+  } else if(finding?.rule==='F15' && entry?.finding===finding.id && entry.sources?.length) {
+    state.review.returnTarget={basis:state.bundle.sha256,finding:finding.id,mail_entry:entry.seq};
+    const holder=$('#review-return-target');
+    holder.replaceChildren(PaymentMailLines.returned(state.detail.id,state.bundle.rev,{...entry,mail_entry:entry.seq}),
+      action('移除定位',()=>{delete state.review.returnTarget;holder.hidden=true;$('#review-note').focus();},'text-button'));
     holder.hidden=false;
   }
   const input=$('#review-note');

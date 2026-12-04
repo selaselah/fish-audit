@@ -82,7 +82,30 @@ def observations_from_log(log,point):
     return [{k:rows[i][k] for k in ("seq","reviewer","note","visual")} for i in ids]
 
 
-def return_target(report, basis, point, *, selected=()):
+def mail_note_from_log(log, point):
+    if "mail_entry" not in point:
+        return None
+    entry=next((e for e in log["entries"] if e["seq"]==point["mail_entry"] and e["finding"]==point.get("finding")
+                and e["action"] in ("note","review")),None)
+    if not entry or not entry.get("sources") or any(s.get("kind")!="mail_line" for s in entry["sources"]):
+        raise ValueError("请选择这项邮件检查已保存的正文核实记录。")
+    return {k:entry[k] for k in ("sources","reviewer","note")}
+
+
+def mail_target(report, basis, point, record):
+    if (set(point)!={"basis","finding","mail_entry"} or point["basis"]!=basis or type(point["mail_entry"]) is not int
+            or point["mail_entry"]<=0 or not record):
+        raise ValueError("邮件补件要求与所选版本或核实记录不符。")
+    check=next((f for f in report["findings"] if f["rule"]=="F15" and f["id"]==point["finding"]),None)
+    if (not check or check["status"]!="risk" or not record["sources"] or
+            any(s.get("kind")!="mail_line" or s["source_sha256"]!=check["mail"] for s in record["sources"])):
+        raise ValueError("补件引用的正文不属于本版邮件检查。")
+    return {**point,"kind":"mail_lines","rule":"F15","mail":check["mail"],**record}
+
+
+def return_target(report, basis, point, *, selected=(), mail_note=None):
+    if isinstance(point,dict) and "mail_entry" in point:
+        return mail_target(report,basis,point,mail_note)
     fields={"basis","expense","finding"}
     if not isinstance(point,dict) or set(point) not in (fields,fields|{"entry"},fields|{"entries"}) or point.get("basis")!=basis:
         raise ValueError("补件位置与所选底稿版本不符。")
@@ -109,6 +132,12 @@ def return_target(report, basis, point, *, selected=()):
 def verify_target(report,basis,signoff):
     if "return_target" in signoff:
         target=signoff["return_target"]
+        if isinstance(target,dict) and target.get("kind")=="mail_lines":
+            point={k:target[k] for k in ("basis","finding","mail_entry")}
+            record={k:target[k] for k in ("sources","reviewer","note")}
+            if signoff["decision"]!="return" or mail_target(report,basis,point,record)!=target:
+                raise ValueError("邮件补件要求与财务签收内容不符。")
+            return
         if (signoff["decision"]!="return" or not isinstance(target,dict) or
                 return_target(report,basis,{k:target[k] for k in ("basis","expense","finding","entry","entries") if k in target},
                               selected=observations(target))!=target):
@@ -118,10 +147,10 @@ def verify_target(report,basis,signoff):
 def point_replies(target, replies, documents):
     """Resolve employee replies against the signed questions and the actual submitted file hashes."""
     if not isinstance(replies,list):
-        raise ValueError("逐项补件须引用已退回的选区。")
+        raise ValueError("逐项补件须引用已签收的退回要求。")
     if not replies:
         return []
-    order=mark_ids(target or {})
+    order=[target["mail_entry"]] if (target or {}).get("kind")=="mail_lines" else mark_ids(target or {})
     selected=set(order)
     files={d["id"]:d["sha256"] for d in documents}
     result={}
@@ -130,7 +159,7 @@ def point_replies(target, replies, documents):
             raise ValueError("逐项补件内容格式无效。")
         seq,note=item["entry"],item["note"]
         if type(seq) is not int or seq not in selected or seq in result:
-            raise ValueError("补件回复须对应本次退回的不同选区。")
+            raise ValueError("补件回复须对应本次退回的不同要求。")
         if (not isinstance(note,str) or len(note)>2000 or not (note.strip() or "attachment" in item)
                 or any(ord(c)<32 and c not in "\n\t" for c in note)):
             raise ValueError("请填写逐项说明或选择对应资料。")
@@ -195,7 +224,13 @@ def compare_return(current, previous, signoff, report_hash, retained, note, repl
     verify_target(previous,report_hash,signoff)
     target=signoff.get("return_target")
     answers=point_replies(target,replies if replies is not None else [],new_docs.values())
-    return {**({"expense_followup":compare_target(current,previous,target)} if target else {}),
+    followup={}
+    if target:
+        if target.get("kind")=="mail_lines":
+            followup["mail_followup"]=target
+        else:
+            followup["expense_followup"]=compare_target(current,previous,target)
+    return {**followup,
             **({"point_replies":answers} if answers else {}),
             "format": "returned-workpaper-v1", "parent": parent, "rev": signoff["rev"], "title": signoff["title"], "report_hash": report_hash,
             "signoff_hash": checksum(signoff), "returned_by": signoff["reviewer"], "returned_at": signoff["time"],

@@ -15,6 +15,7 @@ const PaymentReviewLog=(()=>{
   }
   function address(bundle) {return Team.cases()+'/'+bundle.report.case_id+'/reports/'+bundle.rev+'/review-log';}
   function sourceName(s) {
+    if (s.kind==='mail_line') return s.attachment?'邮件原行与附件':'邮件原行';
     if (['delivery_scope_line','fee_acceptance_line'].includes(s.kind)) return s.description+' · '+s.label;
     if (s.expense) return s.description+' · '+(s.kind==='expense_header'?'金额表头':'发票原行');
     return s.kind==='field'?s.label:'整页影像';
@@ -25,8 +26,9 @@ const PaymentReviewLog=(()=>{
     if (s.expense) {
       for (const [key,value] of Object.entries({payrow:s.payrow,expense:s.expense,expense_rule:finding,walktab:'report',
         walkdoc:s.doc,walkpage:s.page,walkline:s.line,walkraw:s.ref})) p.set(key,value);
+    } else if (s.kind==='mail_line') {p.set('mail_finding',finding);p.set('mail_ref',s.ref);
     } else {p.set('review_finding',finding);p.set('review_ref',s.ref);}
-    const where=s.name+' · 第 '+s.page+' 页'+(s.line?'第 '+s.line+' 行':'');
+    const where=s.kind==='mail_line'?PaymentMailLines.locationText(s):s.name+' · 第 '+s.page+' 页'+(s.line?'第 '+s.line+' 行':'');
     const a=Team.paperLink(where,caseId,'review-source-link',p);
     if (separate) {a.target='_blank';a.rel='noopener';a.setAttribute('aria-label',where+' · 在新标签页核对');}
     return a;
@@ -34,14 +36,16 @@ const PaymentReviewLog=(()=>{
   function sourceCard(s,caseId,rev,finding,remove) {
     const card=box('review-source',el('strong',sourceName(s)),sourceLink(s,caseId,rev,finding,!!remove));
     card.dataset.reviewSource=s.ref;
-    if (s.quote) card.append(el('blockquote',s.quote));
+    if (s.quote) card.append(s.kind==='mail_line'?PaymentMailLines.quotation(s.quote):el('blockquote',s.quote));
     if (remove) {
       const button=action('',remove,'icon-button');button.append(glyph('x-lg'));
       button.setAttribute('aria-label','移除'+sourceName(s));card.append(button);
     } else {
       const proof=el('details','','review-source-hashes');proof.append(el('summary','核验摘要'));
       const values=el('dl');
-      for (const [label,digest] of [['原件',s.source_sha256],['页图',s.page_sha256],['页文字',s.text_sha256]]) {
+      const hashes=s.kind==='mail_line'?[['原始邮件',s.source_sha256],['正文原件',s.body_sha256],['正文文字',s.text_sha256],['随附文件',s.attachment?.sha256]]:
+        [['原件',s.source_sha256],['页图',s.page_sha256],['页文字',s.text_sha256]];
+      for (const [label,digest] of hashes) {
         if (digest) values.append(el('dt',label+' SHA-256'),el('dd',digest));
       }
       proof.append(values);card.append(proof);
@@ -166,6 +170,11 @@ const PaymentReviewLog=(()=>{
         if (entry.rule) li.append(ruleReceipt(entry.rule));
         if (entry.visual) li.append(PaymentReceiptMarks.link(entry,bundle.report.case_id,bundle.review_log.rev,bundle.review_log.sha256));
         if (entry.sources?.length) li.append(receipts(entry.sources,bundle.report.case_id,bundle.review_log.rev,entry.finding));
+        if(canReviewCurrentPaper() && item.rule==='F15' && ['note','review'].includes(entry.action) &&
+           entry.sources?.length && entry.sources.every(s=>s.kind==='mail_line')) {
+          const send=action('按此邮件退回补件',()=>draftSupplement(entry.note,item,entry),'text-button');
+          send.dataset.returnMailEntry=entry.seq;li.append(send);
+        }
         list.append(li);cursor=entry.seq;
       }
       loaded=true;more.hidden=!older;
@@ -195,7 +204,8 @@ const PaymentReviewLog=(()=>{
     select.setAttribute('aria-label','选择已核对的原文');
     select.add(new Option('选择已核对的原文…',''));
     for (const [i,s] of edit.choices.entries()) {
-      const option=new Option(sourceName(s)+' · '+s.name+' · '+s.page+' 页'+(s.line?' '+s.line+' 行':''),String(i));
+      const label=s.kind==='mail_line'?PaymentMailLines.locationText(s):sourceName(s)+' · '+s.name+' · '+s.page+' 页'+(s.line?' '+s.line+' 行':'');
+      const option=new Option(label,String(i));
       option.dataset.sourceRef=s.ref;
       option.disabled=edit.selected.has(s);select.add(option);
     }
@@ -210,9 +220,21 @@ const PaymentReviewLog=(()=>{
     select.onchange=()=>{
       if (!edit.saving && select.value!=='' && !atLimit) {edit.selected.add(edit.choices[Number(select.value)]);update();}
     };
-    host.replaceChildren(title,select,list);
+    host.replaceChildren(title);
+    const finding=edit.bundle.report.findings.find(f=>f.id===edit.finding);
+    const mail=PaymentMailLines.messageOf(edit.bundle,finding);
+    if(mail) {
+      const pick=action('从邮件正文选取',()=>PaymentMailLines.choose(edit.bundle,finding,s=>{
+        if(draft!==edit || edit.saving || edit.selected.size>=edit.limit) return;
+        const existing=edit.choices.find(choice=>choice.ref===s.ref);
+        if(!existing) edit.choices.push(s);
+        edit.selected.add(existing || s);update();
+      }),'text-button');
+      pick.disabled=atLimit || edit.saving;title.removeAttribute('for');host.append(pick);
+    } else host.append(select);
+    host.append(list);
     if (atLimit) host.append(el('small','已选 '+edit.limit+' 处原文'));
-    host.hidden=!edit.choices.length;
+    host.hidden=!edit.choices.length && !mail;
   }
   async function loadChoices(edit,pin) {
     const host=$('#finding-review-sources');
@@ -220,8 +242,14 @@ const PaymentReviewLog=(()=>{
     try {
       const data=await catalog(edit.bundle,edit.finding);
       if (draft!==edit || state.bundle!==edit.bundle) return;
-      edit.choices=data.sources;edit.limit=data.limit;
+      edit.choices=[...data.sources];edit.limit=data.limit;
       if (pin) {
+        if(pin.kind==='mail_line') {
+          const item=edit.bundle.report.findings.find(f=>f.id===edit.finding);
+          const source=await PaymentMailLines.resolve(edit.bundle,item,pin.ref);
+          if(draft!==edit || state.bundle!==edit.bundle) return;
+          edit.choices.push(source);
+        }
         const cited=edit.choices.find(s=>s.ref===pin.ref && s.expense===pin.expense);
         if (!cited) throw Error('当前检查未引用所选原文。');
         edit.selected.add(cited);edit.awaitingPin=false;

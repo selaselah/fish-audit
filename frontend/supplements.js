@@ -81,11 +81,16 @@ function renderSupplementFamily(detail, revision) {
   if(decision?.return_target) panel.append(returnedExpense(detail.id,decision.rev,decision.return_target));
   if (parent) panel.append(Team.paperLink('退回底稿 · '+parent.title+' · R'+parent.rev,parent.id,'source-jump',new URLSearchParams({rev:parent.rev})));
   if(parent?.point_replies?.length && detail.submitted_questions?.length) panel.append(PaymentReturnPoints.submitted(detail));
+  if(detail.submitted_mail_question) {
+    const target=detail.submitted_mail_question,reply=parent.point_replies?.find(r=>r.entry===target.mail_entry);
+    panel.append(PaymentMailLines.withReply(parent.id,parent.rev,target,reply,detail.documents,detail.id,null));
+  }
   for (const child of children) panel.append(box('panel-head',
     Team.paperLink(child.title,child.id,'source-jump'),tag(child.status)));
 }
 
 function returnedExpense(caseId,rev,target,editable=false) {
+  if(target.kind==='mail_lines') return PaymentMailLines.returned(caseId,rev,target,editable);
   const panel=el('section','','return-target');panel.dataset.returnExpense=target.expense;
   const label=target.rule==='F14'?'需补验收材料':'需补合同交付依据';
   panel.append(box('return-target-head',el('strong',target.description),el('span',label,'small')),
@@ -172,7 +177,7 @@ function returnComparison(report, revision) {
   const source = report.supplement;
   const panel = box('panel return-comparison',el('h2','前案退回事项'),el('blockquote',source.reason),
     el('small',source.returned_by+' · '+time(source.returned_at)+' · R'+source.rev,'small'));
-  const followup=expenseFollowup(report,revision);
+  const followup=source.mail_followup?PaymentMailLines.followup(report,revision):expenseFollowup(report,revision);
   if(followup) panel.append(followup);
   if (source.note) panel.append(el('p','补件说明 · '+source.note));
   const originals = new Map(report.graph.documents.map(d=>[d.id,d]));

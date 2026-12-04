@@ -7,6 +7,7 @@ from functools import cached_property
 import payment_expenses
 import payment_delivery_scope as delivery_scope
 import payment_fee_acceptance
+import payment_mail_citations as mail_citations
 import payment_rows
 from payment_identity import literal
 from advance_guarantee import rectangles
@@ -30,7 +31,7 @@ def requested(values):
         raise CaseError("每条处理记录最多引用八处原文。",400)
     result = []
     for point in values:
-        if (not isinstance(point,dict) or not isinstance(point.get("ref"),str) or not REF.fullmatch(point["ref"])):
+        if (not isinstance(point,dict) or not isinstance(point.get("ref"),str) or not (REF.fullmatch(point["ref"]) or mail_citations.REF.fullmatch(point["ref"]))):
             raise CaseError("请选择本项检查可引用的原文。",400)
         if point["ref"].startswith(("expense-item/","delivery-scope/","fee-acceptance/")):
             if set(point)!={"ref","expense"} or not isinstance(point["expense"],str) or not EXPENSE.fullmatch(point["expense"]):
@@ -44,9 +45,10 @@ def requested(values):
 
 
 class Originals:
-    def __init__(self, report, rows=None):
+    def __init__(self, report, rows=None, *, read_mail=None):
         self.report = report
         self.graph = report["graph"]
+        self.mail = mail_citations.Reader(self.graph,read_mail)
         self.rows = rows
         self.docs = {d["id"]:d for d in self.graph["documents"]}
         self.nodes = {n["id"]:n for n in self.graph["nodes"]}
@@ -206,6 +208,15 @@ class Originals:
                                "rects":line["rects"],"text_sha256":node["text_sha256"]})
         return result
 
+    def selected(self, finding, keys, choices):
+        result = []
+        for key in keys:
+            if mail_citations.REF.fullmatch(key[1]):
+                result.append(self.mail.resolve(finding,key[1]))
+            else:
+                result.extend(selected(choices,[key]))
+        return result
+
     def choices(self, finding):
         result = {}
         owners = [row for row in self.locations if finding["id"] in row["checks"] or finding["id"] in row.get("terms",())]
@@ -252,7 +263,7 @@ def selected(choices, keys):
 def verify_text(sources, read_text):
     pages = {}
     for s in sources:
-        if "line" not in s:
+        if "line" not in s or s.get("kind")==mail_citations.KIND:
             continue
         address = (s["doc"],s["page"])
         if address not in pages:
@@ -270,5 +281,6 @@ def verify_files(db, folder, case_id, graph, sources):
         row = db.execute("SELECT text FROM pages WHERE case_id=? AND doc=? AND number=?",(case_id,doc,page)).fetchone()
         return row["text"] if row else None
     verify_text(sources,read)
-    pages = {(s["doc"],s["page"]):s for s in sources}
+    mail_citations.check_attachments(folder,graph,sources)
+    pages = {(s["doc"],s["page"]):s for s in sources if s.get("kind")!=mail_citations.KIND}
     check_cited_files(db,case_id,folder,graph,pages.values())

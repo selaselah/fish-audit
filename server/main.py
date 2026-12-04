@@ -32,6 +32,7 @@ from controls import CATALOG, VERSION
 from contract_reviews import register_contract_reviews
 from payment_chat import register_payment_chat
 import payment_mail_files as mail_files
+import payment_mail_citations as mail_citations
 import payment_review_log
 import payment_receipt_marks
 from original_preview import VisualPage
@@ -308,7 +309,7 @@ def create_app(store, worker):
                     raise CaseError("退回意见未引用此处验收选区。",404)
                 return mark
             proofs=target.get("sources",[])
-            if not any(f"{s['doc']}/p{s['page']}"==node_id and s["page_sha256"]==checksum
+            if not any(s.get("doc") and f"{s['doc']}/p{s['page']}"==node_id and s["page_sha256"]==checksum
                        and s["line"]==int(request.args["return_line"]) for s in proofs):
                 raise CaseError("退回意见未引用此处原文。",404)
             return
@@ -385,6 +386,12 @@ def create_app(store, worker):
             if not re.fullmatch(r"[1-9][0-9]{0,8}",version):
                 raise CaseError("底稿版本无效。",400)
             args["rev"] = version
+        if {"mail_finding","mail_ref"} & request.args.keys():
+            if (set(request.args)!={"rev","mail_finding","mail_ref"} or any(len(request.args.getlist(k))!=1 for k in request.args)
+                    or not re.fullmatch(r"F15-[1-9][0-9]{0,7}",request.args["mail_finding"])
+                    or not mail_citations.REF.fullmatch(request.args["mail_ref"])):
+                raise CaseError("请选择本版付款检查所引的邮件正文行。",400)
+            args.update(request.args.to_dict())
         if "source_mail" in request.args:
             if (set(request.args) != {"rev","source_mail"} or any(len(request.args.getlist(k)) != 1 for k in request.args)
                     or not re.fullmatch(r"[a-f0-9]{64}",request.args["source_mail"])):
@@ -921,8 +928,18 @@ def create_app(store, worker):
     @business.get("/cases/<case_id>/reports/<int:rev>/review-sources")
     def review_sources(case_id,rev):
         bundle,item=source_finding(case_id,store.report(case_id,rev))
-        choices=payment_review_sources.Originals(bundle["report"]).choices(item)
-        return jsonify(rev=bundle["rev"],sha256=bundle["sha256"],finding=item["id"],sources=list(choices.values()),limit=payment_review_sources.MAX_SELECTED)
+        if "mail_ref" in request.args:
+            if (set(request.args)!={"finding","mail_ref","basis"} or any(len(request.args.getlist(k))!=1 for k in request.args)
+                    or not mail_citations.REF.fullmatch(request.args["mail_ref"])):
+                raise CaseError("请选择需核对的邮件正文行及版本。",400)
+            if request.args["basis"]!=bundle["sha256"] or rev!=bundle["rev"]:
+                raise CaseError("邮件引证与所选底稿版本不符。",409)
+            reader=mail_citations.Reader(bundle["report"]["graph"],lambda sha:mail_files.read_saved(store.files/case_id,sha))
+            sources=[reader.resolve(item,request.args["mail_ref"])]
+            mail_citations.check_attachments(store.files/case_id,bundle["report"]["graph"],sources)
+        else:
+            sources=list(payment_review_sources.Originals(bundle["report"]).choices(item).values())
+        return jsonify(rev=bundle["rev"],sha256=bundle["sha256"],finding=item["id"],sources=sources,limit=payment_review_sources.MAX_SELECTED)
 
     @business.get("/cases/<case_id>/reports/<int:rev>/receipt-marks",defaults={"seq":None})
     @business.get("/cases/<case_id>/reports/<int:rev>/receipt-marks/<int:seq>")

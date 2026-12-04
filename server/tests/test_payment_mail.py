@@ -60,8 +60,8 @@ class PaymentMailTests(unittest.TestCase):
             data["submitter_name"]="演练财务"
         return self.client.post(url,data=data,headers={"Idempotency-Key":key} if key else {})
 
-    def issue(self):
-        reply=self.submit()
+    def issue(self, **upload):
+        reply=self.submit(**upload)
         self.assertEqual(reply.status_code,202,reply.json)
         self.case=reply.json["id"]
         self.api="/api/cases/"+self.case
