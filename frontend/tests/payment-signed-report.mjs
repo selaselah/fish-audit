@@ -42,6 +42,10 @@ export async function checkSignedReport(ctx,{id,wid,item,rule,text2,originalBasi
   const exported=await evaluate('fetch('+q(report+' .quality-report-actions a[download]')+'.href).then(async r=>[r.status,r.headers.get("X-Signoff-SHA256"),await r.text()])');
   assert.equal(exported[0],200);assert.equal(exported[1],pin);
   assert.ok(exported[2].includes(text2) && !exported[2].includes(originalBasis));
+  await click(article+' nav a[href="#report-originals"]');
+  const proof=article+' #report-originals';await click(proof+' .signed-offline-proof > summary');
+  assert.ok((await evaluate(q(proof+' .signed-offline-proof code')+'.textContent')).includes('--payment-report '+basis+' '+pin));
+  await click(proof+' [data-report-evidence]');await ctx.checkArchive(basis,pin);
   await click(report+' .quality-report-modes button:first-child');
   await wait(q(article)+' && !'+q(article)+'.dataset.reportSignoff','initial technical workpaper');
   assert.ok(!(await evaluate(q(article)+'.textContent')).includes(text2));

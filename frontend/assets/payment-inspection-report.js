@@ -81,7 +81,7 @@ const PaymentInspectionReport=(()=>{
               const f=ctx.bundle.report.findings.find(item=>item.id===a.dataset.reportFinding);
               if(f && dialog.open) {event.preventDefault();close();PaymentChat.openInspection(f,a.dataset.reportExpense);}
             });
-          } else {a.target='_blank';a.rel='noopener';}
+          } else if(!a.hasAttribute('download')) {a.target='_blank';a.rel='noopener';}
         }
         reader.replaceChildren(paper);reader.scrollTop=0;status.textContent='';copy.disabled=false;
         if(pin) {

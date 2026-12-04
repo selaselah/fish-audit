@@ -674,7 +674,7 @@ def verify_model_review_history(report, revision, journal):
                 "设备型号的核图状态、意见或经办人与该版出具前的操作记录不符")
 
 
-def verify(source, strict_rules=False, *, rule_checker=None, render_addenda=False):
+def verify(source, strict_rules=False, *, rule_checker=None, render_addenda=False, expected_payment_report=None):
     with zipfile.ZipFile(source) as bundle:
         names = bundle.namelist()
         require(len(names) == len(set(names)), "包内出现同名文件")
@@ -695,6 +695,11 @@ def verify(source, strict_rules=False, *, rule_checker=None, render_addenda=Fals
         journal = json.loads(bundle.read("journal.json"))
         case_id, revision = manifest["case_id"], manifest["revision"]
         decision=next((s for s in journal["decisions"] if s["rev"]==revision),{})
+        if expected_payment_report is not None:
+            require(report['graph'].get('payment_request') and decision.get('decision') in {'approve','return','escalate'},
+                    '所选版本没有已签收的付款申请')
+            signoff=sha(canonical(journal_decision(journal,revision)).encode())
+            require(tuple(expected_payment_report)==(hashes['report.json'],signoff),'证据包的底稿或财务签收摘要与报告不符')
         verify_target(report,hashes["report.json"],decision)
         seal=decision.get("review_log_hash")
         if decision.get("return_target"):
@@ -838,6 +843,7 @@ if __name__ == "__main__":
     rules.add_argument("--rules", action="store_true", help="使用与底稿一致的本机程序，从图谱完整复算规则、追加程序及总建议")
     rules.add_argument("--rules-from-git",metavar="本地可信提交或分支",help="从指定提交的本地发布历史中匹配规则源码并复算")
     parser.add_argument("--replay-receipt",metavar="复算记录.json",type=Path,help="核对网页下载的复算记录，默认使用本地 HEAD 的发布历史")
+    parser.add_argument('--payment-report',nargs=2,metavar=('底稿SHA256','签收SHA256'),help='与付款签收报告列出的两项摘要逐一核对')
     args = parser.parse_args()
     if args.rules and args.replay_receipt:
         parser.error("复算记录使用本地 Git 发布历史，请选择 --rules-from-git 或省略 --rules。")
@@ -856,7 +862,10 @@ if __name__ == "__main__":
             source = f"本地提交 {outcome['commit']}" if "commit" in outcome else "本机部署目录"
             print(f"规则复算一致，{outcome['finding_count']} 项发现。规则来自{source}，共核对 {len(outcome['modules'])} 份源码。")
         selected = args.rules or args.rules_from_git or args.replay_receipt
-        case_id, revision, files = verify(args.bundle,rule_checker=check_selected_rules if selected else None,render_addenda=args.render_addenda)
+        case_id, revision, files = verify(args.bundle,rule_checker=check_selected_rules if selected else None,render_addenda=args.render_addenda,
+                                          expected_payment_report=args.payment_report)
+        if args.payment_report:
+            print('付款底稿与财务签收摘要均匹配。')
         print(f"校验成功：{case_id} R{revision}，{files} 个文件。")
     except (KeyError, TypeError, ValueError, OSError, zipfile.BadZipFile) as error:
         parser.exit(1, f"校验失败：{error}\n")

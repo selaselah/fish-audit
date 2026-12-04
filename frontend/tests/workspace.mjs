@@ -369,11 +369,13 @@ try {
     }
     const {checkPaymentExpenses}=await import('./payment-expenses.mjs');
     await call('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:scratch});
-    async function checkArchive() {
+    async function checkArchive(...paymentReport) {
       const archive=join(scratch,'fish-audit-'+itemizedCase.case.slice(0,10)+'-R2.zip');
       await until(()=>readFile(archive),'signed payment evidence ZIP');
-      const verified=execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',['server/verify.py','--rules',archive],{encoding:'utf8'});
+      const pin=paymentReport.length?['--payment-report',...paymentReport]:[];
+      const verified=execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',['server/verify.py','--rules',...pin,archive],{encoding:'utf8'});
       assert.ok(verified.includes(itemizedCase.case));
+      if(pin.length) assert.ok(verified.includes('付款底稿与财务签收摘要均匹配'));
       console.log('PASS · 网页下载的签收证据包通过离线原件核验与规则复算');
     }
     if(fieldHistory) {

@@ -14,6 +14,8 @@
 
 浏览器回归使用 `node frontend/tests/workspace.mjs --itemized-payment --rule-citation --signed-report`，企业版将 `--itemized-payment` 替换为 `--itemized-team`。可配置 `AUDIT_AXE_FILE` 指向本机的 axe-core。服务端回归覆盖企业规则发布、核图凭据、历史底稿和签收回执。[右侧质检与手机签收界面](interaction-design/README.md#从费用质检回看财务签收)
 
+两种部署均从签收报告下载证据包，使用报告中的底稿及签收摘要离线复算。以另一份底稿摘要或签收摘要替换其中之一时，校验失败。
+
 ## 合同原文、扫描摘录和发票更正
 
 在隔离资料库中，分别从两份已签收的迁移付款证据包取出软件服务合同和验收单，比对原件文件、归档页图、物理文字层、当时的多模态初读和独立视觉复检。演练资料均为合成。打开文字稿只读留存记录。

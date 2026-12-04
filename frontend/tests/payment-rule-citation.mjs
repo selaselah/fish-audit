@@ -87,10 +87,9 @@ export async function checkRuleCitation(ctx,id,wid) {
   assert.equal((await get(base+'/review-log')).entries[0].rule.revision,2);
   await inspect(ctx,390,archived,'payment-company-rule-signed','center');
   await accessibility(ctx,'enterprise rule on a signed payment');
-  await click('[data-review-bundle="2"]');await ctx.checkArchive();
   if(process.argv.includes('--signed-report')) {
     const {checkSignedReport}=await import('./payment-signed-report.mjs');
     await checkSignedReport(ctx,{id,wid,item,rule,text2,originalBasis:text1,note});
-  }
+  } else {await click('[data-review-bundle="2"]');await ctx.checkArchive();}
   console.log('PASS · 企业规则并发更新、费用原行、删除后回访付款签收版本与离线证据包');
 }

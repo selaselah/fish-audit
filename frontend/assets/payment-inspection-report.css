@@ -67,3 +67,6 @@
 .finance-rule-origin blockquote { margin:4px 0; white-space:pre-line; }
 .finance-rule-origin summary { cursor:pointer; font-size:.78rem; }
 .finance-rule-origin code { display:block; font-size:.73rem; }
+.signed-offline-proof { margin-block:7px; }
+.signed-offline-proof summary { cursor:pointer; }
+.signed-offline-proof code { display:block; padding:8px; font-size:.8rem; overflow-wrap:anywhere; background:#f3f6fb; }

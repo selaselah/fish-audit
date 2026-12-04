@@ -1,4 +1,5 @@
 from hashlib import sha256
+from io import BytesIO
 import json
 import unittest
 from urllib.parse import urlencode
@@ -9,6 +10,7 @@ from payment_review_log import PAGE_SIZE
 from payment_inspection_report import literal
 from payment_review_sources import Originals
 from storage import encode, source_hashes
+from verify import verify
 import test_payment_field_history as field_sample
 
 
@@ -84,6 +86,14 @@ class SignedReportTests(unittest.TestCase):
         self.assertIn('重新打开',install)
         self.assertNotIn(self.rule['basis'],equipment)
         self.assertIn('签收时未留存本项逐项处置。',equipment)
+        self.assertIn('--payment-report '+self.hash+' '+pin,text)
+        self.assertIn(self.url+'/bundle',text)
+        with self.client.get(self.url+'/bundle') as download:
+            package=BytesIO(download.data)
+        self.assertEqual(verify(package,expected_payment_report=(self.hash,pin))[:2],(self.cid,2))
+        for stale in [(self.hash,'e'*64),('e'*64,pin)]:
+            with self.assertRaisesRegex(ValueError,'签收摘要与报告不符'):
+                verify(package,expected_payment_report=stale)
         self.assertEqual(self.get(format='md').data,issued)
         self.assertNotIn('X-Signoff-SHA256',self.get().headers)
         self.assertEqual(self.get(signoff='e'*64).status_code,409)

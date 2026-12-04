@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+import shlex
 from datetime import datetime
 from decimal import Decimal
 from html import escape
@@ -252,6 +253,8 @@ def markdown(model):
         output.extend([f'财务签收 SHA-256 `{sign["sha256"]}`',""])
         if sign["journal_hash"]:
             output.extend([f'逐项处理记录 · R{sign["source_rev"]} · {sign["count"]} 条 · SHA-256 `{sign["journal_hash"]}`',""])
+        output.extend([f'[下载 R{m["rev"]} 签收证据包]({sign["bundle_url"]})',"","将证据包放在项目目录，运行下方命令核对原件、底稿和财务签收。","",
+                       '```sh',sign['verify_command'],'```',""])
     if m["corrected"]:
         output.extend(["### 本版采用的字段更正",""])
         for field in m["corrected"]:
@@ -281,6 +284,9 @@ def response(store,case_id,rev):
     model=issue(bundle,paper)
     if signoff:
         payment_signed_report.attach(store,bundle,model,paper,signoff,g.workspace)
+        model['signoff']['bundle_url']=url_for('.export',rev=rev,**params)
+        model['signoff']['verify_command']=shlex.join(['server/.venv/bin/python','server/verify.py','--rules-from-git','HEAD','--payment-report',basis,signoff,
+                                                      f'fish-audit-{case_id[:10]}-R{rev}.zip'])
     if check:
         if not any(f["id"]==check for f in model["checks"]):
             raise CaseError("该项检查未列入所选付款签收报告。",404)
