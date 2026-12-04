@@ -4,6 +4,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
 import re
+import payment_batch
 
 from payment_expense_period import day
 from payment_identity import PaymentIdentities, bound_reading, literal
@@ -226,7 +227,7 @@ def may_apply(unit,material,identities,payer,payee,ref):
                 and literal(ref) not in material.parents)
 
 
-def compare_fee(i,j,fee,contract,ranges,holds,lines,scope,evidence):
+def compare_fee(i,j,fee,contract,ranges,holds,lines,scope,evidence,label):
     key=f"payment/expense/{i}/{j}"
     start,end=fee.get("service_start"),fee.get("service_end")
     issues=[{"reason":reason,"refs":list(dict.fromkeys(refs)),**({"lines":lines[reason]} if lines.get(reason) else {})}
@@ -234,7 +235,7 @@ def compare_fee(i,j,fee,contract,ranges,holds,lines,scope,evidence):
     if not start or not end:
         missing="起日" if not start else "止日"
         issues.insert(0,{"reason":f"本项申报缺少服务{missing}。","refs":[key]})
-    detail=f"收款行 {i} · 费用 {j}「{fee['description']}」填报服务期 {start or '待补'} 至 {end or '待补'}。"
+    detail=f"{label}填报服务期 {start or '待补'} 至 {end or '待补'}。"
     compared=[]
     outside=False
     for item in ranges:
@@ -298,6 +299,7 @@ def issued(graph):
         if edge["type"]=="payment_contract_basis":
             links[edge["from"]].append(edge)
     result=[]
+    parents=payment_batch.parent_lines(request)
     for i,row in enumerate(request["recipients"],1):
         items=[(j,f) for j,f in enumerate(row.get("expenses",()),1) if f.get("service_start") or f.get("service_end")]
         if not items:
@@ -359,7 +361,9 @@ def issued(graph):
                         continue
                     lines[reason].extend({"doc":p["doc"],"page":p["page"],**r} for r in p["lines"]
                                          if labelled(r["quote"])[0]!="base_contract_ref")
-        result.extend(compare_fee(i,j,fee,contract,ranges,holds,lines,scopes,evidence) for j,fee in items)
+        for j,fee in items:
+            label=payment_batch.fee_label(parents,i,j,fee["description"],row["name"])
+            result.append(compare_fee(i,j,fee,contract,ranges,holds,lines,scopes,evidence,label))
     return result
 
 

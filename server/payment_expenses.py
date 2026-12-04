@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from decimal import Decimal
 import re
 
+import payment_batch
 from conclusions import conclusion
 from payment_identity import PaymentIdentities, bound_reading, literal
 
@@ -180,6 +181,7 @@ def issued(graph):
     if not any(row.get("expenses") for row in recipients):
         return []
     numbers, by_number, subjects, linked = invoice_index(graph)
+    parents = payment_batch.parent_lines(request)
     identities = PaymentIdentities(graph)
     uses = Counter((literal(item.get("invoice_id","")), literal(item["description"])) for row in recipients for item in row.get("expenses", []))
     pages = defaultdict(list)
@@ -194,7 +196,8 @@ def issued(graph):
         refs = [expense_id(i,j) for j in range(1, len(items)+1)]
         total = split_total(items)
         status = "ok" if total == Decimal(row["amount"]) else "issue"
-        findings.append(("F07", status, f"收款行 {i} · {len(items)} 项费用合计 {total:,.2f} 元，收款行填报 {row['amount']} 元。", [parent,*refs], []))
+        if "expense_lines" not in request:
+            findings.append(("F07", status, f"收款行 {i} · {len(items)} 项费用合计 {total:,.2f} 元，收款行填报 {row['amount']} 元。", [parent,*refs], []))
         for j, (item, ref) in enumerate(zip(items, refs), 1):
             project = literal(item["description"])
             number = literal(item.get("invoice_id", ""))
@@ -236,7 +239,7 @@ def issued(graph):
                         comparison = (f"超出票面 {diff:,.2f} 元。" if diff>0 else
                                       f"低于票面 {-diff:,.2f} 元，请核实是否为分期或部分付款。" if diff<0 else "逐分相符。")
                         amount_note = f"本次填报 {declared:,.2f} 元，票面该项 {invoiced:,.2f} 元，{comparison}原件第 {page['page']} 页第 {line['line']} 行。"
-            label = f"收款行 {i} · 费用 {j}「{item['description']}」。"
+            label = payment_batch.fee_label(parents,i,j,item["description"],row["name"])+"。"
             for rule, state, detail in [("F08",project_state,project_note), ("F09",amount_state,amount_note)]:
                 findings.append((rule, state, label+detail, list(dict.fromkeys(basis)), scope))
     return findings
@@ -277,4 +280,9 @@ def hierarchy(report, rows):
             assigned.update(checks)
         groups.append({"row":location["key"], "name":recipient["name"], "amount":recipient["amount"], "lines":lines, "checks":common})
         assigned.update(common)
-    return {"groups":groups, "common":[k for k in findings if k not in assigned]}
+    lines=payment_batch.review(request,groups,findings)
+    version=report.get("policy",{}).get("version","")
+    return {"groups":groups,"expense_lines":lines,"payment_type":payment_batch.payment_type(request["recipients"]),
+            "allocation_returns":payment_batch.allocation_returns(request,version),
+            "approval_holds":payment_batch.approval_holds(request,findings.values(),version),
+            "common":[k for k in findings if k not in assigned and findings[k]["rule"]!="F16"]}

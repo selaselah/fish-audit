@@ -26,7 +26,13 @@ const PaymentApplication = {
     return row.querySelector('input');
   },
   balance() {
+    if(PaymentBatchForm.mode()) {
+      PaymentBatchForm.refresh();
+      $('#payment-entry-type').textContent=PaymentBatchForm.kind(PaymentBatchForm.read().flatMap(f=>f.allocations));
+      return;
+    }
     const rows=[...$('#payment-rows').children];
+    $('#payment-entry-type').textContent=PaymentBatchForm.kind(rows.map(row=>({name:row.querySelector('[data-field=name]').value})));
     let sum=0n,complete=true;
     for (const [i,row] of rows.entries()) {
       if (row.cells[0].textContent!==String(i+1)) {
@@ -54,19 +60,21 @@ const PaymentApplication = {
     for (const input of $('#payment-entry').querySelectorAll('[data-application]')) input.value=request?.application?.[input.dataset.application] || '';
     this.period();
     $('#expense-editors').replaceChildren();
-    $('#payment-expense-entry').open=!!request?.recipients.some(r=>r.expenses?.length);
+    $('#payment-expense-entry').open=!!request?.recipients?.some(r=>r.expenses?.length);
     $('#payment-rows').replaceChildren();
-    for (const row of request?.recipients || [{}]) this.row(row);
+    for (const row of (request?.expense_lines?null:request?.recipients) || [{}]) this.row(row);
+    PaymentBatchForm.reset(request);
   },
   read() {
     const details=Object.fromEntries([...$('#payment-entry').querySelectorAll('[data-application]')]
       .map(input=>[input.dataset.application,input.value.trim()]).filter(([,value])=>value));
     return {payer:$('#payment-payer').value.trim(),total:$('#payment-total').value,currency:'CNY',scope:$('#upload-profile').value,
       ...(Object.keys(details).length?{application:details}:{}),
-      recipients:[...$('#payment-rows').children].map(row=>({...Object.fromEntries(
-        [...row.querySelectorAll('input')].map(field=>[field.dataset.field,field.value.trim()])),...PaymentExpenses.read(row)}))};
+      ...(PaymentBatchForm.mode()?{expense_lines:PaymentBatchForm.read()}:{recipients:[...$('#payment-rows').children].map(row=>({...Object.fromEntries(
+        [...row.querySelectorAll('input')].map(field=>[field.dataset.field,field.value.trim()])),...PaymentExpenses.read(row)}))})};
   },
   bind() {
+    PaymentBatchForm.bind();
     $('#application-details').addEventListener('input',()=>this.period());
     $('#payment-total').pattern=this.money.source;
     $('#add-payee').addEventListener('click',()=>{this.row().focus();state.key=null;});
@@ -100,6 +108,12 @@ const PaymentApplication = {
     return {frame,body:table.createTBody()};
   },
   summary(request) {
+    if(request.expense_lines) {
+      const summary=box('review-payment-summary',el('p',PaymentBatchForm.kind(request.recipients)+' · '+request.payer+' · ¥'+this.display(this.cents(request.total)),'review-payment'),
+        PaymentBatchDesk.summary(request));
+      if(request.application) summary.append(fold('提单人填报的申请信息',this.details(request.application)));
+      return summary;
+    }
     const {frame,body}=this.table('待签收的分款',['行','收款人','本行金额','收款账号','合同编号']);
     frame.classList.add('review-payees');
     request.recipients.forEach((row,i)=>{

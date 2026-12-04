@@ -81,6 +81,7 @@ from delegation import verify_sources as verify_delegation_sources
 from protocol import canonical, response_request
 from rule_replay import check_receipt, replay_from_git, replay_installed
 import payment_request
+import payment_batch
 import payment_identity
 from supplements import mail_note_from_log, compare_return, observations, observations_from_log, reply_hash, verify_target
 
@@ -742,6 +743,9 @@ def verify(source, strict_rules=False, *, rule_checker=None, render_addenda=Fals
         if report["policy"]["profile"]==payment_request.PROFILE or "payment_request" in journal or "payment_request" in report["graph"]:
             require(isinstance(journal.get("payment_request"),dict),"付款提单记录缺失")
             payment_request.verify(report["graph"],journal["payment_request"],report["policy"]["version"],findings=report["findings"])
+            if decision.get("decision")=="approve":
+                require(not payment_batch.approval_holds(journal["payment_request"],report["findings"],report["policy"]["version"]),
+                        "已通过的付款仍有未更正的收款分配问题")
             if report["policy"]["version"]>=payment_request.LITERAL_ACCOUNT_SINCE:
                 latest={row["fact"]:{k:v for k,v in row.items() if k!="seq"} for row in
                         sorted(journal["attestations"],key=lambda row:row["seq"]) if row["rev"]<revision}

@@ -1,7 +1,7 @@
 // Navigation for one issued payment. A fee only owns the checks assigned in the archived hierarchy.
 const PaymentInspection = (() => {
   const sections={attention:'注意事项',rules:'全部规则',guidance:'审核提示'};
-  const tasks={F01:'核对付款主体及总额',F02:'核对收款人',F05:'核对收款账户',F08:'核对票面费用项目',F09:'核对费用金额',F10:'核对费用服务期间',F11:'核对计划付款日',F12:'核对费用类别',F13:'核对合同交付范围',F14:'核对本项费用的验收单',
+  const tasks={F16:'核对费用行收款分配',F01:'核对付款主体及总额',F02:'核对收款人',F05:'核对收款账户',F08:'核对票面费用项目',F09:'核对费用金额',F10:'核对费用服务期间',F11:'核对计划付款日',F12:'核对费用类别',F13:'核对合同交付范围',F14:'核对本项费用的验收单',
     H01:'核对合同签署和生效条件',H02:'核对验收及履约记录',H03:'核对付款约定',H04:'核对本期付款条件',
     H05:'核对实付时点',H06:'核对回单金额'};
   function expense(bundle,key,row) {
@@ -187,6 +187,19 @@ const PaymentInspection = (() => {
     const select=el('select');select.setAttribute('aria-label','质检范围');
     select.add(new Option('整笔付款',''));
     const groups=bundle?bundle.expense_review?.groups || []:PaymentExpenses.groups(request,null);
+    const all=request?.recipients.every(r=>r.expenses?.length)?PaymentBatchDesk.lines(request,bundle):[];
+    if(all.length && (bundle || request.expense_lines)) {
+      for(const line of all) {
+        const group=el('optgroup');group.label='费用 '+line.number+' · '+line.description;
+        group.append(new Option(group.label,'line/'+line.number));
+        for(const member of line.allocations) group.append(new Option('付给 '+member.name+' · ¥'+member.amount,member.key));
+        select.add(group);
+      }
+      if(row && !key && !PaymentRows.line()) select.add(new Option('提单收款行 '+row,row));
+      select.value=key || (PaymentRows.line()?'line/'+PaymentRows.line().number:row || '');
+      select.onchange=()=>choose(select.value);
+      return box('quality-scope',el('small','质检范围'),select);
+    }
     const rows=bundle?bundle.payment_rows || []:groups.map(g=>({key:g.row}));
     for(const link of rows) {
       const group=groups.find(g=>g.row===link.key),recipient=request.recipients[Number(link.key)-1];
@@ -256,9 +269,12 @@ const PaymentInspection = (() => {
   function pin(ctx,tab,fee) {
     const row=PaymentRows.scope()?.key,params=new URLSearchParams({rev:ctx.rev,quality_tab:tab});
     if(row) params.set('payrow',row);
+    else if(PaymentRows.line()) params.set('expense_line',PaymentRows.line().number);
     if(fee) params.set('quality_fee',fee);
     history.replaceState(history.state,'',Team.hash('case/'+ctx.id+'?'+params));
     ctx.qualityLocation=Team.route().params.toString();
+    PaymentRows.render(state.detail,ctx.bundle);
+    PaymentReviewDesk.render(state.detail,ctx.bundle);
   }
   function restore(ctx,params,row) {
     const token=params.toString();
@@ -278,7 +294,9 @@ const PaymentInspection = (() => {
     const fee=params.get('quality_fee'),tab=params.get('quality_tab');
     const valid=params.get('rev')===String(ctx.rev) && Object.hasOwn(sections,tab) &&
       (params.has('transcript_doc')?PaymentTranscript.validLink(ctx.bundle,params):
-        [...params.keys()].every(k=>['rev','payrow','quality_tab','quality_fee'].includes(k) && params.getAll(k).length===1)) &&
+        [...params.keys()].every(k=>(['rev','payrow','quality_tab','quality_fee','expense_line'].includes(k) ||
+          ['walktab','preview'].includes(k) && params.has('preview') && params.get('walktab')==='report') && params.getAll(k).length===1)) &&
+      (!params.has('expense_line') || !params.has('payrow') && !fee && String(PaymentRows.line()?.number)===params.get('expense_line')) &&
       (!params.has('payrow') || row===params.get('payrow')) && (!params.has('quality_fee') || !!row && !!expense(ctx.bundle,fee,row));
     Object.assign(ctx.queue,{invalid:!valid,section:valid?tab:'attention',expense:valid?fee:null,whole:false,source:null,filter:'',status:'',limit:12});
     ctx.inspectionKey=null;

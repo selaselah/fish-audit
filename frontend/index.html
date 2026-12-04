@@ -114,6 +114,9 @@
   <script src="/assets/payment-invoice-review.js" defer></script>
   <script src="/assets/payment-delivery-scope.js" defer></script>
   <link rel="stylesheet" href="/assets/payment-expenses.css">
+  <script src="/assets/payment-batch-form.js" defer></script>
+  <script src="/assets/payment-batch-desk.js" defer></script>
+  <link rel="stylesheet" href="/assets/payment-batch.css">
   <script src="/assets/payment-application.js" defer></script>
   <script src="/assets/payment-documents.js" defer></script>
   <link rel="stylesheet" href="/assets/payment-documents.css">
@@ -276,7 +279,9 @@
         <div id="case-arrival-field" data-case-field="流程到达日期"><dt>流程到达日期</dt><dd><time id="case-arrival" title="资料首次进入本系统的北京时间"></time></dd></div>
       </dl>
       <dl id="payment-request-summary" aria-label="整笔付款申请" tabindex="-1" hidden>
+        <div><dt>付款单类型</dt><dd id="payment-request-type"></dd></div>
         <div id="payment-payer-field" data-case-field="付款主体"><dt>付款主体</dt><dd id="payment-request-payer"></dd></div>
+        <div id="payment-payee-field" hidden><dt>收款人</dt><dd id="payment-request-payee"></dd></div>
         <div id="payment-total-field" data-case-field="申请总额"><dt>申请总额</dt><dd><strong id="payment-request-total"></strong> <small id="payment-request-currency"></small></dd></div>
       </dl>
       <div id="payment-row-nav" hidden></div>
@@ -414,6 +419,13 @@
         <div class="request-pair payment-request-overview"><label>付款主体<input id="payment-payer" maxlength="120" required></label>
           <label>申请总额（人民币元）<input id="payment-total" inputmode="decimal" required></label>
           <label>计划付款日（选填）<input data-application="planned_on" type="date"></label></div>
+        <div class="batch-entry-choice"><label>填报方式<select id="payment-entry-mode"><option value="expenses">按费用填报</option><option value="recipients">按收款明细填报</option></select></label>
+          <output id="payment-entry-type" aria-label="付款单类型" aria-live="polite">通用付款</output></div>
+        <fieldset id="batch-entry" aria-label="按费用分配付款">
+          <div id="batch-expenses"></div>
+          <div class="payment-form-foot batch-foot"><button type="button" id="add-batch-expense">＋ 添加费用行</button><output id="batch-balance" aria-live="polite"></output></div>
+        </fieldset>
+        <fieldset id="recipient-entry" aria-label="按收款明细填报" hidden disabled>
         <div class="payment-table-scroll entry-lines" tabindex="0" role="region" aria-label="填报收款行，可横向滚动">
           <table class="payment-grid" aria-label="填报收款明细">
             <thead><tr><th scope="col">行</th><th scope="col">收款人全称</th><th scope="col">本次金额（元）</th>
@@ -423,6 +435,7 @@
         </div>
         <div class="payment-form-foot"><button type="button" id="add-payee">＋ 添加收款人</button><output id="payment-balance" aria-live="polite"></output></div>
         <details id="payment-expense-entry"><summary>分项填报费用 <small id="expense-entry-count"></small></summary><div id="expense-editors"></div></details>
+        </fieldset>
         <details id="application-details"><summary>补充申请信息（选填）</summary>
           <label>付款事由<input data-application="purpose" maxlength="120"></label>
           <div class="request-pair">

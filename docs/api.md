@@ -46,6 +46,38 @@ F15「随附邮件的付款说明」按每封邮件出具人工核验事项。�
 
 `POST /api/payment-requests` 接收 multipart 表单。企业使用 `POST /api/w/{workspace}/payment-requests`，沿用登录会话和 CSRF 校验。表单包括 `title`、`submitter_department`、至少一份 `files` 和一个 JSON 字符串字段 `payment_request`。本机另填 `submitter_name`，企业版从登录账号取名。创建返回 HTTP 202 和任务 `id`。使用相同的 `Idempotency-Key` 重试可取得原任务，内容、部门或分款变动时返回 409。
 
+### 按费用填写收款分配
+
+员工新建通用或批量付款时提交 `expense_lines`。费用项目及申报金额填在费用行，每笔实际支付的收款人、金额、账号、合同编号及票号填在该行的 `allocations`。本机员工使用 `POST /api/employee/payment-requests`，企业员工使用所在工作区的付款申请入口。
+
+```json
+{
+  "payer": "演练采购公司",
+  "currency": "CNY",
+  "total": "5000.00",
+  "expense_lines": [
+    {
+      "description": "现场服务费",
+      "amount": "5000.00",
+      "allocations": [
+        {"name": "演练甲服务公司", "amount": "3000.00", "reference": "HT-A", "invoice_id": "00000000000000023911"},
+        {"name": "演练乙服务公司", "amount": "2000.00", "reference": "HT-B", "invoice_id": "00000000000000023912"}
+      ]
+    }
+  ]
+}
+```
+
+申请最多包含 100 笔收款分配。服务端按整单中填写的收款人全称区分 `payment_type`。同一名称为 `general`（通用付款），多个名称为 `batch`（批量付款）。同一名称使用不同账号或合同号时，分别保留支付去向。相同费用名也可分行申报。服务端从费用分配生成兼容旧接口的 `recipients` 汇总。
+
+规则版 `2026.12.04.11` 开始，F16 将每条费用的分配金额按分加总，与该行独立填报的金额核对。报告的 `expense_review.expense_lines` 保留申报顺序、费用行结论和每笔分配所引的规则。`allocations[].attention` 指向该笔分配需要核对的发现。`approval_holds` 列出阻止整单通过的明确问题。浏览器、签收接口和离线证据包均可核对这些发现。
+
+底稿链接 `?rev=1&expense_line=1` 定位费用，`?rev=1&payrow=2&quality_tab=rules&quality_fee=payment%2Fexpense%2F2%2F1` 定位该笔收款分配。费用视图合并其引用的原件。分配视图展示与这笔分配有关的规则实际引用的页。执行中的费用可通过 `?run=1&expense_line=1` 跟进，底稿出具后链接定位到同一费用。
+
+对 F08、F09 的具体分配退回补件时，向签收接口提交 `decision=return` 及 `return_target={basis,finding,expense}`。其中 `basis` 为底稿摘要，`finding` 为该版规则发现 ID，`expense` 为发现所引的分配键。退回决定归属整单，员工可保留其他凭证、替换有问题的原件。新单的 `supplement.expense_followup` 给出原退回目标、本次检查及其引文。无法唯一匹配的分配保留待核状态。
+
+### 按收款行提交的既有申请
+
 ```json
 {
   "payer": "青禾演练采购中心",

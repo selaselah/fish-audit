@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
-import {browserInput,inspect,openDebugIntake,openFeedback,openPageTools,requestTestSummary,size} from './review-screen.mjs';
+import {selectRecipientEntry,browserInput,inspect,openDebugIntake,openFeedback,openPageTools,requestTestSummary,size} from './review-screen.mjs';
 import {checkFlatRows} from './payment-rows.mjs';
 
 const q=s=>'document.querySelector('+JSON.stringify(s)+')';
@@ -167,6 +167,7 @@ export async function checkPaymentChatProgress(ctx) {
   await input.click(q('#walk-save'));await wait('!'+q('#walk-dialog')+'.open','business walkthrough saved');
   const saved=(await (await fetch(root+'/api/walkthrough')).json()).notes.find(n=>n.text===note);
   assert.equal(saved.context.screen,'apply');assert.equal(saved.context.intake,'purchase');
+  await selectRecipientEntry(ctx);
   await evaluate(q('#upload-title')+'.value="合成演练 · 审核进度卡";'+q('#upload-submitter')+'.value="演练经办员";'+
     q('#upload-department')+'.value="演练采购部";'+q('#payment-payer')+'.value='+JSON.stringify(payment.payer)+';'+
     q('#payment-total')+'.value='+JSON.stringify(payment.total)+';'+q('#add-payee')+'.click()');

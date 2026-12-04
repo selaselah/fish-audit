@@ -2125,11 +2125,11 @@ function draftSupplement(note,finding=null,entry=null) {
   openReview();
   $('#review-decision input[value=return]').click();
   const owner=finding && PaymentInspection.findingExpense(state.bundle,finding);
-  if(owner && ['F13','F14'].includes(finding.rule)) {
+  if(owner && (['F13','F14'].includes(finding.rule) || state.bundle.expense_review?.allocation_returns && ['F08','F09'].includes(finding.rule))) {
     state.review.returnTarget={basis:state.bundle.sha256,finding:finding.id,expense:owner.fee.key,...(entry?{entry:entry.seq}:{})};
     const holder=$('#review-return-target');
     holder.replaceChildren(box('return-target-head',el('strong','退回费用 · '+owner.fee.description),
-      el('small',owner.group.name),action('移除定位',()=>{
+      el('small',owner.group.name+' · ¥'+owner.fee.amount),action('移除定位',()=>{
         delete state.review.returnTarget;holder.hidden=true;$('#review-note').focus();
       },'text-button')));
     if(finding.rule==='F14') holder.append(PaymentReturnPoints.picker(state.bundle,finding,entry,state.review.returnTarget));
@@ -2208,6 +2208,8 @@ function openReview(facts,reviewVisibility=false) {
   reviewContext(facts);
   const pending=facts?[]:PaymentReviewLog.pending(state.bundle);
   if (pending.length) $('#review-context').append(PaymentReviewLog.notice(pending,'review-dialog'));
+  const holds=!facts && state.bundle.expense_review?.approval_holds?.length;
+  if(holds) $('#review-context').append(el('p','收款分配有 '+holds+' 项已查明的问题，请整单退回补件。','note'));
   const decisions = $('#review-decision'); decisions.replaceChildren();
   decisions.closest('fieldset').disabled=false;
   const instruction=state.bundle.report.graph.payment_request;
@@ -2215,7 +2217,7 @@ function openReview(facts,reviewVisibility=false) {
   for (const value of facts ? ['confirm','dispute'] : ['approve','return','escalate']) {
     const {label,icon} = reviewDecisions[value];
     const radio = el('input'); radio.type='radio'; radio.name='decision'; radio.value=value; radio.required=true;
-    if (value==='approve' && instruction) radio.disabled=PaymentApplication.difference(instruction)!==0n || pending.length>0;
+    if (value==='approve' && instruction) radio.disabled=PaymentApplication.difference(instruction)!==0n || pending.length>0 || !!holds;
     radio.checked=reviewVisibility && value==='confirm';
     const tile = el('label','','review-choice');
     tile.append(glyph(icon),radio,el('span',label)); decisions.append(tile);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {inspect,openFeedback,requestTestSummary,selectPaperView,size} from './review-screen.mjs';
+import {selectRecipientEntry,inspect,openFeedback,requestTestSummary,selectPaperView,size} from './review-screen.mjs';
 
 export async function checkPaymentExpenses(ctx,cid,wid) {
   const {root,call,evaluate,wait}=ctx;
@@ -19,6 +19,7 @@ export async function checkPaymentExpenses(ctx,cid,wid) {
   await wait(q('#payment-sheet [data-expense-row]')+' && '+q('#chat-inspection .expense-tree'),'two expense book entries');
   for (const width of [1440,1024,768,390,320]) {
     await size(ctx,width);
+    await click('#payment-row-tab-0');
     assert.deepEqual(await evaluate('[...document.querySelectorAll("#payment-sheet [data-expense-row] .expense-status")].map(b=>b.textContent)'),['待核验','发现问题']);
     await click('#payment-sheet [data-expense-row="'+installation.key+'"] button');
     await wait(q(branch)+'?.open && '+q(branch+' [data-expense-source]')+'?.getClientRects().length','scoped expense result '+width);
@@ -49,6 +50,7 @@ export async function checkPaymentExpenses(ctx,cid,wid) {
   await wait(q('#chat-turns .expense-tree [data-expense-key="'+equipment.key+'"]')+'?.isConnected','three levels in answer');
   await click('#chat-inspect-view');
   const id=installation.checks[1];
+  await click('#payment-row-tab-0');
   await click('#payment-sheet [data-expense-row="'+installation.key+'"] button');
   const expenseRule=branch+' [data-expense-rule="'+id+'"]';
   await wait(q(expenseRule)+'?.getClientRects().length','installation rule');
@@ -126,6 +128,7 @@ export async function checkPaymentExpenses(ctx,cid,wid) {
     await wait('!'+q('#finding-review-dialog')+'.open && state.bundle.review_log.states['+JSON.stringify(id)+']?.action==="review"','signed rule '+id);
   }
   async function confirm(line) {
+    await click('#payment-row-tab-0');
     await click('#payment-sheet [data-expense-row="'+line.key+'"] button');
     const id=line.checks[1], rule='#chat-inspection [data-expense-key="'+line.key+'"] [data-expense-rule="'+id+'"]';
     await wait(q(rule)+'?.getClientRects().length','expense-specific rule '+id);
@@ -231,6 +234,7 @@ export async function checkPaymentExpenses(ctx,cid,wid) {
     return;
   }
   await call('Page.navigate',{url:app+'apply'});
+  await selectRecipientEntry(ctx);
   await wait(q('#payment-rows .recipient-entry')+' && '+q('#payment-expense-entry')+'?.getClientRects().length','normal intake');
   await click('#payment-expense-entry > summary');await click('#expense-editors button');await click('#expense-editors button');
   await evaluate('(()=>{const rows=document.querySelectorAll(".expense-input-line");for(const [i,row] of [...rows].entries()){row.querySelector("[data-expense-field=description]").value=["设备款","安装费"][i];row.querySelector("[data-expense-field=amount]").value=["4000","1200"][i];}})()');

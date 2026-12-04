@@ -3,6 +3,8 @@
 import hashlib
 import json
 
+import payment_batch
+import payment_expenses
 from payment_identity import literal
 
 
@@ -13,15 +15,19 @@ def checksum(value):
 
 def expense_rows(report):
     request=report["graph"].get("payment_request") or {}
+    parents=payment_batch.parent_lines(request)
     for i,row in enumerate(request.get("recipients",()),1):
         for j,item in enumerate(row.get("expenses",()),1):
             yield {"expense":f"payment/expense/{i}/{j}", "payer":request["payer"], "payee":row["name"],
                    "reference":row.get("reference",""), "description":item["description"],
                    "amount":item["amount"], "invoice_id":item.get("invoice_id",""),
+                   **({"expense_line":parents[i,j],"account":row.get("account","")} if parents else {}),
                    **{key:item[key] for key in ("service_start","service_end") if key in item}}
 
 
 def fee_finding(report, expense, rule):
+    if rule in {"F08","F09"} and payment_batch.allocation_returns(report["graph"].get("payment_request"),report.get("policy",{}).get("version","")):
+        return next((f for f in report["findings"] if f["rule"]==rule and expense in f["evidence"]),None)
     field={"F13":"delivery_scope","F14":"fee_acceptance"}.get(rule)
     return next((f for f in report["findings"] if f["rule"]==rule and f.get(field,{}).get("expense")==expense
                  and expense in f["evidence"]),None)
@@ -29,6 +35,17 @@ def fee_finding(report, expense, rule):
 
 def reported_lines(report, finding):
     graph=report["graph"]
+    if finding["rule"] in {"F08","F09"}:
+        member=next((r for r in expense_rows(report) if r["expense"] in finding["evidence"]),None)
+        docs={d["id"]:d for d in graph["documents"]}
+        if not member:
+            return []
+        return [{"doc":p["doc"],"name":docs[p["doc"]]["name"],"page":p["page"],"line":r["line"],"quote":r["quote"],"rects":[],
+                 "source_sha256":p["source_sha256"],"page_sha256":p["page_sha256"],
+                 **({"mail_source":docs[p["doc"]]["mail_source"]} if "mail_source" in docs[p["doc"]] else {})}
+                for p in graph.get(payment_expenses.SOURCE_KEY,{}).get("pages",[])
+                if p["unit"] in finding["scope"] and f"{p['doc']}/p{p['page']}" in finding["evidence"]
+                for r in p["lines"] if payment_expenses.read_row(r)[0]==literal(member["description"])]
     acceptance=finding["rule"]=="F14"
     meta=finding["fee_acceptance" if acceptance else "delivery_scope"]
     ledger=graph["payment_fee_acceptance" if acceptance else "payment_delivery_scope"]
@@ -113,8 +130,8 @@ def return_target(report, basis, point, *, selected=(), mail_note=None):
     if not entry:
         raise ValueError("补件位置未对应到本笔付款的费用行。")
     finding=next((f for f in report["findings"] if f["id"]==point["finding"]),None)
-    if not finding or finding["rule"] not in {"F13","F14"} or finding["status"]=="ok" or fee_finding(report,entry["expense"],finding["rule"])!=finding:
-        raise ValueError("请选择本费用行需要补件的验收或交付范围检查。")
+    if not finding or finding["status"]=="ok" or fee_finding(report,entry["expense"],finding["rule"])!=finding:
+        raise ValueError("请选择本费用与收款分配实际引用的待补件检查。")
     ids=mark_ids(point)
     if (not isinstance(selected,(list,tuple)) or len(selected)!=len(ids) or ids and finding["rule"]!="F14"
             or any(not isinstance(o,dict) or o.get("seq")!=i or not isinstance(o.get("visual"),dict)
@@ -180,10 +197,14 @@ def reply_hash(child,parent,signoff_hash,replies):
 
 def compare_target(current,previous,target):
     identity=("payer","payee","reference","description","invoice_id","service_start","service_end")
+    identifiable=target["reference"] and (target["invoice_id"] or target.get("service_start") and target.get("service_end"))
+    if "expense_line" in target:
+        identity=tuple(key for key in (*identity,"account") if target.get(key))
+        if target["rule"] in {"F08","F09"}:
+            identifiable=target["invoice_id"] or target["reference"] and (target.get("account") or target.get("service_start") and target.get("service_end"))
     def related(report):
         return [r for r in expense_rows(report) if all(literal(r.get(k,""))==literal(target.get(k,"")) for k in identity)]
     before,after=related(previous),related(current)
-    identifiable=target["reference"] and (target["invoice_id"] or target.get("service_start") and target.get("service_end"))
     if len(before)!=1 or len(after)!=1 or not identifiable:
         return {"target":target,"state":"ambiguous" if len(before)>1 or len(after)>1 else "unmatched"}
     item=after[0]

@@ -1,5 +1,5 @@
 // Exercise the real registration, invitation and workspace navigation in an isolated browser and database.
-import {openDebugIntake} from './review-screen.mjs';
+import {openDebugIntake,selectRecipientEntry} from './review-screen.mjs';
 import assert from 'node:assert/strict';
 import {spawn, execFileSync} from 'node:child_process';
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
@@ -96,7 +96,8 @@ const mailReply=(itemized || itemizedTeam) && process.argv.includes('--mail-repl
 const returnPoints=mailReply || (itemized || itemizedTeam) && process.argv.includes('--return-points');
 const receiptMarks=(itemized || itemizedTeam) && (returnPoints || process.argv.includes('--receipt-marks'));
 const runProgress=(itemized || itemizedTeam) && process.argv.includes('--run-progress');
-const fixtureMode=runProgress?'--run-progress':mailReply?'--mail-reply':receiptMarks?'--receipt-marks':paymentMail?'--payment-mail':acceptanceTable?'--acceptance-table':feeAcceptance?'--fee-acceptance':deliveryScope?'--delivery-scope':invoiceNumber?'--invoice-number-review':feeCategory?'--fee-category':plannedDate?'--planned-date':servicePeriod?'--service-period':null;
+const batchAllocations=(itemized || itemizedTeam) && process.argv.includes('--batch-allocations');
+const fixtureMode=batchAllocations?'--batch-allocations':runProgress?'--run-progress':mailReply?'--mail-reply':receiptMarks?'--receipt-marks':paymentMail?'--payment-mail':acceptanceTable?'--acceptance-table':feeAcceptance?'--fee-acceptance':deliveryScope?'--delivery-scope':invoiceNumber?'--invoice-number-review':feeCategory?'--fee-category':plannedDate?'--planned-date':servicePeriod?'--service-period':null;
 const periodFixtureEnv=fixtureMode?{OPENAI_API_KEY:'offline-regression',PYTHONDONTWRITEBYTECODE:'1',AUDIT_DATA_DIR:join(scratch,'data')}:{};
 const walkthroughTeam=process.argv.includes('--walkthrough-team');
 const publicPurchase=process.argv.includes('--public-purchase-preview');
@@ -342,6 +343,9 @@ try {
     assert.ok(!seeded && !['8000','8010'].includes(new URL(root).port));
     const {checkCompanySystems}=await import('./company-systems.mjs');
     await checkCompanySystems({root,call,evaluate,wait},companyTeam);
+  } else if (batchAllocations) {
+    const {checkBatchAllocations}=await import('./payment-batch.mjs');
+    await checkBatchAllocations({root,call,evaluate,wait,scratch},itemizedCase);
   } else if (runProgress) {
     const {checkPaymentRun}=await import('./payment-run.mjs');
     await checkPaymentRun({root,call,evaluate,wait,scratch},itemizedCase);
@@ -2504,6 +2508,7 @@ try {
       const {root:dom} = await call('DOM.getDocument');
       const {nodeId} = await call('DOM.querySelector',{nodeId:dom.nodeId,selector:'#upload-files'});
       await call('DOM.setFileInputFiles',{nodeId,files:[file]});
+      await selectRecipientEntry({evaluate,wait});
       await evaluate('document.querySelector("#upload-title").value="合成演练 · 三单合订";document.querySelector("#upload-department").value="演练采购部";document.querySelector("#payment-payer").value="青禾演练采购中心";document.querySelector("#payment-total").value="11300.00";document.querySelector("#add-payee").click()');
       const allocations=[{name:'云桥演练设备中心',amount:'10000.00',reference:'YL-HT-071'},{name:'演练运输服务中心',amount:'1300.00'}];
       await evaluate('for (const [i,row] of '+JSON.stringify(allocations)+'.entries()) for (const [key,value] of Object.entries(row)) document.querySelectorAll("#payment-rows tr")[i].querySelector("[data-field="+key+"]").value=value;document.querySelector("#upload-form").requestSubmit()');

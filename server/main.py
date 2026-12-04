@@ -373,8 +373,10 @@ def create_app(store, worker):
         if request.args.keys() & {"run","run_fee","run_event"}:
             row=request.args.get("payrow")
             fee=EXPENSE_ID.fullmatch(request.args.get("run_fee",""))
-            if (set(request.args)-{"run","payrow","run_fee","run_event"} or any(len(request.args.getlist(k))!=1 for k in request.args)
+            if (set(request.args)-{"run","payrow","run_fee","run_event","expense_line"} or any(len(request.args.getlist(k))!=1 for k in request.args)
                     or not re.fullmatch(r"[1-9][0-9]{0,8}",request.args.get("run",""))
+                    or "expense_line" in request.args and (not re.fullmatch(r"(?:[1-9][0-9]?|100)",request.args["expense_line"])
+                                                          or request.args.keys() & {"payrow","run_fee","run_event"})
                     or "run_event" in request.args and not re.fullmatch(r"[1-9][0-9]{0,15}",request.args["run_event"])
                     or row is not None and not re.fullmatch(r"(?:[1-9][0-9]?|100)",row)
                     or "run_fee" in request.args and (not fee or fee[1]!=row)):
@@ -411,9 +413,17 @@ def create_app(store, worker):
                 raise CaseError("请选择同一版费用验收的核图记录。",400)
             args.update(request.args.to_dict())
         transcript_link=bool(payment_transcript.LINK_FIELDS.keys() & request.args.keys())
+        if "expense_line" in request.args:
+            if ("rev" not in args or set(request.args)-{"rev","expense_line","quality_tab","walktab","preview"}
+                    or any(len(request.args.getlist(k))!=1 for k in request.args)
+                    or not re.fullmatch(r"(?:[1-9][0-9]?|100)",request.args["expense_line"])
+                    or request.args.get("walktab","report")!="report"):
+                raise CaseError("请选择该版付款单上的费用行。",400)
+            args["expense_line"]=request.args["expense_line"]
         if {"quality_tab","quality_fee"}.intersection(request.args) and not transcript_link:
             fee=EXPENSE_ID.fullmatch(request.args.get("quality_fee",""))
-            if (set(request.args)-{"rev","payrow","quality_tab","quality_fee"} or "rev" not in args
+            preview_keys={"preview","walktab"} if "preview" in request.args and ("quality_fee" in request.args or "expense_line" in args) else set()
+            if (set(request.args)-{"rev","payrow","quality_tab","quality_fee","expense_line"}-preview_keys or "rev" not in args
                     or request.args.get("quality_tab") not in ("attention","rules","guidance")
                     or any(len(request.args.getlist(k))!=1 for k in request.args)
                     or "quality_fee" in request.args and (not fee or fee[1]!=args.get("payrow"))):
@@ -478,7 +488,8 @@ def create_app(store, worker):
             preview=request.args["preview"]
             ref=PREVIEW_REF.fullmatch(preview)
             tab=request.args.get("walktab","evidence")
-            if ("rev" not in args or not ref or set(request.args)-{"rev","payrow","preview","walktab"}
+            extra_keys={"quality_fee","quality_tab"} if "quality_fee" in args or "expense_line" in args else set()
+            if ("rev" not in args or not ref or set(request.args)-{"rev","payrow","preview","walktab","expense_line"}-extra_keys
                     or tab not in {"report","evidence","graph","activity","reviewlog"} or ref[3] and tab not in {"report","evidence"}
                     or any(len(request.args.getlist(k))!=1 for k in request.args)):
                 raise CaseError("请选择底稿版本和附件预览位置。",400)

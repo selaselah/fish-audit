@@ -52,6 +52,16 @@ def issue(bundle, paper):
                          "verdict":LINE_VERDICT.get((fee.get("result") or {}).get("verdict"),"未出具费用行结论") if fee["checks"] else "未出具费用行结论",
                          "url":link(payrow=row,quality_fee=fee["key"],quality_tab="rules")})
         groups.append({"name":recipient["name"],"row":row,"amount":format(Decimal(recipient["amount"]),",f"),"fees":fees,"url":link(payrow=row,quality_tab="rules")})
+    line_reports=[]
+    allocation_labels={}
+    if "expense_lines" in request_data:
+        for line in hierarchy["expense_lines"]:
+            members=[]
+            for part in line["allocations"]:
+                members.append({**part,"url":link(payrow=part["row"],quality_fee=part["key"],quality_tab="rules")})
+                allocation_labels[part["key"]]=f'费用 {line["number"]} · {line["description"]} · {part["name"]} · {part["amount"]} 元'
+            line_reports.append({**line,"verdict":LINE_VERDICT[line["result"]["verdict"]],"allocations":members,
+                                 "url":link(expense_line=line["number"],quality_tab="rules")})
     checks=[]
     for f in findings.values():
         row,fee=owners.get(f["id"],(None,None))
@@ -140,7 +150,7 @@ def issue(bundle, paper):
         checks.append({"id":f["id"],"title":f["title"],"status":STATUS.get(f["status"],"状态待核"),"key":f["status"],
                        "version":f.get("version"),"detail":f["detail"],"holds":other_holds,"date_calculation":calculation,
                        "categories":category_lines,"basis":f.get("basis"),"refs":refs,"fee":fee["key"] if fee else None,
-                       "scope_label":(f'收款行 {row} · {request_data["recipients"][int(row)-1]["name"]} · 费用 {fee["number"]} {fee["description"]}' if fee else None),
+                       "scope_label":(allocation_labels.get(fee["key"]) or f'收款行 {row} · {request_data["recipients"][int(row)-1]["name"]} · 费用 {fee["number"]} {fee["description"]}' if fee else None),
                        "url":link(walktab="report",finding=f["id"],**({"payrow":row} if row else {}))})
     result=report["result"]
     corrected=[{"name":(f.get("label") or f["field"])+" · "+originals.docs[f["doc"]]["name"]+f' 第 {f["page"]} 页',
@@ -149,6 +159,8 @@ def issue(bundle, paper):
     issued_at=datetime.fromisoformat(bundle["created"]).astimezone(ZoneInfo("Asia/Shanghai"))
     return {"rev":rev,"sha256":bundle["sha256"],"created":bundle["created"],"issued_at":issued_at.strftime("%Y-%m-%d %H:%M:%S 北京时间"),"payer":request_data["payer"],
             "total":format(Decimal(request_data["total"]),",f"),"currency":request_data["currency"],"groups":groups,"checks":checks,
+            "expense_lines":line_reports,"fee_heading":"费用与收款分配" if line_reports else "收款与费用",
+            "type_label":"批量付款" if hierarchy["payment_type"]=="batch" else "通用付款",
             "verdict":VERDICT.get(result.get("verdict"),"本版未留存建议"),
             "human":{True:"需人工校验",False:"无专项待核项"}.get(result.get("human_required"),"人工校验要求待核"),
             "version":report.get("policy",{}).get("version"),"docs":list(originals.docs.values()),"corrected":corrected,
@@ -219,8 +231,14 @@ def markdown(model):
         for note in sign["whole"]:
             output.extend(review_markdown(note))
         output.extend(["出具时的系统建议",""])
-    output.extend([m["verdict"]+" · "+m["human"],""," · ".join(f"{label} {count}" for label,count in m["counts"]),"","## 收款与费用",""])
-    for group in m["groups"]:
+    output.extend([m["verdict"]+" · "+m["human"],""," · ".join(f"{label} {count}" for label,count in m["counts"]),"","## "+m["fee_heading"],""])
+    for line in m["expense_lines"]:
+        output.extend([f'### 费用 {line["number"]} · [{literal(line["description"])}]({line["url"]})',"",
+                       f'{m["type_label"]} · {line["amount"]} {m["currency"]} · {line["verdict"]}',""])
+        for part in line["allocations"]:
+            output.append(f'- [{literal(part["name"])}]({part["url"]}) · {part["amount"]} {m["currency"]}')
+        output.append("")
+    for group in ([] if m["expense_lines"] else m["groups"]):
         output.extend([f'### 收款行 {group["row"]} · {literal(group["name"])}',"",
                        f'{literal(group["amount"])} {literal(m["currency"])} · [本行检查]({group["url"]})',""])
         for fee in group["fees"]:

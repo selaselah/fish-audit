@@ -14,7 +14,8 @@ const PaymentRun=(()=>{
   function read(detail,params) {
     if(!['run','run_fee','run_event'].some(key=>params.has(key))) return null;
     const target=Number(params.get('run')),row=params.get('payrow'),feeKey=params.get('run_fee');
-    const request=detail.payment_request;
+    const request=detail.payment_request,lineNumber=params.get('expense_line');
+    const line=lineNumber && request?.expense_lines?.[Number(lineNumber)-1];
     const recipient=row && request?.recipients[Number(row)-1];
     const feeNumber=feeKey && Number(feeKey.split('/').at(-1));
     const fee=feeNumber && recipient?.expenses?.[feeNumber-1];
@@ -22,13 +23,14 @@ const PaymentRun=(()=>{
     const event=sequence && detail.events.find(item=>String(item.seq)===sequence && item.run?.target===target);
     if(!request || detail.can_review===false || !/^[1-9]\d{0,8}$/.test(params.get('run')) ||
        target>detail.rev && !(active(detail) && target===detail.rev+1) ||
-       [...params.keys()].some(k=>!['run','payrow','run_fee','run_event'].includes(k) || params.getAll(k).length!==1) ||
+       [...params.keys()].some(k=>!['run','payrow','run_fee','run_event','expense_line'].includes(k) || params.getAll(k).length!==1) ||
+       params.has('expense_line') && (!line || !/^(?:[1-9]\d?|100)$/.test(lineNumber) || row || params.has('run_event')) ||
        params.has('run_event') && !event ||
        params.has('payrow') && (!/^(?:[1-9]\d?|100)$/.test(row) || !recipient) ||
        params.has('run_fee') && (!fee || feeKey!=='payment/expense/'+row+'/'+feeNumber)) {
       throw Object.assign(new Error('无法定位这次付款质检及所选费用。'),{status:404});
     }
-    return {target,row,feeKey,fee,recipient,event};
+    return {target,row,feeKey,fee,recipient,event,lineNumber,line};
   }
   function issued(rev,row,fee) {
     const params=new URLSearchParams({rev});
@@ -38,6 +40,7 @@ const PaymentRun=(()=>{
   }
   function promote(detail,run) {
     const params=issued(run.target,run.row,run.feeKey);
+    if(run.lineNumber) {params.set('expense_line',run.lineNumber);params.set('quality_tab','rules');}
     history.replaceState(history.state,'',Team.hash('case/'+detail.id+'?'+params));
     return params;
   }
@@ -153,7 +156,7 @@ const PaymentRun=(()=>{
       const progress=detail.page_progress,activity=progress?.activity;
       const original=activity && detail.documents.find(d=>d.id===activity.doc);
       const stage=stages.indexOf(detail.stage);
-      const selection=run?.feeKey || run?.row || '';
+      const selection=run?.feeKey || (run?.lineNumber?'line/'+run.lineNumber:run?.row || '');
       Object.assign(panel.dataset,{target:String(target),status:detail.status,stage:detail.stage});
       edition.textContent='R'+target;
       const heading=failed?'质检中断':queued?'等待质检':statusName(detail.stage);
@@ -174,6 +177,7 @@ const PaymentRun=(()=>{
       problem.textContent=failed?detail.error || detail.message:'';problem.hidden=!problem.textContent;
       files.hidden=!progress;again.hidden=!failed || detail.can_review===false;
       if(!ctx.bundle && !scope.firstChild) scope.append(PaymentInspection.scopePicker(null,run?.row,run?.feeKey,key=>{
+        if(key.startsWith('line/')) {PaymentRows.selectLine(Number(key.slice(5)));return;}
         const row=key.startsWith('payment/expense/')?key.split('/')[2]:key;
         follow(ctx.runDetail,row,key.includes('/')?key:null);
       },detail.payment_request));

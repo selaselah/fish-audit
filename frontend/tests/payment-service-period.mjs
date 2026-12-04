@@ -4,7 +4,7 @@ import {mkdir,mkdtemp,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
-import {browserInput,inspect,openDebugIntake,selectPaperView,size} from './review-screen.mjs';
+import {selectRecipientEntry,browserInput,inspect,openDebugIntake,selectPaperView,size} from './review-screen.mjs';
 
 const q=selector=>'document.querySelector('+JSON.stringify(selector)+')';
 const js=JSON.stringify;
@@ -37,7 +37,7 @@ export function controls(ctx) {
   return {click,fill};
 }
 
-async function login(ctx,role,wid) {
+export async function login(ctx,role,wid) {
   await ctx.wait('typeof Team!=="undefined" && !!Team.session','browser sign-in session');
   const credentials={login:'expense-'+role,password:'synthetic-expenses-17'};
   const session=await ctx.evaluate('post("/api/auth/login",'+js(credentials)+')');
@@ -62,6 +62,7 @@ export async function submitPayment(ctx,{workspace,files,request,title,localEmpl
     await call('Page.navigate',{url:root+'/app#desk'});
     await openDebugIntake(ctx);
   }
+  await selectRecipientEntry(ctx);
   await wait(q('#apply #payment-rows .recipient-entry')+'?.getClientRects().length','new payment form');
   await fill('#upload-title',title || '合成演练 · CK006 两位安装收款人的服务期');
   if(localEmployee) {
@@ -216,7 +217,7 @@ async function located(ctx,item,rev) {
 }
 
 async function captureFee(ctx,item,width,name) {
-  const sheet='#payment-sheet [data-expense-row="'+item.line.key+'"] th';
+  const sheet='#payment-sheet .batch-sheet-head';
   if(width===1440) {
     await controls(ctx).click(sheet+' summary');
     const declared=await ctx.evaluate(q(sheet)+'.innerText');
@@ -420,9 +421,8 @@ async function checkItemized(ctx,fixture) {
   const bundle1=await evaluate('state.bundle'),items1=issued(bundle1,fixture.request);
   console.log('PASS · 网页提交七份原件及五条服务期，R1 包含首尾、越界与缺端结论');
   const [boundary,late,early,missing,other]=items1;
-  await click('#payment-row-nav [role="tab"][data-row-key="1"]');
-  const feeRow='#payment-sheet [data-expense-row="'+late.line.key+'"]';
-  await click(feeRow+' button');
+  const parent=bundle1.expense_review.expense_lines.find(line=>line.allocations.some(a=>a.key===late.line.key));
+  await click('#payment-row-nav [data-expense-tab="'+parent.number+'"]');
   for(const item of [boundary,early,missing,other,late]) {
     const card=await selectFee(ctx,item);
     if(item===early) await captureFee(ctx,item,1440,'service-start-early');

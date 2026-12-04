@@ -110,6 +110,13 @@ const PaymentExpenses = (() => {
     const pill=el('span',lineStatus(line),'expense-status');
     pill.dataset.verdict=line.checks.length?line.result.verdict:'pending';return pill;
   }
+  function declaredTerms(fee,label) {
+    if(!fee?.category && !fee?.service_start && !fee?.service_end) return null;
+    const details=fold(label);
+    if(fee.category) details.append(el('small','本行费用类别 · '+fee.category));
+    if(fee.service_start || fee.service_end) details.append(el('small','服务期间 · '+(fee.service_start || '未填起日')+' 至 '+(fee.service_end || '未填止日')));
+    details.className='expense-sheet-period';return details;
+  }
   function sheet(request,bundle,rowKey='',interactive=true) {
     const groupList=groups(request,bundle).filter(g=>!rowKey || g.row===rowKey);
     const count=feeCount(groupList), section=el('section','','expense-sheet');
@@ -123,12 +130,7 @@ const PaymentExpenses = (() => {
       for (const line of g.lines) {
         const tr=body.insertRow(), th=el('th');th.scope='row';tr.dataset.expenseRow=line.key;
         const fee=request.recipients[Number(g.row)-1]?.expenses?.[line.number-1];
-        if (fee?.category || fee?.service_start || fee?.service_end) {
-          const details=fold(line.description);
-          if (fee.category) details.append(el('small','本行费用类别 · '+fee.category));
-          if (fee.service_start || fee.service_end) details.append(el('small','服务期间 · '+(fee.service_start || '未填起日')+' 至 '+(fee.service_end || '未填止日')));
-          details.className='expense-sheet-period';th.append(details);
-        } else th.textContent=line.description;
+        th.append(declaredTerms(fee,line.description) || el('span',line.description));
         tr.append(th);tr.insertCell().textContent=g.name;tr.insertCell().textContent=money(line.amount);
         const last=tr.insertCell();
         if (!interactive) last.textContent=line.invoice_id || '未填报';
@@ -243,6 +245,10 @@ const PaymentExpenses = (() => {
         const items=(line.sources || []).filter(s=>f.evidence.includes(s.doc+'/p'+s.page)).map(source=>original(ctx,source,group,line,f.id));
         const amount=showAmount && f.rule==='F09' && difference(line);
         if(amount && items.length) items.unshift(el('strong',amount,'expense-difference'));
+        if(['F08','F09'].includes(f.rule) && ctx.bundle.expense_review?.allocation_returns && f.status!=='ok' && canReviewCurrentPaper()) {
+          const button=action('按此分配退回补件',()=>draftSupplement('请补充'+line.description+'付给'+group.name+'的凭证，核对本次分配 ¥'+line.amount+'。',f),'outline');
+          button.dataset.returnAllocation=line.key;items.push(button);
+        }
         return [...review,...items];
       }
     }
@@ -292,5 +298,5 @@ const PaymentExpenses = (() => {
     if (!rowKey && !feeKey) {const common=shared(ctx,'整单共用检查',review.common);if (common) tree.append(common);}
     return tree;
   }
-  return {editor,remove,refresh,read,groups,sheet,hierarchy,isExpenseRule,ruleSources,locate,fromRoute};
+  return {periodEditor,declaredTerms,editor,remove,refresh,read,groups,sheet,hierarchy,isExpenseRule,ruleSources,locate,fromRoute};
 })();

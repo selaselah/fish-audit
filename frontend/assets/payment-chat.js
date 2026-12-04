@@ -45,6 +45,10 @@ const PaymentChat = (() => {
         sources.push(PaymentInspection.expenseSource(owner,'chat-source chat-submitted-source'));continue;
       }
       const node=ctx.index.nodes.get(ref);
+      if(node?.type==='payment_expense_line' || node?.type==='payment_allocation') {
+        const button=action(node.label+' · ¥'+node.amount,()=>node.type==='payment_expense_line'?PaymentRows.selectLine(node.line):openExpense(ref),'chat-source chat-submitted-source');
+        sources.push(button);continue;
+      }
       if (node?.type!=='payment_request' && node?.type!=='payment_recipient') continue;
       const line=node.type==='payment_recipient'?node.line:null;
       if (line && ctx.row && ctx.row.key!==String(line)) continue;
@@ -311,7 +315,7 @@ const PaymentChat = (() => {
         }
       }
       const rows=ctx.owners.get(f.id) || [], owner=PaymentInspection.findingExpense(ctx.bundle,f);
-      const where=owner?'收款行 '+owner.group.row+' · 费用 '+owner.fee.number:
+      const where=owner?owner.fee.description+' · '+owner.group.name:
         rows.length===1?'第 '+rows[0]+' 行':rows.length>1?rows.length+' 个付款行':'';
       name.prepend(el('small',[f.rule,where].filter(Boolean).join(' · '),'inspection-rule'));
       if (ctx.bundle.review_log?.states[f.id]?.action==='review') name.append(el('small','已复核','inspection-reviewed'));
@@ -343,11 +347,15 @@ const PaymentChat = (() => {
     const bundle=ctx.bundle, view=ctx.queue, source=view.source, log=bundle.review_log;
     const selectedRow=PaymentRows.scope();
     const payment=!!bundle.report.graph.payment_request;
-    const fee=PaymentInspection.expense(bundle,source?.expense || view.expense,selectedRow?.key);
+    const line=PaymentRows.line(), implicit=line?.allocations.length===1?line.allocations[0].key:null;
+    const fee=PaymentInspection.expense(bundle,source?.expense || view.expense || implicit,selectedRow?.key);
+    const lineChecks=line && new Set([...line.checks,...line.shared]);
     const rowScope=!source && !view.whole?selectedRow:null;
     const context=source?.row?answerContext(ctx,source.row):rowScope?answerContext(ctx,rowScope.key) || ctx:ctx;
-    const items=source?PaymentDocuments.citing(bundle.report,source.ref,fee?new Set(fee.fee.checks):context.findings):fee?fee.fee.checks.map(id=>ctx.findings.get(id)).filter(Boolean):
-      [...ctx.findings.values()].filter(f=>!rowScope || rowScope.checks.has(f.id));
+    const explicit=bundle.report.graph.payment_request?.expense_lines;
+    const memberChecks=fee && (explicit?[...new Set([...fee.fee.checks,...fee.group.checks])]:fee.fee.checks);
+    const items=source?PaymentDocuments.citing(bundle.report,source.ref,fee?new Set(memberChecks):context.findings):view.expense && fee?memberChecks.map(id=>ctx.findings.get(id)).filter(Boolean):
+      [...ctx.findings.values()].filter(f=>lineChecks?lineChecks.has(f.id):!rowScope || rowScope.checks.has(f.id));
     const ordered=[...priorityFindings(items),...items.filter(f=>f.status==='ok')];
     const reviewed=f=>log?.states[f.id]?.action==='review';
     const pending=f=>f.status!=='ok' && !reviewed(f);
@@ -365,6 +373,8 @@ const PaymentChat = (() => {
       return card;
     }
     function chooseScope(key) {
+      if(key.startsWith('line/')) {PaymentRows.selectLine(Number(key.slice(5)),true);return;}
+      if(!key && PaymentRows.line()) {PaymentRows.selectLine(0,true);return;}
       const section=view.section;
       const selected=key && PaymentInspection.expense(bundle,key);
       PaymentRows.reveal(selected?selected.group.row:key);
@@ -459,7 +469,7 @@ const PaymentChat = (() => {
     if(payment && !source) card.append(PaymentInspection.scopePicker(bundle,rowScope?.key,view.expense,chooseScope));
     if(payment) {
       const refs=new Set(items.flatMap(f=>f.evidence));
-      const edits=bundle.report.graph.facts.filter(f=>f.amendment && (source?f.id===source.ref:fee?refs.has(f.id):rowScope?rowScope.refs.has(f.id) || refs.has(f.id):true));
+      const edits=bundle.report.graph.facts.filter(f=>f.amendment && (source?f.id===source.ref:fee || line?refs.has(f.id):rowScope?rowScope.refs.has(f.id) || refs.has(f.id):true));
       if(edits.length) {
         const row=source?source.row:rowScope?.key;
         const key=fee?.fee.key || (row?'payment/recipient/'+row:null);
@@ -483,7 +493,10 @@ const PaymentChat = (() => {
     }
     card.append(content);
     if (!source && (!payment || view.section!=='guidance')) {
-      const tree=PaymentExpenses.hierarchy(ctx,view.whole?'':selectedRow?.key,fee?.fee.key);
+      const all=bundle.expense_review?.expense_lines;
+      const feeFirst=all?.length && !!bundle.report.graph.payment_request?.expense_lines;
+      const tree=feeFirst?PaymentBatchDesk.tree(ctx,line,view.expense?fee:null,selectedRow?.key):
+        PaymentExpenses.hierarchy(ctx,fee?.group.row || (view.whole?'':selectedRow?.key),fee?.fee.key);
       if (tree) content.append(tree);
     }
     if (source) {
@@ -537,7 +550,7 @@ const PaymentChat = (() => {
     }
     const owner=PaymentInspection.expense(ctx.bundle,ctx.queue.source?.expense || ctx.queue.expense,PaymentRows.scope()?.key);
     PaymentReviewDesk.setExpense(owner?.fee);
-    const fingerprint=ctx.bundle?JSON.stringify([detail.rev,detail.status,record,PaymentRows.scope()?.key,route.get('expense'),route.get('expense_rule'),ctx.bundle.review_log?.states,ctx.bundle.review_log?.counts,ctx.bundle.payment_signoff?.sha256,ctx.bundle.review_log?.finance_rule_citations || ctx.bundle.finance_rule_citations]):
+    const fingerprint=ctx.bundle?JSON.stringify([detail.rev,detail.status,record,PaymentRows.scope()?.key,PaymentRows.line()?.number,route.get('quality_fee'),route.get('expense'),route.get('expense_rule'),ctx.bundle.review_log?.states,ctx.bundle.review_log?.counts,ctx.bundle.payment_signoff?.sha256,ctx.bundle.review_log?.finance_rule_citations || ctx.bundle.finance_rule_citations]):
       JSON.stringify([detail.stage,detail.progress,detail.message,detail.error]);
     if (ctx.inspectionKey===fingerprint) return;
     ctx.inspectionKey=fingerprint;
@@ -562,12 +575,15 @@ const PaymentChat = (() => {
     let label=ctx.wholeLabel;
     if(ctx.view==='inspection' && !ctx.bundle && state.detail?.payment_request) {
       const waiting=PaymentRun.read(state.detail,Team.route().params);
-      if(waiting?.row) label='收款行 '+waiting.row+' · '+waiting.recipient.name+(waiting.fee?' · '+waiting.fee.description:'');
+      if(waiting?.line) label='费用 '+waiting.lineNumber+' · '+waiting.line.description;
+      else if(waiting?.row) label='收款行 '+waiting.row+' · '+waiting.recipient.name+(waiting.fee?' · '+waiting.fee.description:'');
     }
     if(ctx.view==='inspection' && ctx.bundle?.report.graph.payment_request && !ctx.queue.whole) {
       const row=ctx.queue.source?.row || PaymentRows.scope()?.key;
       const owner=PaymentInspection.expense(ctx.bundle,ctx.queue.source?.expense || ctx.queue.expense,row);
-      if(row) label='收款行 '+row+(owner?' · '+owner.fee.description:'');
+      const line=PaymentRows.line();
+      if(line && ctx.bundle.report.graph.payment_request.expense_lines) label='费用 '+line.number+' · '+(owner?.group.name || line.description);
+      else if(row) label='收款行 '+row+(owner?' · '+owner.fee.description:'');
     }
     $('#chat-scope').textContent=ctx.rev?label+' · R'+ctx.rev:label;
   }
@@ -595,7 +611,7 @@ const PaymentChat = (() => {
     const verdict=box('payment-ai-result',mark,tag(result.verdict));
     appendHumanReview(verdict,result,'small');
     card.append(verdict);
-    const tree=PaymentExpenses.hierarchy(ctx,ctx.row?.key);
+    const tree=report.graph.payment_request?.expense_lines?PaymentBatchDesk.tree(ctx,null,null,ctx.row?.key):PaymentExpenses.hierarchy(ctx,ctx.row?.key);
     if (tree) card.append(tree);
     const metrics=box('chat-metrics'), list=box('chat-checks');
     let filter='', expanded=false;
@@ -789,7 +805,7 @@ const PaymentChat = (() => {
   }
   async function followExpense(row,key) {
     const detail=state.detail;
-    await PaymentRun.follow(detail,row,key);
+    if(state.bundle && !PaymentRun.active(detail)) openExpense(key);else await PaymentRun.follow(detail,row,key);
     if(state.detail?.id!==detail.id || !current) return;
     showView(current,'inspection');
     if(narrow.matches && !$('#payment-chat-drawer').open) openDrawer();
@@ -872,8 +888,11 @@ const PaymentChat = (() => {
     const key=[Team.current?.id,Team.session?.user?.id,detail.id,rev,bundle?.sha256].join('/');
     const selectedRowKey=PaymentRows.scope()?.key;
     if (current?.key===key) {
-      if (current.selectedRowKey!==selectedRowKey) Object.assign(current.queue,{whole:false,source:null,expense:null,section:null,invalid:false,filter:'',status:'',limit:12});
-      current.selectedRowKey=selectedRowKey;current.bundle=bundle;
+      if (current.selectedRowKey!==selectedRowKey || current.lineNumber!==PaymentRows.line()?.number) {
+        Object.assign(current.queue,{whole:false,source:null,expense:null,section:null,invalid:false,filter:'',status:'',limit:12});
+        current.qualityLocation=null;
+      }
+      current.selectedRowKey=selectedRowKey;current.lineNumber=PaymentRows.line()?.number;current.bundle=bundle;
       if(bundle?.report.graph.payment_request) PaymentInspection.restore(current,Team.route().params,selectedRowKey);
       syncInspection(current,detail);
       if(bundle?.report.graph.payment_request || !bundle && detail.payment_request) followLocation(current);
@@ -881,7 +900,7 @@ const PaymentChat = (() => {
     }
     current?.controller.abort();clearTimeout(current?.timer);PaymentInspectionReport.close();PaymentFieldHistory.reset();
     const wholeLabel=(bundle?bundle.report.graph.payment_request:detail.payment_request)?'整笔付款':'全部凭证';
-    const ctx={id:detail.id,key,rev,bundle,selectedRowKey,wholeLabel,controller:new AbortController(),
+    const ctx={id:detail.id,key,rev,bundle,selectedRowKey,lineNumber:PaymentRows.line()?.number,wholeLabel,controller:new AbortController(),
       url:Team.cases()+'/'+detail.id+'/reports/'+rev+'/chat',turns:new Map(),older:false,loaded:false,sending:false,
       owners:new Map(),queue:{filter:'',status:'',limit:12,open:new Set()},positions:{}};
     current=ctx;$('#payment-chat').hidden=false;$('#payment-chat-open').hidden=false;
@@ -912,7 +931,7 @@ const PaymentChat = (() => {
   }
   function followLocation(ctx) {
     const params=Team.route().params;
-    const scoped=params.has('quality_tab') || params.has('run_event') || !ctx.bundle && params.has('run_fee');
+    const scoped=params.has('quality_tab') || params.has('run_event') || !ctx.bundle && (params.has('run_fee') || params.has('run') && params.has('expense_line'));
     if(scoped && ctx.presentedQuality!==params.toString()) {
       ctx.presentedQuality=params.toString();
       if(narrow.matches && !$('#payment-chat-drawer').open) openDrawer();

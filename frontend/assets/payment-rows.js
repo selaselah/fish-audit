@@ -16,7 +16,7 @@ const PaymentRows = (() => {
 
   function openSource(line,account=false) {
     PaymentChat.closeInspectionDrawer();
-    if (line) reveal(String(line));
+    if (line) {if(current?.line) current.change(String(line));else reveal(String(line));}
     const source=document.getElementById(line?'payment-recipient-'+line:'payment-request-summary');
     if (!source || source.hidden) return;
     const field=account && source.querySelector('.payment-row-account');
@@ -146,19 +146,24 @@ const PaymentRows = (() => {
   function requestSummary(request) {
     $('#payment-request-summary').hidden=!request;
     $('#payment-request-payer').textContent=request?.payer || '';
+    $('#payment-request-type').textContent=request?PaymentBatchForm.kind(request.recipients):'';
+    const names=new Set(request?.recipients.map(row=>row.name));
+    $('#payment-payee-field').hidden=names.size!==1;
+    $('#payment-request-payee').textContent=names.size===1?[...names][0]:'';
     $('#payment-request-total').textContent=request?amount(request.total):'';
     $('#payment-request-currency').textContent=request?.currency || '';
   }
 
-  function rowTabs(rows,overview,change) {
+  function rowTabs(rows,overview,change,kind='付款行') {
     const nav=$('#payment-row-nav'), desk=$('#payment-review-desk');
     const strip=box('payment-row-tabs');
-    strip.setAttribute('role','tablist');strip.setAttribute('aria-label','付款行');
+    strip.setAttribute('role','tablist');strip.setAttribute('aria-label',kind);
     const buttons=new Map();
     let active;
     function add(key,label,description) {
       const button=action('',()=>change(key),'payment-row-tab');
       button.id='payment-row-tab-'+buttons.size;button.dataset.rowKey=key;
+      if(key.startsWith('line/')) button.dataset.expenseTab=key.slice(5);
       button.setAttribute('role','tab');button.setAttribute('aria-controls',desk.id);
       button.setAttribute('aria-selected','false');button.tabIndex=-1;
       button.title=description;
@@ -175,7 +180,7 @@ const PaymentRows = (() => {
       button.setAttribute('aria-label',label);button.title=label;button.append(glyph('chevron-down'));
       return button;
     }
-    const back=scrollButton(-1,'向左滚动付款行标签'), forward=scrollButton(1,'向右滚动付款行标签');
+    const back=scrollButton(-1,'向左滚动'+kind+'标签'), forward=scrollButton(1,'向右滚动'+kind+'标签');
     const arrows=box('row-tabs-arrows',back,forward);
     arrows.hidden=true;nav.hidden=false;nav.replaceChildren(strip,arrows);
     desk.setAttribute('role','tabpanel');
@@ -222,7 +227,7 @@ const PaymentRows = (() => {
       const temporary=current?.caseId===detail.id && !(detail.can_review && PaymentRun.active(detail));
       requested=temporary?current.localKey || '':'';
     }
-    if (current?.caseId===detail.id && current.bundle===bundle) {
+    if (current?.caseId===detail.id && current.bundle===bundle && current.canReview===detail.can_review) {
       current.show(requested);return;
     }
     const request=bundle?bundle.report.graph.payment_request:detail.payment_request;
@@ -245,9 +250,13 @@ const PaymentRows = (() => {
     requestSummary(request);
     current?.tabs.disconnect();
     const message=el('p','','small payment-row-message');message.setAttribute('role','status');
-    const tabs=rowTabs(rows,request?'整笔付款':'全部凭证',key=>{
+    const allLines=(bundle || request?.expense_lines) && request?.recipients.every(r=>r.expenses?.length)?PaymentBatchDesk.lines(request,bundle):[];
+    panel.setAttribute('aria-label',allLines.length?'费用与收款分配':request?'收款明细':'历史付款凭证');
+    const choices=allLines.length?allLines.map(l=>({key:'line/'+l.number,name:l.description,amount:amount(l.amount)})):rows;
+    const tabs=rowTabs(choices,request?'整笔付款':'全部凭证',key=>{
+      if(allLines.length) {selectLine(key?Number(key.slice(5)):0);return;}
       if (key!==panel.dataset.payrow || !message.hidden) change(key);
-    });
+    },allLines.length?'费用行':'付款行');
     const columns=request?['收款人','本行金额','收款账号','合同编号','明细']:['收款人','回单金额','币种','付款人','付款日期','款项用途','原页','明细'];
     const {frame,body}=PaymentApplication.table(request?'收款明细':'凭证中的付款行',columns);
     frame.classList.add('payment-payees');body.id='payment-row-content';
@@ -362,12 +371,18 @@ const PaymentRows = (() => {
       const row=rows.find(row=>row.key===key), params=Team.route().params;
       const fact=params.get('fact'), finding=params.get('finding');
       const source=row?.location;
+      const member=params.get('quality_fee') || params.get('expense') || params.get('run_fee');
+      const selectedLine=PaymentBatchDesk.selected(allLines,params);
       const outside=source && (fact && !source.facts.includes(fact) ||
         finding && !source.checks.includes(finding) && !source.terms?.includes(finding));
       const notice=outside?'所打开的引文或检查未归属此行，当前显示整版底稿。':
-        key && !row?'本版没有所选付款行，已显示全部记录。':'';
-      if (key===last && message.textContent===notice) return;
-      last=key;
+        key && !row?'本版没有所选付款行，已显示全部记录。':
+        params.has('expense_line') && !selectedLine?'此版没有对应的费用行。':'';
+      const fingerprint=JSON.stringify([key,selectedLine?.number,member]);
+      if (fingerprint===last && message.textContent===notice) return;
+      last=fingerprint;
+      current.line=outside?null:selectedLine;
+      current.lineScope=PaymentBatchDesk.evidenceScope(bundle,current.line,member);
       const selected=outside?null:row;
       current.scope=null;
       if (selected?.location) {
@@ -389,11 +404,15 @@ const PaymentRows = (() => {
           preferred:location.title || location.sources?.[0] || location.facts[0],whole:request?'整笔付款':'整版底稿'};
       }
       panel.dataset.payrow=selected?.key || '';
-      tabs.select(panel.dataset.payrow);
+      tabs.select(allLines.length?(current.line?'line/'+current.line.number:''):panel.dataset.payrow);
+      panel.dataset.expenseLine=current.line?String(current.line.number):'';
       message.textContent=notice;
       message.hidden=!message.textContent;
-      body.replaceChildren(...(selected?[selected]:rows).map(row=>rowItem(row,!!selected)));
-      if (expenses) expenses.replaceChildren(PaymentExpenses.sheet(request,bundle,selected?.key));
+      const feeSheet=allLines.length && (current.line || !selected);
+      frame.hidden=!!feeSheet;
+      body.replaceChildren(...(feeSheet?[]:selected?[selected]:rows).map(row=>rowItem(row,!!selected)));
+      if(expenses) expenses.replaceChildren(feeSheet?PaymentBatchDesk.sheet(request,bundle,allLines,current.line,detail,selectLine):
+        PaymentExpenses.sheet(request,bundle,selected?.key));
       frame.scrollTop=0;frame.scrollLeft=0;
     }
     function change(key) {
@@ -406,14 +425,32 @@ const PaymentRows = (() => {
       renderCase();
       dispatchEvent(new Event('payment-row-change'));
     }
-    current={caseId:detail.id,bundle,show,change,tabs};
+    current={caseId:detail.id,canReview:detail.can_review,bundle,show,change,tabs,lines:allLines};
     show(requested);
   }
+  function selectLine(number,quality=false) {
+    if (!current || number && !current.lines.some(line=>line.number===number)) return;
+    const detail=state.detail,rev=current.bundle?.rev;
+    const params=new URLSearchParams();
+    if(rev) params.set('rev',rev);
+    else if(detail.can_review && PaymentRun.active(detail)) params.set('run',detail.rev+1);
+    if(number) params.set('expense_line',number);
+    if(quality && rev) params.set('quality_tab','rules');
+    current.localKey='';
+    state.tab='report';
+    history.replaceState(history.state,'',Team.hash('case/'+detail.id+(params.size?'?'+params:'')));
+    state.openedCitation=location.hash;
+    current.show('');
+    renderCase();
+    dispatchEvent(new Event('payment-row-change'));
+  }
+  function line() {return current && current.caseId===state.detail?.id?current.line:null;}
+  function documentScope() {return current?.lineScope || scope();}
   function reveal(key) {
-    if (current && $('#payment-sheet').dataset.payrow!==key) current.change(key);
+    if (current && ($('#payment-sheet').dataset.payrow!==key || !key && current.line)) current.change(key);
   }
   function wholeButton() {
-    return action('查看'+current.scope.whole,()=>{
+    return action('查看'+(documentScope()?.whole || '整笔付款'),()=>{
       reveal('');current.tabs.focus();
     },'text-button');
   }
@@ -425,7 +462,15 @@ const PaymentRows = (() => {
     const field=tab==='evidence'?AttachmentPreview.remembered(state.bundle.report.graph,key):null;
     const saved=tab==='evidence'?(field && (!lastPage || field.split('/').slice(0,2).join('/')===lastPage)?field:lastPage):
       tab==='report'?(sheet.dataset.reviewFact || lastPage):null;
-    pin(state.detail.id,state.bundle.rev,key,tab,preview || saved);
+    const selected=line(), ref=preview || saved;
+    if(selected && tab==='report') {
+      const params=new URLSearchParams({rev:state.bundle.rev});
+      const member=current.lineScope?.member;
+      if(member && key) {params.set('payrow',key);params.set('quality_fee',member);params.set('quality_tab','rules');}
+      else params.set('expense_line',selected.number);
+      if(ref) {params.set('walktab','report');params.set('preview',ref);}
+      history.replaceState(history.state,'',Team.hash('case/'+state.detail.id+'?'+params));state.openedCitation=location.hash;
+    } else pin(state.detail.id,state.bundle.rev,key,tab,ref);
   }
-  return {render,clear,reveal,scope,wholeButton,pinTab,accountTable,contractAccount,openSource};
+  return {render,clear,reveal,scope,line,selectLine,documentScope,wholeButton,pinTab,accountTable,contractAccount,openSource};
 })();

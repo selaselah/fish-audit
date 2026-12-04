@@ -9,6 +9,7 @@ from datetime import date
 from decimal import Decimal
 
 import payment_identity
+import payment_batch
 import payment_expense_period
 import payment_expenses
 import payment_categories
@@ -40,6 +41,7 @@ RULES = {
     "F13": payment_delivery_scope.RULE,
     "F14": payment_fee_acceptance.RULE,
     "F15": payment_mail.RULE,
+    "F16": payment_batch.RULE,
     **payment_expenses.RULES,
 }
 MONEY = re.compile(r"(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?")
@@ -92,12 +94,70 @@ def application_details(raw):
     return details
 
 
+def normalize_fee(item):
+    if not isinstance(item,dict) or not {"description","amount"}<=item.keys() or item.keys()-{"description","amount","invoice_id","service_start","service_end","category"}:
+        raise ValueError("每条费用明细须填写费用项目和金额。")
+    line = {"description":name(item["description"],"费用项目"), "amount":amount(item["amount"])}
+    number = name(item.get("invoice_id",""),"费用行发票号码",required=False)
+    if number:
+        line["invoice_id"] = number
+    category = name(item.get("category",""),"费用行申报类别",required=False)
+    if category:
+        line["category"] = category
+    for field,label in (("service_start","服务起日"),("service_end","服务止日")):
+        value=name(item.get(field,""),label,required=False)
+        if value:
+            line[field]=calendar_date(value,label)
+    if "service_start" in line and "service_end" in line and line["service_start"]>line["service_end"]:
+        raise ValueError("费用行的服务止日早于服务起日。")
+    return line
+
+
+def normalize_lines(lines):
+    if not isinstance(lines,list) or not 1<=len(lines)<=100:
+        raise ValueError("请填写 1 至 100 条费用行。")
+    result=[]
+    count=0
+    for row in lines:
+        if not isinstance(row,dict) or "invoice_id" in row:
+            raise ValueError("费用行须列明费用项目、金额与收款分配。")
+        parts=row.get("allocations")
+        if not isinstance(parts,list) or not 1<=len(parts)<=100:
+            raise ValueError("每条费用须至少填写一笔收款分配。")
+        count+=len(parts)
+        if count>100:
+            raise ValueError("一笔付款最多填写 100 笔收款分配。")
+        line=normalize_fee({k:v for k,v in row.items() if k!="allocations"})
+        allocations=[]
+        for part in parts:
+            if (not isinstance(part,dict) or not {"name","amount"}<=part.keys() or
+                    part.keys()-{"name","amount","account","reference","invoice_id"}):
+                raise ValueError("每笔收款分配须列明收款人和金额。")
+            member={"name":name(part["name"],"收款人"),"amount":amount(part["amount"]),
+                    "account":name(part.get("account",""),"收款账号",required=False),
+                    "reference":name(part.get("reference",""),"合同编号",required=False)}
+            invoice=name(part.get("invoice_id",""),"发票号码",required=False)
+            if invoice:
+                member["invoice_id"]=invoice
+            allocations.append(member)
+        result.append({**line,"allocations":allocations})
+    return result
+
+
 def normalize(raw):
-    if not isinstance(raw,dict) or not {"payer","currency","total","recipients"}<=raw.keys() or raw.keys()-{"payer","currency","total","recipients","scope","application"}:
+    if (not isinstance(raw,dict) or not {"payer","currency","total"}<=raw.keys()
+            or not raw.keys() & {"recipients","expense_lines"} or raw.keys()-{"payer","currency","total","recipients","expense_lines","payment_type","scope","application"}):
         raise ValueError("一笔付款申请须填写一个付款主体、币种、总额和收款明细。")
     if raw["currency"]!="CNY":
         raise ValueError("当前支持人民币付款申请。")
-    rows=raw["recipients"]
+    lines=None
+    if "expense_lines" in raw:
+        lines=normalize_lines(raw["expense_lines"])
+        rows,_=payment_batch.distribute(lines)
+        if "recipients" in raw and raw["recipients"]!=rows:
+            raise ValueError("收款汇总与费用行申报的收款分配不一致。")
+    else:
+        rows=raw["recipients"]
     if not isinstance(rows,list) or not 1<=len(rows)<=100:
         raise ValueError("请填写 1 至 100 行收款明细。")
     recipients=[]
@@ -111,25 +171,7 @@ def normalize(raw):
         if not isinstance(items,list) or len(items)>100:
             raise ValueError("单个收款行最多填写 100 条费用明细。")
         if items:
-            normalized = []
-            for item in items:
-                if not isinstance(item,dict) or not {"description","amount"}<=item.keys() or item.keys()-{"description","amount","invoice_id","service_start","service_end","category"}:
-                    raise ValueError("每条费用明细须填写费用项目和金额。")
-                line = {"description":name(item["description"],"费用项目"), "amount":amount(item["amount"])}
-                number = name(item.get("invoice_id",""),"费用行发票号码",required=False)
-                if number:
-                    line["invoice_id"] = number
-                category = name(item.get("category",""),"费用行申报类别",required=False)
-                if category:
-                    line["category"] = category
-                for field,label in (("service_start","服务起日"),("service_end","服务止日")):
-                    value=name(item.get(field,""),label,required=False)
-                    if value:
-                        line[field]=calendar_date(value,label)
-                if "service_start" in line and "service_end" in line and line["service_start"]>line["service_end"]:
-                    raise ValueError("费用行的服务止日早于服务起日。")
-                normalized.append(line)
-            recipients[-1]["expenses"] = normalized
+            recipients[-1]["expenses"] = [normalize_fee(item) for item in items]
     if sum(len(r.get("expenses",[])) for r in recipients)>100:
         raise ValueError("一笔付款最多填写 100 条费用明细。")
     from config import PROFILES, PROFILE as PURCHASE
@@ -137,6 +179,12 @@ def normalize(raw):
     if not isinstance(scope,str) or scope==PROFILE or scope not in PROFILES:
         raise ValueError("请选择付款依据的核对范围。")
     request={"payer":name(raw["payer"],"付款主体"),"currency":"CNY","total":amount(raw["total"]),"recipients":recipients,"scope":scope}
+    kind=payment_batch.payment_type(recipients)
+    if "payment_type" in raw and raw["payment_type"]!=kind:
+        raise ValueError("付款单类型与提单所列收款人不符。")
+    if lines is not None:
+        request["expense_lines"]=lines
+        request["payment_type"]=kind
     details=application_details(raw.get("application",{}))
     if details:
         request["application"]=details
@@ -194,11 +242,17 @@ def entries(request):
         ident=recipient_id(index)
         nodes.append({"id":ident,"type":"payment_recipient","label":row["name"],"amount":row["amount"],"line":index})
         edges.append({"from":REQUEST,"to":ident,"type":"allocates_payment","evidence":[REQUEST,ident]})
+        if "expense_lines" in request:
+            continue
         for number,item in enumerate(row.get("expenses",[]),1):
             ref=payment_expenses.expense_id(index,number)
             nodes.append({"id":ref,"type":"payment_expense","label":item["description"],"amount":item["amount"],"recipient":index,"line":number,
                           **{k:item[k] for k in ("service_start","service_end","category") if k in item}})
             edges.append({"from":ident,"to":ref,"type":"itemizes_payment","evidence":[ident,ref]})
+    if "expense_lines" in request:
+        additional,links=payment_batch.entries(request)
+        nodes.extend(additional)
+        edges.extend(links)
     return nodes,edges
 
 
@@ -281,19 +335,29 @@ def verify(graph,request,version="",*,signing=False,findings=None,read_text=None
     payment_planned_date.verify(graph,findings,version,read_text)
     if request!=graph.get("payment_request"):
         raise ValueError("签收所据付款申请与提单原记录不一致。")
-    nodes=[n for n in graph["nodes"] if n["type"] in ("payment_request","payment_recipient","payment_expense")]
-    edges=[e for e in graph["edges"] if e["type"] in ("allocates_payment","itemizes_payment")]
+    nodes=[n for n in graph["nodes"] if n["type"] in {"payment_request","payment_recipient","payment_expense"} | payment_batch.NODE_TYPES]
+    edges=[e for e in graph["edges"] if e["type"] in {"allocates_payment","itemizes_payment"} | payment_batch.EDGE_TYPES]
     links=[edge for edge in graph["edges"] if edge["type"]=="payment_contract_basis"]
     shared=[e for e in graph["edges"] if e["type"]=="payment_shared_account"]
     issued=[f for f in (findings or []) if f["rule"]=="F05"]
     if request is None:
         payment_service_period.verify(graph,findings,version,read_text=read_text)
-        if (nodes or edges or shared or issued or links or any(f["rule"] in ("F06",*payment_expenses.RULES) for f in findings or []) or
+        if (nodes or edges or shared or issued or links or any(f["rule"] in ("F06","F16",*payment_expenses.RULES) for f in findings or []) or
                 any(k in graph for k in ("payment_request_sha256","payment_account_comparison","payment_contract_scope",payment_expense_period.KEY,payment_expenses.SOURCE_KEY))):
             raise ValueError("付款节点缺少提单原记录。")
         return
+    if version and version<payment_batch.SINCE and "expense_lines" in request:
+        raise ValueError("所选规则版本无法核对费用行的收款分配。")
     if normalize(request)!=request or checksum(request)!=graph.get("payment_request_sha256") or entries(request)!=(nodes,edges):
         raise ValueError("付款申请、收款行或其摘要与所据记录不一致。")
+    if findings is not None:
+        actual=[(f["rule"],f["status"],f["detail"],f["evidence"],f["scope"]) for f in findings if f["rule"]=="F16"]
+        if actual!=list(payment_batch.checks(request)):
+            raise ValueError("费用行收款分配检查与原始申报不符。")
+        if signing and any(row[1]!="ok" for row in actual):
+            raise ValueError("费用行金额与收款分配合计不符，请退回更正。")
+        if signing and payment_batch.approval_holds(request,findings,version):
+            raise ValueError("批量付款的收款分配仍有已查明的问题，请整单退回补件。")
     payment_expenses.verify_sources(graph,read_text)
     if findings is not None:
         archived=[(f["rule"],f["status"],f["detail"],f["evidence"],f["scope"]) for f in findings if f["rule"] in payment_expenses.RULES]
@@ -616,5 +680,7 @@ def check(graph, linked, record, full_terms, accepted, *, identities=None, versi
     for suffix, indexes in shared_accounts(request):
         record("F05", *shared_account_finding(suffix, indexes))
     payment_expense_period.check(graph,identities,record)
+    for finding in payment_batch.checks(request):
+        record(*finding)
     for finding in payment_expenses.issued(graph):
         record(*finding)

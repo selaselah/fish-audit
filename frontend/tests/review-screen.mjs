@@ -51,6 +51,11 @@ export async function selectPaperView(ctx,tab) {
   }
   await ctx.wait('state.tab==='+JSON.stringify(tab),'selected workpaper view');
 }
+export async function selectRecipientEntry(ctx) {
+  await ctx.wait(q('#payment-entry-mode')+'?.getClientRects().length','entry format selector');
+  await ctx.evaluate('(()=>{const field=document.getElementById("payment-entry-mode");field.value="recipients";field.dispatchEvent(new Event("change"));})()');
+  await ctx.wait(q('#recipient-entry')+' && !'+q('#recipient-entry')+'.disabled','recipient total entry');
+}
 export async function openDebugIntake(ctx) {
   const input=browserInput(ctx);
   await openPageTools(ctx);

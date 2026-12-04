@@ -92,7 +92,7 @@ function renderSupplementFamily(detail, revision) {
 function returnedExpense(caseId,rev,target,editable=false) {
   if(target.kind==='mail_lines') return PaymentMailLines.returned(caseId,rev,target,editable);
   const panel=el('section','','return-target');panel.dataset.returnExpense=target.expense;
-  const label=target.rule==='F14'?'需补验收材料':'需补合同交付依据';
+  const label=({F08:'需补费用与票据的对应依据',F09:'需核实收款分配金额',F13:'需补合同交付依据',F14:'需补验收材料'})[target.rule];
   panel.append(box('return-target-head',el('strong',target.description),el('span',label,'small')),
     el('p',[target.payee,target.reference,'¥'+PaymentApplication.display(PaymentApplication.cents(target.amount))].filter(Boolean).join(' · '),'small'));
   for(const observation of PaymentReturnPoints.points(target)) {
@@ -144,7 +144,7 @@ function expenseFollowup(report,rev) {
   pane.append(box('return-target-head',el('strong','退回费用 · '+old.description),el('small',old.payee)));
   function check(label,id,version,expense,finding,sources) {
     const row=expense.split('/')[2];
-    const s=sources[0],prefix=old.rule==='F14'?'fee-acceptance':'delivery-scope';
+    const s=sources[0],prefix=({F08:'expense-item',F09:'expense-item',F13:'delivery-scope',F14:'fee-acceptance'})[old.rule];
     const params=new URLSearchParams(s?{rev:version,payrow:row,expense,expense_rule:finding,walktab:'report',
       walkdoc:s.doc,walkpage:s.page,walkline:s.line,walkraw:prefix+'/'+s.doc+'/p'+s.page+'/l'+s.line}:{rev:version,payrow:row,finding});
     const group=el('div','','return-version');

@@ -9,7 +9,7 @@ from main import create_app
 from payment_review_log import PAGE_SIZE
 from payment_inspection_report import literal
 from payment_review_sources import Originals
-from storage import encode, source_hashes
+from storage import CaseError, encode, source_hashes
 from verify import verify
 import test_payment_field_history as field_sample
 
@@ -175,13 +175,12 @@ class SignedReportTests(unittest.TestCase):
         self.assertIn('历史签收未封存逐项处理记录。',text)
         self.assertNotIn('安装复验说明',text)
 
-    def test_signed_approval_keeps_system_issues_and_human_review_identifiable(self):
+    def test_reviewed_batch_issue_cannot_publish_an_approved_report(self):
         for item in self.second['report']['findings']:
             if item['status']!='ok':
                 self.save('review','合成演练已核对此项原件。',finding=item['id'])
-        self.store.review(self.cid,2,'独立演练财务','完成逐项核对并签收整笔。','approve')
+        with self.assertRaisesRegex(CaseError,'整单退回'):
+            self.store.review(self.cid,2,'独立演练财务','完成逐项核对并签收整笔。','approve')
         data=self.client.get(self.url).json
-        self.assertEqual(data['payment_signoff']['decision'],'approve')
-        html=self.get(signoff=data['payment_signoff']['sha256'],check=self.install['id']).get_data(as_text=True)
-        for value in ['data-final-decision="approve"','通过付款','完成逐项核对并签收整笔。','出具时的系统建议','系统检查 · 问题','财务复核 · 完成复核']:
-            self.assertIn(value,html)
+        self.assertNotIn('payment_signoff',data)
+        self.assertIn(self.install['id'],data['expense_review']['approval_holds'])

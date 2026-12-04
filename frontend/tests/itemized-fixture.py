@@ -36,6 +36,19 @@ fee_acceptance=acceptance_table or "--fee-acceptance" in sys.argv
 mail_reply="--mail-reply" in sys.argv
 receipt_marks=mail_reply or "--receipt-marks" in sys.argv
 run_progress="--run-progress" in sys.argv
+batch_allocations="--batch-allocations" in sys.argv
+if batch_allocations:
+    sys.path.insert(0,str(root/"server"/"tests"))
+    from test_payment_batch import application,invoice,PARTIES,NUMBERS,sha
+    directory=Path(sys.argv[1]).parent
+    split_files,split_readings=[],{}
+    for i,(party,number,amount) in enumerate(zip((*PARTIES,PARTIES[1]),(*NUMBERS,NUMBERS[1]),("3000.00","1700.00","2000.00")),1):
+        raw,reading=invoice(party,number,amount)
+        pdf=directory/f"演练发票{i}.pdf"
+        if "--serve" not in sys.argv:
+            pdf.write_bytes(raw)
+        split_files.append(str(pdf))
+        split_readings[sha(pdf.read_bytes())]=reading
 if receipt_marks:
     from receipt_marks_fixture import configure,browser_intake
     configure(documents)
@@ -63,6 +76,14 @@ elif planned_date:
     add_contracts(documents)
 
 def extract(page):
+    if batch_allocations:
+        deadline=time.monotonic()+45
+        while not (directory/"release-allocations").exists():
+            if time.monotonic()>deadline: raise RuntimeError("browser did not release the batch payment")
+            time.sleep(.05)
+        out=split_readings[sha((page.parent/"original.pdf").read_bytes())]
+        return out,{"model":"fixture","output":out,"check":{"model":"fixture","output":{"checks":[
+            {"index":str(i),"support":"clear"} for i in range(1,len(out["facts"])+1)]}}}
     key=page.parent.name
     if fee_acceptance or receipt_marks:
         import pypdfium2
@@ -102,7 +123,7 @@ worker=Worker(store,extract,audit)
 app=create_app(store,worker)
 if "--serve" in sys.argv:
     from waitress import serve
-    assert (corrections or service_period or planned_date or fee_category or invoice_number or delivery_scope or fee_acceptance or receipt_marks or run_progress) and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
+    assert (corrections or service_period or planned_date or fee_category or invoice_number or delivery_scope or fee_acceptance or receipt_marks or run_progress or batch_allocations) and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
     worker.start()
     serve(app,host="127.0.0.1",port=int(os.environ["PORT"]))
     raise SystemExit
@@ -135,6 +156,9 @@ if team:
     submitter,_,employee_headers=members["employee"]
     client,_,review_headers=members["auditor"]
     headers.update(employee_headers)
+if batch_allocations:
+    print(json.dumps({"workspace":workspace,"request":application(),"files":split_files}))
+    raise SystemExit
 if invoice_number:
     if not team:
         admin,admin_headers=app.test_client(),{}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {selectPaperView,accessibility,browserInput,openDebugIntake,openPageTools,size} from './review-screen.mjs';
+import {selectRecipientEntry,selectPaperView,accessibility,browserInput,openDebugIntake,openPageTools,size} from './review-screen.mjs';
 import {checkFlatRows} from './payment-rows.mjs';
 
 const q=selector=>'document.querySelector('+JSON.stringify(selector)+')';
@@ -116,6 +116,7 @@ export async function checkPaymentRequest(ctx,id) {
   await evaluate('location.hash="desk"');
   await wait(q('#queue-count')+'.textContent==='+JSON.stringify(counts.all.toLocaleString('zh-CN')+' 项')+' && !document.querySelector("[data-filtered=true]")','all filters cleared at the desk entry');
   await openDebugIntake(ctx);
+  await selectRecipientEntry(ctx);
   assert.equal(await evaluate('document.querySelectorAll("#payment-payer").length'),1);
   await evaluate(q('#payment-total')+'.value="0.30";'+q('#add-payee')+'.click()');
   await evaluate('[...document.querySelectorAll("#payment-rows [data-field=amount]")].forEach((el,i)=>{el.value=i?"0.20":"0.10";el.dispatchEvent(new Event("input",{bubbles:true}))})');
