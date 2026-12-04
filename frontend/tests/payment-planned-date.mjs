@@ -62,6 +62,13 @@ export async function checkPlannedDate(ctx,fixture) {
   panel=await open(held,'3',1440);
   const excerpt=held.planned_date.holds.flatMap(h=>h.lines || [])[0];
   assert.ok(excerpt);
+  await click('#payment-original [data-payment-file="'+excerpt.doc+'"]');await click('#payment-information [data-page-citations]');
+  const reverse='.page-citations a[href*="period_finding='+held.id+'"][href*="walkline='+excerpt.line+'"]';
+  await wait(q(reverse)+'?.isConnected','held contract term is cited by the planned-date check');
+  await evaluate(q(reverse)+'.closest(".citation-group").open=true');
+  await click(reverse);
+  await wait(q('#page-dialog')+'?.open && '+q('#page-content .located')+'?.innerText.includes('+js(excerpt.quote)+')','original contract term reached from this page');
+  panel=await open(held,'3',1440);
   await click(panel+' .expense-hold-originals > summary');
   const ref=panel+' .expense-hold-originals a[href*="period_finding"]';
   await wait(q(ref)+'?.getClientRects().length','linked held clause');

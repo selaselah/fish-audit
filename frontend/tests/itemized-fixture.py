@@ -236,6 +236,7 @@ elif team:
         expected=403 if wid==workspace else 404
         assert account.get(base+report_url).status_code==expected
         assert account.get(base+report_url+"/review-sources",query_string={"finding":fee["checks"][1]}).status_code==expected
+        assert account.get(base+report_url+"/documents/d01/page-citations",query_string={"basis":result["sha256"],"page":1}).status_code==expected
         assert account.get(base+report_url+"/inspection-report",query_string={"basis":result["sha256"],"format":"md"}).status_code==expected
         mark={"key":"restricted-source-review","sha256":result["sha256"],"finding":fee["checks"][1],"action":"note","expected":0,
               "note":"合成凭证","sources":[{"expense":fee["key"],"ref":context["raw_ref"]}]}

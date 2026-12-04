@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {selectRecipientEntry,inspect,openFeedback,requestTestSummary,selectPaperView,size} from './review-screen.mjs';
+import {checkSharedInvoice} from './payment-page-citations.mjs';
 
 export async function checkPaymentExpenses(ctx,cid,wid) {
   const {root,call,evaluate,wait}=ctx;
@@ -15,6 +16,7 @@ export async function checkPaymentExpenses(ctx,cid,wid) {
   const source=installation.sources[0], archive=bundle.report.calls.pages[0].payment_expense_rects;
   const branch='#chat-inspection [data-expense-key="'+installation.key+'"]';
   const currentQuote=quote=>q('#page-dialog')+'.open && '+q('#page-content .located blockquote')+'?.textContent==='+JSON.stringify(quote);
+  await checkSharedInvoice(ctx,paper,bundle);
   await call('Page.navigate',{url:paper+'?rev=1'});
   await wait(q('#payment-sheet [data-expense-row]')+' && '+q('#chat-inspection .expense-tree'),'two expense book entries');
   for (const width of [1440,1024,768,390,320]) {

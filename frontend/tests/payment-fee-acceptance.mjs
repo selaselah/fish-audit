@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import {controls,submitPayment} from './payment-service-period.mjs';
 import {inspect,openPageTools,size} from './review-screen.mjs';
+import {checkReceiptOriginal} from './payment-page-citations.mjs';
 
 const js=JSON.stringify,q=s=>'document.querySelector('+js(s)+')';
 
@@ -46,6 +47,7 @@ export async function checkFeeAcceptance(ctx,fixture) {
   assert.deepEqual(f.map(x=>x.fee_acceptance.state),['confirmation',table?'pending':'failed','identity']);
   const fee=f[1].fee_acceptance.expense;
   const src=await evaluate('state.bundle.acceptance_sources['+js(f[1].id)+'].find(s=>s.section==="subject")');
+  await checkReceiptOriginal(ctx,src,f);
   const href=paper(id)+'?'+new URLSearchParams({rev:1,payrow:'1',quality_fee:fee,quality_tab:'rules'});
   const card='#chat-inspection [data-chat-finding="'+f[1].id+'"]',pane=card+' [data-receipt-finding]';
   const scope=await evaluate('state.bundle.report.findings.find(f=>f.rule==="F13" && f.delivery_scope.expense==='+js(fee)+')');

@@ -20,16 +20,21 @@ const PaymentReviewLog=(()=>{
     if (s.expense) return s.description+' · '+(s.kind==='expense_header'?'金额表头':'发票原行');
     return s.kind==='field'?s.label:'整页影像';
   }
-  function sourceLink(s,caseId,rev,finding,separate=false) {
+  function sourceParams(s,rev,finding) {
     const p=new URLSearchParams({rev});
     if (s.payrow) p.set('payrow',s.payrow);
-    if (s.expense) {
+    if (s.kind==='period_line') {
+      for(const [k,v] of Object.entries({period_finding:finding,walktab:'report',walkdoc:s.doc,walkpage:s.page,walkline:s.line})) p.set(k,v);
+    } else if (s.expense) {
       for (const [key,value] of Object.entries({payrow:s.payrow,expense:s.expense,expense_rule:finding,walktab:'report',
         walkdoc:s.doc,walkpage:s.page,walkline:s.line,walkraw:s.ref})) p.set(key,value);
     } else if (s.kind==='mail_line') {p.set('mail_finding',finding);p.set('mail_ref',s.ref);
     } else {p.set('review_finding',finding);p.set('review_ref',s.ref);}
+    return p;
+  }
+  function sourceLink(s,caseId,rev,finding,separate=false) {
     const where=s.kind==='mail_line'?PaymentMailLines.locationText(s):s.name+' · 第 '+s.page+' 页'+(s.line?'第 '+s.line+' 行':'');
-    const a=Team.paperLink(where,caseId,'review-source-link',p);
+    const a=Team.paperLink(where,caseId,'review-source-link',sourceParams(s,rev,finding));
     if (separate) {a.target='_blank';a.rel='noopener';a.setAttribute('aria-label',where+' · 在新标签页核对');}
     return a;
   }
@@ -415,5 +420,5 @@ const PaymentReviewLog=(()=>{
     queueMicrotask(()=>{if (panel.isConnected) load();});
     return panel;
   }
-  return {bind,open,pending,writable,notice,findingControls,historyPanel,fromRoute,citedRule};
+  return {bind,open,pending,writable,notice,findingControls,historyPanel,fromRoute,citedRule,sourceLink,sourceParams};
 })();

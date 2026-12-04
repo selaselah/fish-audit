@@ -38,6 +38,7 @@ import payment_receipt_marks
 from original_preview import VisualPage
 import payment_inspection_report
 import payment_field_history
+import payment_page_citations
 import payment_transcript
 import payment_signed_report
 import payment_invoice_review
@@ -859,6 +860,15 @@ def create_app(store, worker):
     @business.get("/cases/<case_id>/reports/<int:rev>/inspection-report")
     def inspection_report(case_id,rev):
         return payment_inspection_report.response(store,case_id,rev)
+
+    @business.get("/cases/<case_id>/reports/<int:rev>/documents/<doc>/page-citations")
+    def attachment_page_citations(case_id, rev, doc):
+        args = request.args
+        if (set(args) != {"basis", "page"} or any(len(args.getlist(k)) != 1 for k in args)
+                or not re.fullmatch(r"d[0-9]{2,8}", doc) or not re.fullmatch(r"[1-9][0-9]{0,7}", args["page"])
+                or not re.fullmatch(r"[a-f0-9]{64}", args["basis"])):
+            raise CaseError("请选择付款底稿的版本摘要、附件和物理页。", 400)
+        return jsonify(payment_page_citations.page_citations(store, case_id, rev, doc, int(args["page"]), args["basis"]))
 
     @business.get("/cases/<case_id>/reports/<int:rev>/documents/<doc>/transcript")
     def attachment_transcript(case_id,rev,doc):

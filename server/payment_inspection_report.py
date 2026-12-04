@@ -28,6 +28,35 @@ LINE_VERDICT={"pass":"相符","review":"待核验","reject":"发现问题"}
 SECTIONS={"report-outcome","report-fees","report-rules","report-originals"}
 
 
+def period_hold_lines(originals, finding, row):
+    planned = finding["rule"] == "F11"
+    period = finding["planned_date" if planned else "service_period"]
+    notes = [(h, s) for h in period["holds"] for s in h.get("lines", ())]
+    if not notes:
+        return []
+    recipient = "payment/recipient/" + row
+    if recipient not in finding["evidence"] or (planned and period["recipient"] != recipient) or (
+            not planned and period["expense"] not in finding["evidence"]):
+        raise CaseError("日期引文与本项检查的费用或收款分配不符。", 409)
+    ledger = originals.graph[payment_planned_date.KEY if planned else payment_service_period.KEY]
+    lines = {(p["doc"], p["page"], s["line"]): (p, s["quote"]) for p in ledger["pages"]
+             if p["unit"] in finding["scope"] and p["native"] for s in p["lines"]}
+    sources = {}
+    for hold, note in notes:
+        doc, page, line = note["doc"], note["page"], note["line"]
+        address = (doc, page, line)
+        saved, quote = lines.get(address, ({}, None))
+        ref = f"{doc}/p{page}"
+        physical = originals.page(doc, page)
+        if (quote != note["quote"] or ref not in hold["refs"] or ref not in finding["evidence"]
+                or any(saved.get(k) != physical[k] for k in ("source_sha256", "page_sha256"))
+                or saved.get("text_sha256") != originals.nodes[ref].get("text_sha256")):
+            raise CaseError("日期待核引文与所据原行不一致。", 409)
+        sources[address] = {**physical, "kind": "period_line", "ref": ref, "line": line, "quote": quote,
+                            "label": "付款条件" if planned else "期间条款", "payrow": row, "text_sha256": saved["text_sha256"]}
+    return list(sources.values())
+
+
 def issue(bundle, paper):
     report=bundle["report"]
     request_data=report["graph"].get("payment_request")
@@ -116,23 +145,13 @@ def issue(bundle, paper):
             period=planned or f["service_period"]
             if not planned and period["expense"]!=fee["key"]:
                 raise CaseError("服务期间检查与费用行不一致。",409)
-            ledger=report["graph"][payment_planned_date.KEY if planned else payment_service_period.KEY]
-            lines={(p["doc"],p["page"],r["line"]):r["quote"] for p in ledger["pages"]
-                   if p["unit"] in f["scope"] and p["native"] for r in p["lines"]}
             seen={(s["doc"],s["page"],s["line"]) for s in sources if "line" in s}
-            for hold in period["holds"]:
-                if hold["reason"] not in f["detail"]:
-                    other_holds.append(hold["reason"])
-                for source in hold.get("lines",()):
-                    doc,page,line=source["doc"],source["page"],source["line"]
-                    address=(doc,page,line)
-                    if lines.get(address)!=source["quote"] or f"{doc}/p{page}" not in hold["refs"]:
-                        raise CaseError("日期待核引文与所据原行不一致。",409)
-                    if address not in seen:
-                        seen.add(address)
-                        label="付款条件" if planned else "期间条款"
-                        refs.append({"name":f'{originals.docs[doc]["name"]} · {page} 页 {line} 行 · {label}',"quote":source["quote"],
-                                     "url":link(payrow=row,period_finding=f["id"],walktab="report",walkdoc=doc,walkpage=page,walkline=line)})
+            other_holds=[h["reason"] for h in period["holds"] if h["reason"] not in f["detail"]]
+            for s in period_hold_lines(originals,f,row):
+                doc,page,line=s["doc"],s["page"],s["line"]
+                if (doc,page,line) not in seen:
+                    refs.append({"name":f'{s["name"]} · {page} 页 {line} 行 · {s["label"]}',"quote":s["quote"],
+                                 "url":link(payrow=row,period_finding=f["id"],walktab="report",walkdoc=doc,walkpage=page,walkline=line)})
         calculation=[]
         if planned:
             term=planned.get("term")

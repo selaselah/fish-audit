@@ -3,6 +3,7 @@ import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {controls,login} from './payment-service-period.mjs';
 import {inspect,size} from './review-screen.mjs';
+import {checkBatchOriginal} from './payment-page-citations.mjs';
 
 const js=JSON.stringify;
 const q=selector=>'document.querySelector('+js(selector)+')';
@@ -53,6 +54,7 @@ export async function checkBatchAllocations(ctx,fixture) {
   await wait(q(scope)+'?.value==='+js(member)+' && '+q('.batch-member-focus')+'?.textContent.includes("300.00")','second allocation and its difference');
   assert.deepEqual(await evaluate('[...document.querySelectorAll("#payment-original [data-payment-file]")].map(b=>b.dataset.paymentFile)'),['d02']);
   assert.equal(await evaluate('document.querySelectorAll(".batch-member-focus .expense-status").length'),0);
+  await checkBatchOriginal(ctx,line,member,issue);
   await call('Page.reload',{ignoreCache:true});await wait(q(scope)+'?.value==='+js(member),'refresh keeps the allocation');
   const row='#chat-inspection [data-chat-finding="'+issue+'"]';
   if(!await evaluate(q(row)+'.open')) await click(row+' > summary');

@@ -18,6 +18,25 @@
 .invoice-readings .tag { white-space:normal; font-size:.76rem; }
 .invoice-readings .text-button { min-height:34px; padding:3px 5px; }
 .invoice-ambiguity { display:block; color:var(--attention); }
+.document-views:has([data-page-citations]) { flex-wrap:wrap; }
+.page-citations { padding:0 6px 5px; overflow-wrap:anywhere; }
+.citation-summary { margin:10px 0 8px; color:var(--muted); font-size:.78rem; }
+.citation-group { border-top:1px solid var(--line); }
+.citation-group > summary { padding:9px 0; color:var(--ink); cursor:pointer; font-size:.88rem; }
+.citation-group > summary small { display:block; margin:3px 0 0 15px; color:var(--muted); font-weight:400; }
+.citation-group ul { list-style:none; margin:0; padding:0 0 0 10px; }
+.citation-position { margin:0 0 9px; padding-left:8px; border-left:2px solid var(--line); }
+.citation-position a { font-size:.8rem; font-weight:600; }
+.citation-position blockquote { margin:3px 0; color:var(--ink); font-size:.8rem; font-variant-numeric:tabular-nums; }
+.citation-rules { display:flex; flex-wrap:wrap; gap:4px; margin-top:3px; }
+.citation-rules button { min-height:28px; padding:2px 6px; border:1px solid var(--line); background:var(--surface); color:var(--secondary); font-size:.74rem; }
+.citation-rules button[data-state=issue] { color:var(--issue); }
+.citation-rules button:hover { background:var(--accent-soft); color:var(--accent); }
+.citation-support { padding:0 0 6px 10px; }
+.citation-support summary { padding:4px 0 7px; color:var(--muted); font-size:.78rem; cursor:pointer; }
+@media(pointer:coarse) {
+  .citation-rules button,.citation-position a { display:inline-flex; align-items:center; min-height:44px; }
+}
 @media(max-width:600px) {
   .invoice-readings .text-button { min-height:44px; }
   .invoice-readings th,.invoice-readings td { padding-inline:3px; }

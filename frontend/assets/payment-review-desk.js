@@ -3,6 +3,7 @@ const PaymentReviewDesk = (() => {
   let sourceKey, outcomeKey, stream, transcript, selectPage, fields, selectedReceipt, activeExpense;
 
   function clear() {
+    fields?.dispose();
     stream?.dispose();stream=null;transcript?.dispose();transcript=null;selectPage=null;fields=null;sourceKey=null;outcomeKey=null;
     selectedReceipt=null;activeExpense=null;
     const info=$('#payment-information');
@@ -25,6 +26,7 @@ const PaymentReviewDesk = (() => {
     const markedPage=mark && mark.doc+'/p'+mark.page;
     const key=JSON.stringify([detail.id,bundle?.rev,bundle?.sha256,scope?.key,scope?.expenseLine,scope?.member,desk,observed?.seq,receipt?.entry?.seq,submission?.point.seq,canReviewCurrentPaper(),bundle?null:detail.documents.map(d=>[d.id,d.pages,d.sha256])]);
     if (key===sourceKey) return;
+    fields?.dispose();
     sourceKey=key;stream?.dispose();stream=null;transcript?.dispose();transcript=null;selectPage=null;delete panel.dataset.reviewPage;delete panel.dataset.reviewFact;
     const info=$('#payment-information');info.hidden=!desk;info.replaceChildren();
     if (!desk && panel.contains(info)) panel.after(info);
@@ -222,6 +224,9 @@ const PaymentReviewDesk = (() => {
     if(fact) selectPage?.(fact.doc+'/p'+fact.page,fact);
     else if(source) selectPage?.(source.doc.id+'/p'+source.page,null,false,false,source.rawLine?source:null);
   }
+  function followCitation(fact,source) {
+    followInspection(fact,source);fields?.showCitations();
+  }
   function containsExpense(scope,row,expense) {
     const line=PaymentRows.line();
     return (!scope?.key || scope.key===row) && (!scope?.member || scope.member===expense) &&
@@ -256,5 +261,5 @@ const PaymentReviewDesk = (() => {
     }
     activeExpense=next;fields?.setExpense(fee);
   }
-  return {render,clear,followInspection,setExpense,previewReceipt,previewSubmitted};
+  return {render,clear,followInspection,followCitation,setExpense,previewReceipt,previewSubmitted};
 })();
