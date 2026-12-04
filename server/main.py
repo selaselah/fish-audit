@@ -318,7 +318,7 @@ def create_app(store, worker):
                 db.execute("BEGIN")
                 raw,signed=store.signed_version(db,case_id,int(args["return_rev"]))
                 report=json.loads(raw)
-                items=report.get("peer_review",{}).get("return_items",[]) if signed.get("return_items_sha256") else []
+                items=peer_payment_returns.signed_items(report,signed)
                 selected=[s for item in items if item["finding"]==args["return_item"] for s in item["sources"]
                           if f"{s['doc']}/p{s['page']}"==node_id and s["line"]==int(args["return_line"]) and s["page_sha256"]==checksum]
                 if not selected:
@@ -1194,17 +1194,24 @@ def create_app(store, worker):
         worker.wakeup.set()
         return jsonify(id=case_id), 202 if facts is not None else 200
 
-    @business.get("/cases/<case_id>/reports/<int:rev>/peer-return-items")
-    def peer_return_items(case_id,rev):
+    @business.get("/cases/<case_id>/reports/<int:rev>/return-items",defaults={"peer":False})
+    @business.get("/cases/<case_id>/reports/<int:rev>/peer-return-items",defaults={"peer":True})
+    def payment_return_items(case_id,rev,peer):
         if (g.role not in FINANCE or set(request.args)!={"basis"} or len(request.args.getlist("basis"))!=1):
-            raise CaseError("请从财务复核窗口选择转交底稿。",403 if g.role not in FINANCE else 400)
-        with store.connect() as db:
-            db.execute("BEGIN")
-            raw,first=store.signed_version(db,case_id,rev)
-        basis=digest(raw)
-        if first["decision"]!="escalate" or basis!=request.args["basis"]:
-            raise CaseError("补件事项与转交底稿版本不符。",409)
-        return jsonify(rev=rev,basis=basis,items=peer_payment_returns.options(json.loads(raw)))
+            raise CaseError("请从财务审核窗口选择本版付款底稿。",403 if g.role not in FINANCE else 400)
+        if peer:
+            with store.connect() as db:
+                db.execute("BEGIN")
+                raw,first=store.signed_version(db,case_id,rev)
+            if first["decision"]!="escalate":
+                raise CaseError("请选择已转交复核的付款底稿。",409)
+            basis,report=digest(raw),json.loads(raw)
+        else:
+            bundle=store.report(case_id,rev)
+            basis,report=bundle["sha256"],bundle["report"]
+        if basis!=request.args["basis"]:
+            raise CaseError("补件事项与所选底稿版本不符。",409)
+        return jsonify(rev=rev,basis=basis,items=peer_payment_returns.options(report,include_difference=not peer))
 
     @business.post("/cases/<case_id>/peer-review")
     def peer_review(case_id):

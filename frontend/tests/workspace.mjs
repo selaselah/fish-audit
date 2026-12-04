@@ -349,7 +349,7 @@ try {
     await checkSignoffHolds({root,call,evaluate,wait,scratch},itemizedCase);
   } else if (batchAllocations) {
     const {checkBatchAllocations}=await import('./payment-batch.mjs');
-    await checkBatchAllocations({root,call,evaluate,wait,scratch},itemizedCase);
+    await checkBatchAllocations({root,call,evaluate,wait,scratch},itemizedCase,process.argv.includes('--initial-return'));
   } else if (runProgress) {
     const {checkPaymentRun}=await import('./payment-run.mjs');
     await checkPaymentRun({root,call,evaluate,wait,scratch},itemizedCase);

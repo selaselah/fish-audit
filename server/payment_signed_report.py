@@ -12,6 +12,7 @@ import payment_mail_files as mail_files
 import payment_mail_citations as mail_citations
 import payment_review_log as journal
 import payment_review_sources as originals
+import peer_payment_returns
 from payment_receipt_marks import PURPOSES
 from storage import encode, source_hashes
 from supplements import mark_ids
@@ -142,8 +143,10 @@ def attach(store,bundle,model,paper,pin,workspace):
             raise CaseError("签收凭据与所选工作区或版本不符。",409)
         entries,version,basis=sealed_journal(db,store,bundle,record)
         target=record.get("return_target")
+        shared=peer_payment_returns.signed_items(bundle["report"],record)
+        if target and target.get("kind")==peer_payment_returns.ITEMS:
+            target=None
         printed=returned_lines(db,store,bundle,target,paper)
-        shared=bundle["report"].get("peer_review",{}).get("return_items",[])
         if shared:
             originals.verify_files(db,store.files/bundle["report"]["case_id"],bundle["report"]["case_id"],
                                    bundle["report"]["graph"],[s for item in shared for s in item["sources"]])
@@ -196,7 +199,7 @@ def attach(store,bundle,model,paper,pin,workspace):
         query={"rev":version,"quality_report":basis,"report_signoff":peer["referral_hash"],"report_section":"report-outcome"}
         sign["referral"]={"rev":version,"reviewer":first["reviewer"],"note":first["note"],"time":display_time(first["time"]),
                           "url":paper+"?"+urlencode(query),"checks":[signed_check(fid) for fid in peer["findings"]]}
-        if shared:
-            sign["return_items"]=[{**item,"check":signed_check(item["finding"]),
-                "sources":[source_link(paper,version,item["finding"],{**s,"expense":item["expense"],"payrow":item["expense"].split("/")[2]})
-                           for s in item["sources"]]} for item in shared]
+    if shared:
+        sign["return_items"]=[{**item,"check":signed_check(item["finding"]),
+            "sources":[source_link(paper,version,item["finding"],{**s,"expense":item["expense"],"payrow":item["expense"].split("/")[2]})
+                       for s in item["sources"]]} for item in shared]

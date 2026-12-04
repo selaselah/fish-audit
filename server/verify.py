@@ -84,6 +84,7 @@ from rule_replay import check_receipt, replay_from_git, replay_installed
 import payment_request
 import payment_batch
 import payment_identity
+from peer_payment_returns import signed_items
 from supplements import mail_note_from_log, compare_return, observations, observations_from_log, reply_hash, verify_target
 
 
@@ -301,7 +302,7 @@ def verify_mail(bundle, hashes, report, docs, prefix=""):
             raise ValueError(str(exc)) from exc
 
 
-def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,submitted=None,signed=None,
+def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,decision=None,submitted=None,signed=None,
                             journal=None,revision=None,folder=""):
     def page_text(doc, page):
         return bundle.read(f"{page_dir}/{doc}/{page}.txt").decode()
@@ -317,7 +318,7 @@ def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,
     def read_original(doc):
         path = originals[doc["id"]] if originals is not None else "originals/" + doc["id"] + doc["ext"]
         return bundle.read(path)
-    if items:=report.get("peer_review",{}).get("return_items"):
+    if items:=signed_items(report,decision or {}):
         sources=[s for item in items for s in item["sources"]]
         try:
             verify_cited_text(sources,page_text)
@@ -588,7 +589,7 @@ def verify_returned_source(bundle, hashes, report, journal):
                 journal_decision(parent_history,snapshot["rev"]) == signoff and
                 any(r["rev"]==snapshot["rev"] and r["hash"]==snapshot["report_hash"] for r in parent_history["revisions"]),
                 "服务期所据前案核图日志与企业、签收决定或版本不符")
-    verify_workpaper_sources(bundle, hashes, parent, "supplement/pages", originals,signed=signoff["time"],
+    verify_workpaper_sources(bundle, hashes, parent, "supplement/pages", originals,decision=signoff,signed=signoff["time"],
                              journal=parent_history,revision=snapshot["rev"],folder="supplement/")
     verify_field_sources(bundle,hashes,parent,snapshot["rev"],folder="supplement/",pages="supplement/pages/",
                          originals=originals,journal=parent_history)
@@ -807,7 +808,7 @@ def verify(source, strict_rules=False, *, rule_checker=None, render_addenda=Fals
         if report["policy"].get("archived_methods"):
             for name, expected in report["policy"]["code_sha256"].items():
                 require(hashes.get("methods/" + name) == expected, "执行程序版本不符：" + name)
-        nodes = verify_workpaper_sources(bundle, hashes, report, "pages",submitted=journal["created"],journal=journal,revision=revision)
+        nodes = verify_workpaper_sources(bundle, hashes, report, "pages",decision=decision,submitted=journal["created"],journal=journal,revision=revision)
         if render_addenda:
             count = render_addendum_sources(bundle,report,nodes)
             print(f"已独立从提交原件重现 {count} 页，页图、文字、引文位置及页面版式一致。")

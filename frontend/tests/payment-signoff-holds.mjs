@@ -8,7 +8,7 @@ import {browserInput,checkVisiblePageTools,inspect,openFeedback,openPageTools,si
 const js=JSON.stringify;
 const q=selector=>'document.querySelector('+js(selector)+')';
 
-async function verifyArchive(ctx,url,name,pins=[]) {
+export async function verifyArchive(ctx,url,name,pins=[]) {
   const {cookies}=await ctx.call('Network.getCookies',{urls:[url]});
   const response=await fetch(url,{headers:{cookie:cookies.map(c=>c.name+'='+c.value).join('; ')}});
   assert.equal(response.status,200);

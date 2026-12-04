@@ -76,6 +76,14 @@ F15「随附邮件的付款说明」按每封邮件出具人工核验事项。�
 
 对 F08、F09 的具体分配退回补件时，向签收接口提交 `decision=return` 及 `return_target={basis,finding,expense}`。其中 `basis` 为底稿摘要，`finding` 为该版规则发现 ID，`expense` 为发现所引的分配键。退回决定归属整单，员工可保留其他凭证、替换有问题的原件。新单的 `supplement.expense_followup` 给出原退回目标、本次检查及其引文。无法唯一匹配的分配保留待核状态。
 
+### 初核直接退回多笔费用或分配
+
+财务从单头退回付款时，使用 `GET /api/cases/{id}/reports/{rev}/return-items?basis={sha256}` 读取本版可发给提单人的事项。适用规则为 F08、F09、F10、F12、F13、F14，每项须能对应到一笔费用分配。票面金额和差额须有唯一可核对的项目行。读取其他版次的摘要返回 409。
+
+在 `POST /api/cases/{id}/signoff` 中提交 `decision=return`、退回原因，以及 `return_target={"kind":"expense_items","basis":"…","findings":["…","…"]}`。所选编号须非空、互异且属于本版候选事项。服务端从底稿重建补件要求，校验原件、页图和所引文字，随后一并保存签收及处理记录摘要。只发送整单意见时省略 `return_target`。原有按单项费用、验收选区或邮件原行退回的请求格式仍适用。
+
+员工自己的付款详情在 `decisions[].return_items` 返回签收时选中的事项，每项包含费用序号、收款人、分配金额、账号尾号及已有的原件行。员工用 `return_rev`、`return_item`、`return_line` 打开该项所引的原页。补件底稿的 `supplement.return_items_followup` 按原来的每笔分配、每条规则返回新旧依据。相同费用和收款信息存在歧义时，匹配状态为 `ambiguous`，需要财务核实。两项费用即使引用同一规则，也分别保留结果。
+
 ### 提单人申报的附件用途
 
 从 `2026.12.05.01` 起，提单和补件接受可选的 `payment_request.attachment_uses` 数组。每份原件最多填一项。财务工作台和本版 HTML、Markdown 报告均可查看归属。质检卡的证据仍取自该版规则实际引用的原页。

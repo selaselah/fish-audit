@@ -59,6 +59,16 @@ function caseStatus(task) {
   const decision = task.decision || task.decisions?.find(d=>d.rev===task.rev)?.decision;
   return tag(task.workflow_status || ({approve:'approved',return:'returned'})[decision] || 'pending_review');
 }
+function employeePaymentStatus(task) {
+  if(!task.payment_request || task.can_review!==false) return '';
+  if(task.status==='in_review') return '财务复核中';
+  if(task.status==='ready') return '待财务审核';
+  if(task.status!=='closed') return '';
+  const decision=task.decisions?.find(d=>d.rev===task.rev)?.decision;
+  if(decision==='approve') return '付款审核通过';
+  if(decision==='return') return task.supplements?.some(s=>s.parent_rev===task.rev)?'已提交补件':'待我补件';
+  return '';
+}
 function action(label, callback, className = '') {
   const node = el('button', label, className);
   node.type = 'button';
@@ -1605,9 +1615,11 @@ function renderCase(forcePanel = false) {
   PaymentReviewDesk.render(data,state.bundle);
   PaymentChat.render(data,state.bundle);
   PaymentInvoiceReview.resume(data,state.bundle);
-  $('#case-status').replaceChildren(caseStatus(data));
+  const employeeStatus=employeePaymentStatus(data),badge=caseStatus(data);
+  if(employeeStatus) badge.textContent=employeeStatus;
+  $('#case-status').replaceChildren(badge);
   const progress = $('#progress-panel');
-  progress.hidden = !!state.bundle && ['ready','closed','in_review'].includes(data.status) && !data.error && !data.waiting_for_database;
+  progress.hidden = Boolean(employeeStatus || state.bundle && ['ready','closed','in_review'].includes(data.status)) && !data.error && !data.waiting_for_database;
   progress.replaceChildren(box('panel-head', el('strong', statusName(data.stage)), el('span', data.progress + '%', 'mono')));
   const meter = el('progress'); meter.max = 100; meter.value = data.progress; meter.setAttribute('aria-label','审核任务进度');
   progress.append(meter, el('p', data.message, 'muted'));
@@ -1646,7 +1658,12 @@ function renderCase(forcePanel = false) {
     if (displayedPaper?.bundle===null && displayedPaper.source===source) return;
     const content = [sourceList(), activityPanel(log)];
     const decision = data.decisions?.at(-1);
-    if (decision) content.unshift(box('panel',el('h2',data.payment_request?'财务审核结果':'验收决定'),tag(decision.decision),el('p',decision.note)));
+    if (decision) {
+      const result=box('panel',el('h2',data.payment_request?'财务审核结果':'验收决定'),tag(decision.decision),el('p',decision.note));
+      if(data.payment_request && data.can_review===false)
+        result.append(el('small','R'+decision.rev+' · '+decision.reviewer+' · '+time(decision.time),'small'));
+      content.unshift(result);
+    }
     $('#case-panel').replaceChildren(...content);
     logFocus?.focus({preventScroll:true});
     displayedPaper = {bundle:null,source}; return;
@@ -1785,8 +1802,9 @@ async function refresh() {
       const rev = data.can_review === false ? 0 : run ? (run.target<=data.rev?run.target:0) : pendingInvoice ? data.rev :
         (state.pinned || (Number.isSafeInteger(requested) && requested>0 ? requested : data.rev));
       let bundle = state.bundle;
-      const approved = data.decisions?.find(d=>d.rev===rev)?.invoice_check_hash;
-      if (rev && (bundle?.rev !== rev || bundle.report.case_id !== data.id || (approved && !bundle.invoice_approval)))
+      const decision=data.decisions?.find(d=>d.rev===rev);
+      const needsSignoff=bundle?.report.graph.payment_request && decision && bundle.payment_signoff?.decision!==decision.decision;
+      if (rev && (bundle?.rev !== rev || bundle.report.case_id !== data.id || needsSignoff || (decision?.invoice_check_hash && !bundle.invoice_approval)))
         bundle = await api(Team.cases() + '/' + data.id + '/reports/' + rev);
       if (epoch !== state.epoch) return;
       state.detail = data; state.bundle = rev ? bundle : null;
@@ -2127,14 +2145,13 @@ function canReviewCurrentPaper() {
 function draftSupplement(note,finding=null,entry=null) {
   if (!canReviewCurrentPaper()) return;
   openReview();
-  $('#review-decision input[value=return]').click();
   const owner=finding && PaymentInspection.findingExpense(state.bundle,finding);
   if(owner && (['F13','F14'].includes(finding.rule) || state.bundle.expense_review?.allocation_returns && ['F08','F09'].includes(finding.rule))) {
     state.review.returnTarget={basis:state.bundle.sha256,finding:finding.id,expense:owner.fee.key,...(entry?{entry:entry.seq}:{})};
     const holder=$('#review-return-target');
     holder.replaceChildren(box('return-target-head',el('strong','退回费用 · '+owner.fee.description),
       el('small',owner.group.name+' · ¥'+owner.fee.amount),action('移除定位',()=>{
-        delete state.review.returnTarget;holder.hidden=true;$('#review-note').focus();
+        delete state.review.returnTarget;updateReviewDecision();$('#review-note').focus();
       },'text-button')));
     if(finding.rule==='F14') holder.append(PaymentReturnPoints.picker(state.bundle,finding,entry,state.review.returnTarget));
     holder.hidden=false;
@@ -2142,9 +2159,10 @@ function draftSupplement(note,finding=null,entry=null) {
     state.review.returnTarget={basis:state.bundle.sha256,finding:finding.id,mail_entry:entry.seq};
     const holder=$('#review-return-target');
     holder.replaceChildren(PaymentMailLines.returned(state.detail.id,state.bundle.rev,{...entry,mail_entry:entry.seq}),
-      action('移除定位',()=>{delete state.review.returnTarget;holder.hidden=true;$('#review-note').focus();},'text-button'));
+      action('移除定位',()=>{delete state.review.returnTarget;updateReviewDecision();$('#review-note').focus();},'text-button'));
     holder.hidden=false;
   }
+  $('#review-decision input[value=return]').click();
   const input=$('#review-note');
   input.value=note;input.classList.add('prefilled-review');
   input.focus();input.setSelectionRange(0,0);input.scrollTop=0;
@@ -2163,6 +2181,9 @@ function updateReviewDecision() {
   const visibility = $('#review-visibility');
   visibility.hidden = !visibility.childElementCount || value!=='confirm';
   $('#review-return-target').hidden=value!=='return' || !state.review?.returnTarget;
+  const holder=$('#review-return-items'),picker=state.review?.returnPicker;
+  holder.hidden=value!=='return' || !picker || Boolean(state.review?.returnTarget);
+  if(!holder.hidden) picker.show();
   $('#review-note-label').textContent = choice?.note || '核验依据与处理意见';
   $('#submit-review').textContent = choice?.submit || '保存核验记录';
 }
@@ -2207,6 +2228,7 @@ function reviewContext(facts) {
 
 function openReview(facts,reviewVisibility=false) {
   state.review = {id: state.detail.id, rev: state.bundle.rev, facts};
+  prepareReturnItems(state.review,state.bundle);
   $('#review-error').textContent = '';
   $('#review-title').textContent = facts ? '记录原图核验' : state.bundle.report.graph.payment_request?'本笔付款审核':'人工验收';
   reviewContext(facts);
@@ -2364,16 +2386,24 @@ $('#review-form').addEventListener('submit', async event => {
   const button = $('#submit-review'); if (button.disabled) return;
   const decision = event.currentTarget.elements.decision.value;
   if (!decision) return;
+  if(decision==='return' && !pending.returnTarget && pending.returnPicker && !pending.returnPicker.ready) {
+    $('#review-error').textContent='请在补件事项读取后核对要发给提单人的内容。';
+    $('#review-return-items summary')?.focus();return;
+  }
   button.disabled = true;
   const choices=$('#review-decision').closest('fieldset'); choices.disabled=true;
+  $('#review-return-items').inert=true;
   button.textContent = decision==='confirm' ? '正在核对原件与页图…' : '正在保存…';
   try {
     const visibility={};
     if (!$('#review-visibility').hidden)
       for (const input of $('#review-visibility').querySelectorAll('select')) if (input.value) visibility[input.dataset.reference]=input.value;
+    const picker=pending.returnPicker;
+    const target=pending.returnTarget || (picker?.selected.size ?
+      {kind:'expense_items',basis:picker.basis,findings:[...picker.selected]}:null);
     await post(Team.cases() + '/' + pending.id + (pending.facts ? '/attest' : '/signoff'), {rev: pending.rev,
       reviewer: $('#reviewer').value, note: $('#review-note').value, decision,
-      facts: pending.facts,...(decision==='return' && pending.returnTarget?{return_target:pending.returnTarget}:{}),
+      facts: pending.facts,...(decision==='return' && target?{return_target:target}:{}),
       ...(Object.keys(visibility).length?{reference_visibility:visibility}:{})});
     if (pending===state.review) {
       $('#review-dialog').close();
@@ -2409,7 +2439,7 @@ $('#review-form').addEventListener('submit', async event => {
     },'text-button'));
   }
   finally {
-    if (pending===state.review) { button.disabled=false; choices.disabled=false; updateReviewDecision(); }
+    if (pending===state.review) { button.disabled=false; choices.disabled=false; $('#review-return-items').inert=false; updateReviewDecision(); }
   }
 });
 $('#supplement-fields').addEventListener('input',()=>{state.key=null; renderIntakeLimits();});

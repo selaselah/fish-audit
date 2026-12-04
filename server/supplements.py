@@ -123,6 +123,11 @@ def mail_target(report, basis, point, record):
 
 
 def return_target(report, basis, point, *, selected=(), mail_note=None):
+    if isinstance(point,dict) and point.get("kind")==peer_payment_returns.ITEMS:
+        if set(point)!={"kind","basis","findings"} or point["basis"]!=basis or not point["findings"]:
+            raise ValueError("请从本版付款底稿中选择要退回的费用事项。")
+        items=peer_payment_returns.select(report,None,point["findings"])
+        return {"kind":peer_payment_returns.ITEMS,"basis":basis,"items":items}
     if isinstance(point,dict) and "mail_entry" in point:
         return mail_target(report,basis,point,mail_note)
     fields={"basis","expense","finding"}
@@ -151,6 +156,11 @@ def return_target(report, basis, point, *, selected=(), mail_note=None):
 def verify_target(report,basis,signoff):
     if "return_target" in signoff:
         target=signoff["return_target"]
+        if isinstance(target,dict) and target.get("kind")==peer_payment_returns.ITEMS:
+            point={"kind":target["kind"],"basis":target["basis"],"findings":[i["finding"] for i in target["items"]]}
+            if signoff["decision"]!="return" or return_target(report,basis,point)!=target:
+                raise ValueError("退回的费用事项或所引原文与签收底稿不符。")
+            return
         if isinstance(target,dict) and target.get("kind")=="mail_lines":
             point={k:target[k] for k in ("basis","finding","mail_entry")}
             record={k:target[k] for k in ("sources","reviewer","note")}
@@ -217,7 +227,7 @@ def compare_target(current,previous,target):
             "detail":finding["detail"],"sources":reported_lines(current,finding)}
 
 
-def compare_peer_items(current,previous,items):
+def compare_return_items(current,previous,items):
     def index(report):
         recipients=(report["graph"].get("payment_request") or {}).get("recipients",[])
         by_key,by_identity={},{}
@@ -287,9 +297,11 @@ def compare_return(current, previous, signoff, report_hash, retained, note, repl
     if items:=peer.get("return_items"):
         if signoff.get("return_items_sha256")!=peer_payment_returns.digest(peer["source_hash"],items):
             raise ValueError("前案发给提单人的补件清单与复核签收摘要不符。")
-        followup["peer_return_followup"]={"source_rev":peer["source_rev"],"items":compare_peer_items(current,previous,items)}
+        followup["peer_return_followup"]={"source_rev":peer["source_rev"],"items":compare_return_items(current,previous,items)}
     if target:
-        if target.get("kind")=="mail_lines":
+        if target.get("kind")==peer_payment_returns.ITEMS:
+            followup["return_items_followup"]={"source_rev":signoff["rev"],"items":compare_return_items(current,previous,target["items"])}
+        elif target.get("kind")=="mail_lines":
             followup["mail_followup"]=target
         else:
             followup["expense_followup"]=compare_target(current,previous,target)

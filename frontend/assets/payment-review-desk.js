@@ -222,8 +222,11 @@ const PaymentReviewDesk = (() => {
     if(selectedReceipt && (selectedReceipt.basis!==bundle?.sha256 || !containsExpense(scope,selectedReceipt.row,selectedReceipt.expense))) selectedReceipt=null;
     const desk=$('#payment-review-desk'), sheet=$('#payment-sheet'), original=$('#payment-original'), decision=$('#payment-outcome');
     desk.classList.add('combined');
-    original.hidden=false;decision.hidden=false;
-    originals(detail,bundle,scope);outcome(detail,bundle);
+    original.hidden=false;decision.hidden=detail.can_review===false;
+    originals(detail,bundle,scope);
+    if(decision.hidden) {
+      if(outcomeKey) {decision.replaceChildren();outcomeKey=null;}
+    } else outcome(detail,bundle);
     // An actionable whole-payment decision belongs beside the title. Signed editions retain their full receipt.
     const heading=$('#case-paper > .heading'), actionable=!!decision.querySelector('.payment-return');
     if (actionable && decision.parentElement!==heading) heading.append(decision);

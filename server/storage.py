@@ -1593,7 +1593,11 @@ class Store:
                 if row["decision"]=="return" and (row["review_log_hash"] or return_hash):
                     raw,signed=self.signed_version(db,case_id,row["rev"])
                     if "return_target" in signed:
-                        decision["return_target"]=signed["return_target"]
+                        target=signed["return_target"]
+                        if with_return_questions and target.get("kind")==peer_payment_returns.ITEMS:
+                            decision["return_items"]=target["items"]
+                        else:
+                            decision["return_target"]=target
                     if return_hash:
                         if owner is None:
                             decision["return_items_sha256"]=signed["return_items_sha256"]
@@ -1761,7 +1765,11 @@ class Store:
                         log=payment_review_log.archive(db,case_id,revision,stored["hash"])
                         selected=observations_from_log(log,target) if isinstance(target,dict) else []
                         mail_note=mail_note_from_log(log,target) if isinstance(target,dict) else None
-                        signoff["return_target"]=return_target(json.loads(content),stored["hash"],target,selected=selected,mail_note=mail_note)
+                        report=json.loads(content)
+                        signoff["return_target"]=return_target(report,stored["hash"],target,selected=selected,mail_note=mail_note)
+                        if items:=peer_payment_returns.signed_items(report,signoff):
+                            citations=[s for item in items for s in item["sources"]]
+                            payment_review_sources.verify_files(db,self.files/case_id,case_id,report["graph"],citations)
                         log["return_target_sha256"]=hashlib.sha256(encode(signoff["return_target"]).encode()).hexdigest()
                         signoff["review_log_hash"]=hashlib.sha256(encode(log).encode()).hexdigest()
                     except (ValueError,KeyError,TypeError) as error:

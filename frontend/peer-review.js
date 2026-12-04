@@ -87,9 +87,7 @@ const PeerReview = {
       if(draft.loading) return;
       draft.loading=true;host.replaceChildren(el('p','正在核对可随退回发送的费用依据…','small'));
       try {
-        const data=await api(Team.cases()+'/'+draft.id+'/reports/'+draft.rev+'/peer-return-items?basis='+draft.basis);
-        if(data.rev!==draft.rev || data.basis!==draft.basis) throw Error('补件事项与转交底稿版本不符。');
-        draft.items=data.items;
+        draft.items=await loadReturnItems(draft.id,draft.rev,draft.basis,true);
       } catch(error) {
         if(this.returnDraft===draft) host.replaceChildren(el('p',error.message,'note'),
           action('重新读取',()=>this.returnItems(),'text-button'),action('只发送整单意见',()=>{

@@ -44,7 +44,8 @@ if batch_allocations:
     from test_payment_attachment_citations import invoice_with_detail_page
     directory=Path(sys.argv[1]).parent
     split_files,split_readings=[],{}
-    for i,(party,number,amount) in enumerate(zip((*PARTIES,PARTIES[1]),(*NUMBERS,NUMBERS[1]),("3000.00","1700.00","2000.00")),1):
+    for i,(party,number,amount) in enumerate(zip((*PARTIES,PARTIES[1],PARTIES[0]),(*NUMBERS,NUMBERS[1],NUMBERS[0]),
+                                                ("3000.00","1700.00","2000.00","2800.00")),1):
         raw,reading=(invoice_with_detail_page if i==2 else invoice)(party,number,amount)
         pdf=directory/f"演练发票{i}.pdf"
         if "--serve" not in sys.argv:
@@ -167,7 +168,7 @@ if team:
     client,_,review_headers=members["auditor"]
     headers.update(employee_headers)
 if batch_allocations:
-    print(json.dumps({"workspace":workspace,"request":application(),"files":split_files,"roster":str(roster)}))
+    print(json.dumps({"workspace":workspace,"request":application(),"files":split_files[:3],"short_first":split_files[3],"roster":str(roster)}))
     raise SystemExit
 if invoice_number:
     if not team:

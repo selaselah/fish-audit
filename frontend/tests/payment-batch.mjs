@@ -8,7 +8,7 @@ import {checkBatchOriginal} from './payment-page-citations.mjs';
 const js=JSON.stringify;
 const q=selector=>'document.querySelector('+js(selector)+')';
 
-export async function checkBatchAllocations(ctx,fixture) {
+export async function checkBatchAllocations(ctx,fixture,initialReturn=false) {
   const {root,call,evaluate,wait,scratch}=ctx,{click,fill}=controls(ctx);
   const {request,files,workspace}=fixture,[line]=request.expense_lines;
   const prefix=workspace?'w/'+workspace+'/':'',app=root+'/app#'+prefix;
@@ -32,7 +32,7 @@ export async function checkBatchAllocations(ctx,fixture) {
   await size(ctx,1440);
   await signedIn('employee');
   await call('Page.navigate',{url:employee+'apply'});
-  await fill('#upload-title','合成现场服务批量付款');await fill('#upload-department','运营');
+  await fill('#upload-title',initialReturn?'合成现场服务费 · 两笔分配补件':'合成现场服务批量付款');await fill('#upload-department','运营');
   await fill('#payment-payer',request.payer);await fill('#payment-total',request.total);
   await fill('.batch-line-head [data-batch-field=description]',line.description);
   await fill('.batch-line-head [data-batch-field=amount]',line.amount);
@@ -41,6 +41,11 @@ export async function checkBatchAllocations(ctx,fixture) {
     if(i) await click('[data-add-allocation]');
     for(const [key,value] of Object.entries(part)) await fill('.batch-member:nth-child('+(i+1)+') [data-batch-field='+key+']',value);
     assert.equal(await evaluate(q('#payment-entry-type')+'.textContent'),i?'批量付款':'通用付款');
+  }
+  if(initialReturn) {
+    await writeFile(join(scratch,'release-allocations'),'');
+    const {checkInitialReturn}=await import('./payment-initial-return.mjs');
+    await checkInitialReturn(ctx,fixture,{app,workpaper,signedIn,upload,designate});return;
   }
   await upload([...files.slice(0,2),fixture.roster]);
   await designate(0,'invoice','[data-use-allocation="1"]');
