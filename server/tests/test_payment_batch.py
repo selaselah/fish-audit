@@ -50,7 +50,10 @@ class PaymentBatchTests(unittest.TestCase):
         self.store=Store(Path(tmp.name))
         self.outputs={}
         def extract(path):
-            data=self.outputs[sha((path.parent/"original.pdf").read_bytes())]
+            source, = path.parent.glob("original.*")
+            data=self.outputs[sha(source.read_bytes())]
+            if isinstance(data, tuple):
+                data = data[int(path.stem) - 1]
             checks=[{"index":str(i),"support":"clear"} for i in range(1,len(data["facts"])+1)]
             return data,{"model":"fixture","output":data,"check":{"model":"fixture","output":{"checks":checks}}}
         self.worker=Worker(self.store,extract,lambda g,f:([],{"model":"fixture","output":{"followups":[]}}))

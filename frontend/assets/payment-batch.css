@@ -13,9 +13,11 @@
 .attachment-declaration ul { padding-left:18px; }
 .declared-review-files { padding:5px 0; font-size:.85rem; }
 .declared-review-files summary { color:var(--secondary); cursor:pointer; }
-.declared-review-file { display:flex; align-items:center; gap:8px; padding-inline:8px; }
-.declared-review-file small { flex:none; color:var(--muted); }
-.declared-review-file button { text-align:start; overflow-wrap:anywhere; }
+.declared-review-file { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:1px 8px; padding:5px 8px; }
+.declared-review-file small { color:var(--muted); }
+.declared-review-file button { justify-self:start; min-width:0; text-align:start; overflow-wrap:anywhere; }
+.declared-review-file :is(select,.declared-position) { grid-column:2; min-width:0; width:100%; }
+.declared-review-file select { min-height:32px; font:inherit; }
 @media(max-width:650px) {
  .attachment-use-fields { grid-template-columns:minmax(0,.84fr) minmax(0,1.16fr); }
  .attachment-use-fields > label:first-child { grid-column:1/-1; }

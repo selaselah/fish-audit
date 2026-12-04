@@ -242,12 +242,24 @@ const PaymentReviewDesk = (() => {
   function followCitation(fact,source) {
     followInspection(fact,source);fields?.showCitations();
   }
-  function openDeclared(bundle,doc) {
+  function openDeclared(bundle,doc,point) {
     if(state.bundle?.sha256!==bundle.sha256 || state.tab!=='report') return;
-    const page=OriginalReader.pageNumbers(doc,bundle.report.graph)[0];
+    const page=point?.page || OriginalReader.pageNumbers(doc,bundle.report.graph)[0];
     if(!page) return;
+    const fact=point?.kind==='field'?graphIndex(bundle.report.graph).facts.get(point.ref):null;
+    let location=null;
+    if(point?.line) {
+      const rects=point.rects || fact?.source_line?.rects || [];
+      location={rawLine:point.line,rects,option:(point.label || '质检引用')+' · 第 '+point.line+' 行'};
+      if(point.kind==='expense_line' || point.kind==='expense_header') {
+        const params=PaymentReviewLog.sourceParams({...point,doc:doc.id},bundle.rev,point.finding);
+        location=PaymentExpenses.fromRoute(bundle,params) || location;
+      }
+    }
     PaymentChat.closeInspectionDrawer();
-    selectPage?.(doc.id+'/p'+page,null,true);fields?.showCitations();
+    const scope=PaymentRows.documentScope();
+    selectPage?.(doc.id+'/p'+page,fact && (!scope || scope.refs.has(fact.id))?fact:null,true,false,location);
+    fields?.showCitations();
     const selected=$('#payment-original [data-payment-file="'+CSS.escape(doc.id)+'"]');
     selected?.focus({preventScroll:true});selected?.scrollIntoView({block:'nearest'});
   }

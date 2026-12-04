@@ -82,12 +82,28 @@ export async function checkBatchAllocations(ctx,fixture) {
   await wait(q(scope)+'?.value==='+js(member)+' && '+q('.batch-member-focus')+'?.textContent.includes("300.00")','second allocation and its difference');
   assert.deepEqual(await evaluate('[...document.querySelectorAll("#payment-original [data-payment-file]")].map(b=>b.dataset.paymentFile)'),['d02','d03']);
   assert.equal(await evaluate('document.querySelectorAll(".batch-member-focus .expense-status").length'),0);
-  await click('#chat-inspection .declared-review-files > summary');await click('#chat-inspection [data-declared-doc="d03"]');
+  const declared='#chat-inspection .declared-review-files';
+  await click(declared+' > summary');
+  const invoiceFile=declared+' [data-declared-doc="d02"]',rosterFile=declared+' [data-declared-doc="d03"]';
+  await wait(q(invoiceFile)+'?.getClientRects().length','verified positions in the chosen allocation');
+  const picker='.declared-review-file:has([data-declared-doc="d02"]) select';
+  assert.equal(await evaluate(q(picker)+'.selectedOptions[0].textContent'),'本笔分配 · F09 问题 · 第 2 页 3 行');
+  assert.ok(await evaluate(q(rosterFile)+'.parentElement.textContent.includes("整单引用") && !'+q(rosterFile)+'.parentElement.textContent.includes("本笔分配")'));
+  await click(rosterFile);
   await wait(q('#payment-original')+'.dataset.reviewPage==="d03/p1" && '+q('.file-declared-use')+'?.innerText.includes("具名清单") && '+
     q('.citation-summary')+' && !'+q('.citation-summary')+'.innerText.includes("正在核对")','declared roster is readable in the allocation');
   assert.equal(await evaluate('document.querySelectorAll(".page-citations [data-citation-finding^=F09]").length'),0);
   await inspect(ctx,1440,'#payment-original','declared-roster-review','start');
-  await click('#payment-original [data-payment-file="d02"]');
+  await click(invoiceFile);
+  await wait(q('#payment-original')+'.dataset.reviewPage==="d02/p2" && '+q('#payment-original .original-status')+
+    '?.textContent.includes("第 3 行")','the employee assigned invoice opens at the actual amount, on its second page');
+  await inspect(ctx,1440,'#payment-original','declared-invoice-second-page','start');
+  await fill(picker,'1');await wait(q('#payment-original')+'.dataset.reviewPage==="d02/p1"','finance can inspect the other cited page');
+  await fill(picker,'0');await wait(q('#payment-original')+'.dataset.reviewPage==="d02/p2"','return to the actual item row');
+  await evaluate(q('.payment-original-scroll')+'.scrollTop=0');
+  await wait(q('#payment-original')+'.dataset.reviewPage==="d02/p1"','manual scrolling can still revisit the cover');
+  await click(invoiceFile);
+  await wait(q('#payment-original')+'.dataset.reviewPage==="d02/p2"','one click recovers the cited row');
   await checkBatchOriginal(ctx,line,member,issue);
   await call('Page.reload',{ignoreCache:true});await wait(q(scope)+'?.value==='+js(member),'refresh keeps the allocation');
   const row='#chat-inspection [data-chat-finding="'+issue+'"]';

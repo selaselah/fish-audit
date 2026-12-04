@@ -1,15 +1,17 @@
 // Original images share one scroll area. A single document can expose a subset of pages for a payment row.
 const PaymentPageStream=(()=>{
   function create(viewport,onRead,observed) {
-    let controller,observer,active,frame=0;
+    let controller,observer,active,frame=0,alignedAt=null;
     const sheets=new Map();
     function stop() {
-      observer?.disconnect();controller?.abort();cancelAnimationFrame(frame);frame=0;active=null;sheets.clear();
+      observer?.disconnect();controller?.abort();cancelAnimationFrame(frame);frame=0;active=null;alignedAt=null;sheets.clear();
       viewport.replaceChildren();
     }
     function read() {
       frame=0;
       if (!active || !viewport.clientHeight) return;
+      if(alignedAt!==null && Math.abs(viewport.scrollTop-alignedAt)<1) return;
+      alignedAt=null;
       const target=viewport.getBoundingClientRect().top+Math.min(80,viewport.clientHeight*.25);
       let picked;
       for (const item of sheets.values()) {
@@ -62,8 +64,11 @@ const PaymentPageStream=(()=>{
       function align() {
         if (active!==item || controller.signal.aborted || !viewport.isConnected) return;
         const mark=item.overlay.querySelector('rect');
-        const y=(mark || item.plane).getBoundingClientRect().top-viewport.getBoundingClientRect().top;
-        viewport.scrollTop+=y-(mark?viewport.clientHeight*.35:4);
+        const top=viewport.getBoundingClientRect().top;
+        const start=item.plane.getBoundingClientRect().top-top-4;
+        const marked=mark?mark.getBoundingClientRect().top-top-viewport.clientHeight*.35:start;
+        viewport.scrollTop+=Math.max(start,marked);
+        alignedAt=viewport.scrollTop;
       }
       align();
       const first=viewport.scrollTop;

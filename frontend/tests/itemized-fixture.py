@@ -40,10 +40,11 @@ batch_allocations="--batch-allocations" in sys.argv
 if batch_allocations:
     sys.path.insert(0,str(root/"server"/"tests"))
     from test_payment_batch import application,invoice,original,PARTIES,NUMBERS,sha
+    from test_payment_attachment_citations import invoice_with_detail_page
     directory=Path(sys.argv[1]).parent
     split_files,split_readings=[],{}
     for i,(party,number,amount) in enumerate(zip((*PARTIES,PARTIES[1]),(*NUMBERS,NUMBERS[1]),("3000.00","1700.00","2000.00")),1):
-        raw,reading=invoice(party,number,amount)
+        raw,reading=(invoice_with_detail_page if i==2 else invoice)(party,number,amount)
         pdf=directory/f"演练发票{i}.pdf"
         if "--serve" not in sys.argv:
             pdf.write_bytes(raw)
@@ -88,6 +89,8 @@ def extract(page):
             if time.monotonic()>deadline: raise RuntimeError("browser did not release the batch payment")
             time.sleep(.05)
         out=split_readings[sha((page.parent/"original.pdf").read_bytes())]
+        if isinstance(out, tuple):
+            out = out[int(page.stem) - 1]
         return out,{"model":"fixture","output":out,"check":{"model":"fixture","output":{"checks":[
             {"index":str(i),"support":"clear"} for i in range(1,len(out["facts"])+1)]}}}
     key=page.parent.name

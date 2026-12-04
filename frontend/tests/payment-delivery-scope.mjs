@@ -8,7 +8,17 @@ const js=JSON.stringify,q=s=>'document.querySelector('+js(s)+')';
 export async function checkDeliveryScope(ctx,fixture) {
   const {root,call,evaluate,wait}=ctx,{click,fill}=controls(ctx);
   if(process.env.AUDIT_UI_SHOTS) await mkdir(process.env.AUDIT_UI_SHOTS,{recursive:true});
-  const id=await submitPayment(ctx,fixture);
+  async function attachContract() {
+    await click('#attachment-use-editor > summary');
+    const pick=q('#attachment-use-file');
+    await wait(pick+'.options.length===3','all original files listed');
+    for(const [index,expenses] of [[1,[1,2]],[2,[2]]]) {
+      await fill('#attachment-use-file',await evaluate(pick+'.options['+index+'].value'));
+      await fill('#attachment-use-kind','contract');await fill('#attachment-use-scope','specific');
+      for(const n of expenses) await click('#attachment-use-targets [data-use-expense="'+n+'"]:not([data-use-allocation])');
+    }
+  }
+  const id=await submitPayment(ctx,{...fixture,beforeSubmit:attachContract});
   const wid=fixture.workspace,prefix=wid?'/w/'+wid:'',paper=root+prefix+'/workpaper/'+id,api='/api'+prefix+'/cases/'+id;
   await call('Page.navigate',{url:paper});
   await wait('state.detail?.id==='+js(id)+' && (state.bundle?.rev===1 || state.detail.status==="failed")','issued delivery checks',90000);
@@ -26,6 +36,29 @@ export async function checkDeliveryScope(ctx,fixture) {
     await size(ctx,width);
     await call('Page.navigate',{url});
     await wait(q(card)+'?.getClientRects().length','the expense owns its scope rule');
+    const materials='#chat-inspection .declared-review-files';
+    await click(materials+' > summary');
+    const appendix=materials+' [data-declared-doc="'+clause.doc+'"]';
+    await wait(q(appendix)+'?.parentElement.textContent.includes("F13")','the separate annex cites this expense’s scope rule');
+    if(width===1440) {
+      const scope='#chat-inspection .quality-scope select';
+      await fill(scope,annual.delivery_scope.expense);
+      await click(materials+' > summary');
+      await wait(q(materials+' [data-declared-doc="d02"]')+'?.parentElement.textContent.includes("本笔分配")','annual service has its own contract check');
+      assert.equal(await evaluate(q(appendix)),null,'the migration annex is not assigned to annual service at the same payee');
+      await fill(scope,migration.delivery_scope.expense);
+      await click(materials+' > summary');
+      await wait(q(appendix)+'?.parentElement.textContent.includes("本笔分配")','switching back restores the migration annex');
+    }
+    await click(appendix);
+    await wait(q('#payment-original')+'.dataset.reviewPage==='+js(clause.doc+'/p'+clause.page)+' && '+
+      q('#payment-original .original-status')+'?.textContent.includes("第 '+clause.line+' 行")','open the archived exclusion clause');
+    await inspect(ctx,width,'#payment-original','declared-excluded-service','start');
+    if(width===390) {
+      assert.ok(!await evaluate(q('#payment-chat-drawer')+'.open'));
+      await click('#payment-chat-open');
+    }
+    if(await evaluate(q(materials)+'.open')) await click(materials+' > summary');
     if(!await evaluate(q(card)+'.open')) await click(card+' > summary');
     await wait(q(pane)+'?.innerText.includes('+js(clause.quote)+')','scoped invoice and clause');
     assert.deepEqual(await evaluate('[...'+q(pane)+'.querySelectorAll(":scope > .delivery-scope-source blockquote")].map(e=>e.textContent)'),[invoice.quote,clause.quote]);
@@ -104,6 +137,8 @@ export async function checkDeliveryScope(ctx,fixture) {
       await evaluate('post("/api/auth/login",'+js({login:'expense-'+role,password:'synthetic-expenses-17'})+')');
       await evaluate('Team.load()');
       assert.equal(await evaluate('fetch('+js(api+'/reports/1')+').then(r=>r.status)'),403);
+      const citations=api+'/reports/1/declared-citations?'+new URLSearchParams({basis:bundle.sha256,expense_line:2});
+      assert.equal(await evaluate('fetch('+js(citations)+').then(r=>r.status)'),403);
       if(role==='employee') {
         const own=await evaluate('api('+js(api)+')');
         assert.ok(own.decisions.some(d=>d.decision==='return' && d.note===note),'employee can see the reason for the returned payment');

@@ -84,7 +84,14 @@ export async function checkReceiptMarks(ctx,fixture) {
   assert.ok(!await evaluate(q(reading)+'.textContent.includes("验收结果")'),'scan results require the original');
   await inspect(ctx,1440,diff,'receipt-mark-comparison');
   await click(center);await wait(q(dlg+'[open] .receipt-mark-paper')+'?.dataset.region==='+js(scan.region.join(',')),'middle preview leads back to the precise finance note');
-  await click(dlg+' [data-close]');await click('#payment-row-nav [data-row-key="2"]');
-  await wait(q('#payment-sheet')+'.dataset.payrow==="2" && !'+q(reading)+' && !'+q(center),'another payee cannot inherit this receipt observation');
+  for(const [line,member] of [[1,'payment/expense/1/1'],[3,'payment/expense/2/1']]) {
+    await click(dlg+' [data-close]');await click('#payment-row-nav [data-expense-tab="'+line+'"]');
+    await wait(q('#payment-sheet')+'.dataset.expenseLine==='+js(String(line))+' && '+q('.batch-sheet [data-split-key="'+member+'"]')+
+      ' && !'+q(reading)+' && !'+q(center),'another expense cannot inherit the migration receipt observation');
+    if(line===1) {
+      await call('Page.navigate',{url:newPin});
+      await wait(q(dlg+'[open] .receipt-mark-paper')+'?.dataset.region==='+js(scan.region.join(',')),'reopen the migration scan for the other payee check');
+    }
+  }
   console.log('验收表三列原行、员工原选区补件、扫描复验、跨版回访通过 · '+(wid?'企业':'本机'));
 }

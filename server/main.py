@@ -39,6 +39,7 @@ from original_preview import VisualPage
 import payment_inspection_report
 import payment_field_history
 import payment_page_citations
+import payment_attachment_citations
 import payment_transcript
 import payment_signed_report
 import payment_invoice_review
@@ -881,6 +882,20 @@ def create_app(store, worker):
                 or not re.fullmatch(r"[a-f0-9]{64}", args["basis"])):
             raise CaseError("请选择付款底稿的版本摘要、附件和物理页。", 400)
         return jsonify(payment_page_citations.page_citations(store, case_id, rev, doc, int(args["page"]), args["basis"]))
+
+    @business.get("/cases/<case_id>/reports/<int:rev>/declared-citations")
+    def declared_citations(case_id, rev):
+        args = request.args
+        number = r"(?:[1-9][0-9]?|100)"
+        line, expense, row = args.get("expense_line"), args.get("expense"), args.get("payrow")
+        if (set(args) - {"basis", "expense_line", "expense", "payrow"} or any(len(args.getlist(k)) != 1 for k in args)
+                or not re.fullmatch(r"[a-f0-9]{64}", args.get("basis", ""))
+                or line is not None and not re.fullmatch(number, line)
+                or row is not None and (line is not None or not re.fullmatch(number, row))
+                or expense is not None and (line is None or not re.fullmatch(f"payment/expense/{number}/{number}", expense))):
+            raise CaseError("请选择该版底稿的整单、费用或收款分配。", 400)
+        return jsonify(payment_attachment_citations.declared_citations(
+            store, case_id, rev, args["basis"], line_number=int(line) if line else None, expense=expense, payrow=row))
 
     @business.get("/cases/<case_id>/reports/<int:rev>/documents/<doc>/transcript")
     def attachment_transcript(case_id,rev,doc):

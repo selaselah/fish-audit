@@ -479,7 +479,7 @@ const PaymentChat = (() => {
     }
     const content=box('quality-content');
     if(payment && !source && bundle.report.graph.payment_request.attachment_uses?.length) {
-      const declared=PaymentAttachmentUses.reviewFiles(bundle,PaymentRows.documentScope());
+      const declared=PaymentAttachmentUses.reviewFiles(bundle,line,view.expense,rowScope,ctx.controller.signal);
       if(declared) content.append(declared);
     }
     const returned=bundle?.report?.supplement?.expense_followup;

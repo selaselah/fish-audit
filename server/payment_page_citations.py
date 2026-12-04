@@ -28,7 +28,7 @@ def scopes(hierarchy):
     return owners
 
 
-def page_citations(store, case_id, rev, doc, page, basis):
+def issued_originals(store, case_id, rev, basis):
     bundle = store.report(case_id, rev)
     if bundle["sha256"] != basis:
         raise CaseError("本页引用与所选底稿的版本摘要不符。", 409)
@@ -40,7 +40,20 @@ def page_citations(store, case_id, rev, doc, page, basis):
     report = bundle["report"]
     if not report["graph"].get("payment_request"):
         raise CaseError("该版底稿没有付款申请。", 404)
-    originals = Originals(report)
+    return Originals(report), source_rev, source_hash
+
+
+def finding_sources(originals, finding, owner):
+    allowed = list(originals.choices(finding).values())
+    if finding["rule"] in {"F10", "F11"}:
+        row = owner.get("row") if finding["rule"] == "F10" else finding["planned_date"]["recipient"].rsplit("/", 1)[-1]
+        if row:
+            allowed.extend(period_hold_lines(originals, finding, row))
+    return allowed
+
+
+def page_citations(store, case_id, rev, doc, page, basis):
+    originals, source_rev, source_hash = issued_originals(store, case_id, rev, basis)
     page_ref = f"{doc}/p{page}"
     if doc not in originals.docs or page_ref not in originals.nodes:
         raise CaseError("所选版次没有这张原页。", 404)
@@ -50,16 +63,11 @@ def page_citations(store, case_id, rev, doc, page, basis):
     owners = scopes(originals.expense_review)
     groups = {}
     verify = [physical]
-    for finding in report["findings"]:
+    for finding in originals.report["findings"]:
         if evidence.isdisjoint(finding["evidence"]):
             continue
         group_id, owner = owners.get(finding["id"], ("payment", {"kind": "payment"}))
-        allowed = list(originals.choices(finding).values())
-        if finding["rule"] in {"F10", "F11"}:
-            row = owner.get("row") if finding["rule"] == "F10" else finding["planned_date"]["recipient"].rsplit("/", 1)[-1]
-            if row:
-                allowed.extend(period_hold_lines(originals, finding, row))
-        cited = [s for s in allowed if (s["doc"], s["page"]) == (doc, page)]
+        cited = [s for s in finding_sources(originals, finding, owner) if (s["doc"], s["page"]) == (doc, page)]
         if any("line" in s for s in cited):
             cited = [s for s in cited if s["kind"] != "page"]
         for s in cited:
