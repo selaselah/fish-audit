@@ -9,7 +9,8 @@ from controls import additional, conclusion, execute, VERSION
 from acceptance_authority import CLAUSE as ACCEPTANCE_CLAUSE, mentions as mentions_acceptance_clause
 from delivery_batches import HINT as BATCH_HINT
 from contract_changes import LABELS as ADDENDUM_FIELDS, SIGNAL as CHANGE_MENTION
-from documents import digest, prepare
+from documents import digest
+from payment_workbook import prepare
 import contract_folios
 import contract_effect
 import signer_clock

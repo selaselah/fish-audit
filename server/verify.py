@@ -642,7 +642,8 @@ def render_addendum_sources(bundle, report, nodes):
         selected.update(units[u] for f in report["findings"] if f["rule"] in ("H01","H02","H04","H05") for u in f["scope"])
     require(selected,"本版底稿没有可按合同日期、补充协议或具名签认程序重新分页的原件。")
     try:
-        from documents import CaseError, prepare
+        from config import FORMATS, PAYMENT_EXTRA_FORMATS
+        from payment_workbook import prepare
     except ImportError as error:
         raise ValueError("重新分页需使用安装了服务端依赖的 Python 环境。") from error
     require(sha(Path(__file__).with_name("documents.py").read_bytes())==report["policy"]["code_sha256"].get("documents.py"),
@@ -650,7 +651,10 @@ def render_addendum_sources(bundle, report, nodes):
     count = 0
     for doc in (d for d in graph["documents"] if d["id"] in selected):
         ext, doc_id = doc["ext"], doc["id"]
-        require(ext in {".pdf",".doc",".docx",".jpg",".jpeg",".png",".webp",".tif",".tiff",".heic",".heif"},"原件格式不符。")
+        require(ext in FORMATS | PAYMENT_EXTRA_FORMATS,"原件格式不符。")
+        if ext == ".xlsx":
+            require(all(sha(Path(__file__).with_name(method).read_bytes())==report["policy"]["code_sha256"].get(method)
+                        for method in ("payment_workbook.py","workbook_original.py")), "请使用与工作簿底稿一致的单元格分页及读取程序。")
         pages = [p for p in report["calls"]["pages"] if p["doc"]==doc_id]
         with tempfile.TemporaryDirectory() as folder:
             original = Path(folder)/("original"+ext)

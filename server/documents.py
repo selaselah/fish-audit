@@ -197,10 +197,7 @@ def render(source, target, limit):
         subprocess.run([sips, "-s", "format", "png", "-Z", str(MAX_EDGE), str(source), "--out", str(photo)],
                        check=True, capture_output=True, timeout=45)
         source = photo
-    if source.suffix == ".xlsx":
-        import payment_workbook
-        pages = payment_workbook.render(source, target, limit, save_page)
-    elif source.suffix in IMAGE_FORMATS:
+    if source.suffix in IMAGE_FORMATS:
         with Image.open(source) as image:
             if image.format != IMAGE_FORMATS[source.suffix]:
                 raise CaseError("图片格式与文件后缀不一致。")

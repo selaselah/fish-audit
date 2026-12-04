@@ -86,7 +86,7 @@ class PaymentWorkbookTests(unittest.TestCase):
         self.assertEqual((item["payee"], item["sources"][0]["worksheet"]), (batch.PARTIES[1],cell))
         with self.client.get(self.url+"/bundle") as response:
             self.assertEqual(response.status_code,200)
-            self.assertEqual(verify(BytesIO(response.data),True)[:2], (self.case,1))
+            self.assertEqual(verify(BytesIO(response.data),True,render_addenda=True)[:2], (self.case,1))
             with ZipFile(BytesIO(response.data)) as archive:
                 self.assertEqual(archive.read("originals/d01.xlsx"), original)
 

@@ -1,18 +1,20 @@
 """Paginate original XLSX cells for payment review. Cell addresses survive pagination."""
 
+import json
 import os
+import subprocess
+import sys
+import tempfile
 from math import ceil
 from collections import defaultdict
 from pathlib import Path
-
-from PIL import Image, ImageDraw, ImageFont
-
 
 SINCE = "2026.12.05.05"
 ROWS, COLUMNS = 16, 8
 
 
 def fonts():
+    from PIL import ImageFont
     from config import CaseError
 
     paths = (os.getenv("AUDIT_CJK_FONT"), "/System/Library/Fonts/Supplemental/Songti.ttc",
@@ -33,6 +35,7 @@ def display(cell):
 
 
 def sheet_page(target, page, sheet, index, flags, columns, rows, styles, save_page):
+    from PIL import Image, ImageDraw
     from openpyxl.utils.cell import get_column_letter
 
     title, font, small = styles
@@ -131,3 +134,40 @@ def render(source, target, limit, save_page):
                                         selected[pos:pos+ROWS],styles,save_page))
         index += 1
     return pages
+
+
+def prepare(source, limit, save_images=True):
+    from config import CaseError
+    from documents import prepare as prepare_document
+
+    if source.suffix != ".xlsx":
+        return prepare_document(source, limit, save_images=save_images)
+    with tempfile.TemporaryDirectory(dir=source.parent) as directory:
+        target = Path(directory)
+        try:
+            run = subprocess.run([sys.executable, __file__, str(source), str(target), str(limit)],
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=90)
+        except subprocess.TimeoutExpired as error:
+            raise CaseError("工作簿分页超时，请按费用拆分清单。") from error
+        if run.returncode:
+            raise CaseError("无法生成工作簿单元格视图，请检查文件格式、密码或完整性。")
+        data = json.loads(run.stdout)
+        if "error" in data:
+            raise CaseError(data["error"])
+        pages = data["pages"]
+        if save_images:
+            for page in pages:
+                name = f"{page['number']}.jpg"
+                (target/name).replace(source.parent/name)
+        return pages
+
+
+if __name__ == "__main__":
+    from config import CaseError
+    from documents import save_page
+
+    try:
+        result = {"pages": render(Path(sys.argv[1]), Path(sys.argv[2]), int(sys.argv[3]), save_page)}
+    except CaseError as error:
+        result = {"error": str(error)}
+    print(json.dumps(result, ensure_ascii=True))

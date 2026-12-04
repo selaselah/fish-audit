@@ -44,7 +44,7 @@ def has_contract_dates(report, request=None):
 
 def verify_contract_dates(report, history, revision, read_text, read_original, read_revision, *, read_layout=None):
     """Reproduce the contract pages and their observations as of the issued revision."""
-    from documents import digest, prepare
+    from documents import digest
     from graph import build_graph
 
     graph = report["graph"]
@@ -112,7 +112,7 @@ def verify_contract_dates(report, history, revision, read_text, read_original, r
         with TemporaryDirectory() as directory:
             original = Path(directory) / ("original" + doc["ext"])
             original.write_bytes(raw)
-            rendered = prepare(original, doc["pages"], save_images=False)
+            rendered = payment_workbook.prepare(original, doc["pages"], save_images=False)
         if len(rendered) != doc["pages"]:
             raise ValueError(f"{subject}所据原件的物理页数不符。")
         for page in rendered:
