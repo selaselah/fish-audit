@@ -4,7 +4,7 @@ import re
 from io import BytesIO
 from pathlib import Path
 
-from config import CaseError, FORMATS, MAX_FILE_BYTES, MAX_FILES
+from config import CaseError, FORMATS, MAX_FILE_BYTES, MAX_FILES, PAYMENT_EXTRA_FORMATS
 from original_files import save_original, text_field, verified_stream
 from package_original import Item, checksum, mail_entries
 import payment_mail
@@ -44,7 +44,7 @@ def inspect_mail(name, raw, selected=None, *, body_part=None, line=1):
             message["bodies"].append({"part":part,"name":entry.name,"sha256":checksum(data),"text_sha256":first["text_sha256"],
                                       "total":first["total"],"excerpt":list(sample) if sample else None})
             continue
-        if entry.ext not in FORMATS:
+        if entry.ext not in FORMATS | PAYMENT_EXTRA_FORMATS:
             raise CaseError(f"邮件第 {part} 项《{entry.name}》的格式暂不支持付款审核，请将所需业务原件分别提交。", 415)
         leaf_name = filename(entry.name)
         if not Path(leaf_name).suffix:
@@ -60,7 +60,7 @@ def inspect_mail(name, raw, selected=None, *, body_part=None, line=1):
         message["attachments"].append(leaf)
         contents[part] = data
     if not contents or len(contents) > MAX_FILES:
-        raise CaseError(f"付款邮件须含 1 至 {MAX_FILES} 份 PDF、Word 或图片附件。", 400)
+        raise CaseError(f"付款邮件须含 1 至 {MAX_FILES} 份 PDF、Word、XLSX 或图片附件。", 400)
     if selected is not None and not selected.keys() <= contents.keys():
         raise CaseError("付款附件所指邮件位置不存在。", 409)
     if body_part is not None and passage is None:
@@ -154,8 +154,9 @@ def check(report, docs, read, read_leaf=None):
 
 
 class Intake:
-    def __init__(self, folder, budget):
+    def __init__(self, folder, budget, *, extra_formats=()):
         self.folder, self.remaining = folder, budget
+        self.extra_formats = extra_formats
         self.docs, self.saved = [], set()
 
     def envelope(self, sha, raw):
@@ -172,7 +173,8 @@ class Intake:
     def leaf(self, name, stream, source=None):
         if len(self.docs) >= MAX_FILES:
             raise CaseError(f"展开邮件后每案最多 {MAX_FILES} 份业务原件。", 400)
-        doc = save_original(self.folder, f"d{len(self.docs)+1:02d}", name, stream, self.remaining)
+        doc = save_original(self.folder, f"d{len(self.docs)+1:02d}", name, stream, self.remaining,
+                            extra_formats=self.extra_formats)
         if source is not None:
             doc["mail_source"] = source
         self.docs.append(doc)

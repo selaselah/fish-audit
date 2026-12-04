@@ -144,7 +144,7 @@ const PaymentBatchDesk=(()=>{
       if(row) {
         const jump=action('清单列示 '+money(roster.roster.amount),()=>PaymentPageCitations.openCheck(ctx.bundle,
           {kind:'allocation',expense:member.fee.key},roster,row),'text-button');
-        jump.title=row.name+' · 第 '+row.page+' 页第 '+row.line+' 行';where.append(jump);
+        jump.title=row.name+' · '+(PaymentDeliveryScope.cellLocation(row) || '第 '+row.page+' 页第 '+row.line+' 行');where.append(jump);
       }
       host.append(where);return host;
     }

@@ -47,7 +47,8 @@ const PaymentAttachmentUses=(()=>{
       origin='收款共用';
     }
     if(f.rule==='F17' && !position.line && f.status==='missing') origin='具名行待定位';
-    return origin+' · '+f.rule+' '+statusName(f.status)+' · 第 '+position.page+' 页'+(position.line?' '+position.line+' 行':'');
+    return origin+' · '+f.rule+' '+statusName(f.status)+' · '+
+      (PaymentDeliveryScope.cellLocation(position) || '第 '+position.page+' 页'+(position.line?' '+position.line+' 行':''));
   }
   function fileRow(bundle,doc,use,positions,findings,scope) {
     let picker;

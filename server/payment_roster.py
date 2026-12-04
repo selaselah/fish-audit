@@ -23,6 +23,8 @@ PROJECTS = {"费用项目", "费用名称"}
 AMOUNTS = {"本次金额", "分配金额", "付款金额", "本次付款金额", "实付金额"}
 PRICE = re.compile(r"[￥¥]?\s*" + NUMBER + r"\s*元?")
 PREFIX = "payment-roster"
+SHEET_METADATA = {"序号", "编号", "收款账号", "收款账户", "银行账号", "开户行", "开户银行", "合同编号", "备注"}
+TEXT_CELLS = {"inlineStr", "s", "str"}
 
 
 def declarations(request):
@@ -98,6 +100,82 @@ def page_rows(text, layout, names):
     return rows, sorted(unresolved)
 
 
+def cell_text(cell):
+    if (cell and cell["kind"] in TEXT_CELLS and not cell["formula"] and not cell["clipped"]
+            and cell["format"] in (None, "General", "@") and cell["value"].isprintable()):
+        return literal(cell["value"])
+    return ""
+
+
+def sheet_header(cells):
+    # Only recognised non-financial columns can be left out of the comparison.
+    labels = {col: cell_text(cells[col]) for col in sorted(cells, key=int)}
+    selected = {col: label for col,label in labels.items() if label not in SHEET_METADATA}
+    result = header(selected.values())
+    if result:
+        roles, currency = result
+        return dict(zip(roles, selected)), currency, labels
+
+
+def cell_amount(cell):
+    if not cell:
+        return None, "金额单元格为空"
+    if cell["formula"]:
+        return None, "金额来自公式，须核实计算依据及缓存值"
+    if (cell["clipped"] or cell["kind"] != "n" or
+            cell["format"] not in (None, "General", "0", "0.0", "0.00", "#,##0", "#,##0.0", "#,##0.00") or
+            not re.fullmatch(r"(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2}0*)?", cell["value"])):
+        return None, "金额的单元格类型、精度或显示格式待核"
+    return format(Decimal(cell["value"]), ".2f"), ""
+
+
+def worksheet_rows(page, text, sheet, names, prior):
+    rows, unresolved = [], set()
+    quotes = text.splitlines()
+    previous, heading = prior.get(sheet["index"], (0, None))
+    for entry in sheet["rows"]:
+        cells, number, line = entry["cells"], entry["number"], entry["line"]
+        if number != previous + 1:
+            heading = None
+        previous = number
+        quote = quotes[line-1]
+        detected = sheet_header(cells)
+        if detected:
+            roles, cny, labels = detected
+            heading = (roles, cny, labels, {"page": page, "line": line, "quote": quote,
+                                     "rects": [cells[c]["rect"] for c in roles.values()],
+                                     "location": {role: cells[c]["address"] for role,c in roles.items()}})
+            continue
+        if any(cell_text(c) in NAMES | PROJECTS for c in cells.values()):
+            heading = None
+        if not heading:
+            unresolved.update(n for n in names if any(n in literal(c["value"]) for c in cells.values()))
+            continue
+        roles, cny, labels, first = heading
+        payee = cells.get(roles["payee"])
+        name = cell_text(payee)
+        if not name:
+            if payee or roles["amount"] in cells:
+                unresolved.update(names)
+            heading = None
+            continue
+        if name not in names:
+            continue
+        values = {role: cells[c] for role,c in roles.items() if c in cells}
+        project = cell_text(values.get("project")) if "project" in roles else None
+        if project == "":
+            unresolved.add(name)
+        amount, reason = cell_amount(values.get("amount"))
+        if cells.keys() - labels.keys() or any(labels.get(col) == "备注" and (c["value"] or c["formula"]) for col,c in cells.items()):
+            amount, reason = None, "行内有备注或表头外的内容，须核实是否影响这笔分配"
+        rows.append({"line": line, "quote": quote, "rects": [c["rect"] for c in values.values()],
+                     "location": {role: c["address"] for role,c in values.items()},
+                     **{"header_"+k: v for k,v in first.items()}, "payee": name, "project": project,
+                     "cny": cny, "amount": amount, "amount_review": reason})
+    prior[sheet["index"]] = previous, heading
+    return rows, sorted(unresolved)
+
+
 def word_reviews(graph, read_original):
     declared = {a["doc"] for a in declarations(graph["payment_request"])}
     result = {}
@@ -125,7 +203,7 @@ def sources(graph, read_text, read_layout, word):
     names = {literal(p["name"]) for p in request["recipients"]}
     docs = {d["id"]: d for d in graph["documents"]}
     gaps = {g["id"] for g in graph.get("gaps", ()) if g.get("quality") in {"partial", "unreadable", "section_unresolved"}}
-    pages = []
+    pages, sheets = [], defaultdict(dict)
     for node in graph["nodes"]:
         if node["type"] != "page":
             continue
@@ -139,12 +217,21 @@ def sources(graph, read_text, read_layout, word):
         if native and read_text is None:
             raise ValueError("具名清单缺少已归档的原页文字。")
         text = read_text(doc, page) if native else ""
-        layout = (read_layout(doc, page) or {}).get("lines", {}) if native and read_layout else {}
+        layout = (read_layout(doc, page) or {}) if native and read_layout else {}
         if not isinstance(text, str):
             raise ValueError("具名清单缺少已归档的原页文字。")
-        rows, unresolved = page_rows(text, layout, names)
+        detail = {}
+        if docs[doc].get("ext") == ".xlsx":
+            sheet = layout.get("worksheet")
+            if not sheet:
+                raise ValueError("具名清单缺少工作表及原始单元格位置。")
+            rows, unresolved = worksheet_rows(page, text, sheet, names, sheets[doc])
+            complete = native and node["id"] not in gaps and not sheet["limits"]
+            detail = {"sheet": {k: sheet[k] for k in ("index", "name", "limits")}}
+        else:
+            rows, unresolved = page_rows(text, layout.get("lines", {}), names)
         pages.append({"doc": doc, "page": page, "source_sha256": docs[doc]["sha256"], "page_sha256": node["sha256"],
-                      "text_sha256": node.get("text_sha256"), "complete": complete, "unresolved": unresolved, "rows": rows})
+                      "text_sha256": node.get("text_sha256"), "complete": complete, "unresolved": unresolved, "rows": rows, **detail})
     return {"format": FORMAT, "pages": pages, "word": word}
 
 
@@ -154,12 +241,16 @@ def row_key(page, n):
 
 def line_index(graph):
     result = {}
-    for page in graph.get(KEY, {}).get("pages", ()):
-        material = {**page, "unit": page["doc"]}
+    pages = {(p["doc"], p["page"]): p for p in graph.get(KEY, {}).get("pages", ())}
+    for page in pages.values():
         for r in page["rows"]:
             for prefix, section, label in (("", "roster_row", "清单具名行"), ("header_", "roster_header", "清单金额表头")):
                 line = {k: r[prefix + k] for k in ("line", "quote", "rects")}
-                result[row_key(page, line["line"])] = (material, line, section, label)
+                source = pages[page["doc"], r.get(prefix+"page", page["page"])]
+                if "sheet" in source:
+                    line["worksheet"] = {"index": source["sheet"]["index"], "name": source["sheet"]["name"],
+                                         **r[prefix+"location"]}
+                result[row_key(source, line["line"])] = ({**source, "unit": source["doc"]}, line, section, label)
     return result
 
 
@@ -193,6 +284,8 @@ def issued(graph):
             note = "申报的姓名有遮盖或代称，请核实实际收款人。"
         elif any(ledger["word"].get(doc) in ("unverified","review") for doc in docs):
             note = "Word 清单的批注、修订或审阅状态待核实，请确认适用版本。"
+        elif limits := sorted({flag for p in pages for flag in p.get("sheet", {}).get("limits", ())}):
+            note = "工作簿" + "、".join(limits) + "，请核对适用的工作表和金额。"
         elif any(not p["complete"] or name in p["unresolved"] for p in pages) or {p["doc"] for p in pages} != set(docs):
             note = "清单有待核图的页面或表头未能对应的具名行，请人工核对原件。"
         elif len(matches) > 1:
@@ -206,9 +299,10 @@ def issued(graph):
             elif not rectangles(record["rects"]) or not rectangles(record["header_rects"]):
                 note = "具名行或金额表头缺少原页位置，请人工核对。"
             else:
-                refs = [row_key(page, record[k]) for k in ("line", "header_line")]
+                refs = [row_key(page, record["line"]), row_key({**page, "page": record.get("header_page", page["page"])}, record["header_line"])]
                 if not record["cny"] or record["amount"] is None:
-                    note = "已定位具名行，金额栏或人民币币种仍需人工核实。"
+                    note = ("已定位具名行，"+record["amount_review"]+"。" if record.get("amount_review") else
+                            "已定位具名行，金额栏或人民币币种仍需人工核实。")
                 else:
                     printed = record["amount"]
                     difference = Decimal(amount) - Decimal(printed)
@@ -224,7 +318,16 @@ def issued(graph):
     return checks
 
 
-def verify(graph, findings, version, read_text=None):
+def expert_sources(graph, findings):
+    refs = {ref for f in findings for ref in f.get("roster", {}).get("lines", ())}
+    if not refs:
+        return {}
+    lines = {ref: line for ref, (_,line,_,_) in line_index(graph).items() if ref in refs}
+    cells = {ref: line["worksheet"] for ref,line in lines.items() if "worksheet" in line}
+    return {"roster_lines": {ref: line["quote"] for ref,line in lines.items()}, **({"roster_cells": cells} if cells else {})}
+
+
+def verify(graph, findings, version, read_text=None, read_layout=None):
     active = requested(graph.get("payment_request")) and (not version or version >= SINCE)
     ledger = graph.get(KEY)
     if active != (KEY in graph) or active and (not isinstance(ledger, dict) or ledger.get("format") != FORMAT
@@ -233,9 +336,9 @@ def verify(graph, findings, version, read_text=None):
     if active and read_text:
         if ledger["word"].keys() != word_reviews(graph,None).keys() or any(v not in ("clean","unverified","review") for v in ledger["word"].values()):
             raise ValueError("具名清单的 Word 审阅状态未对应提交的文件。")
-        expected = sources(graph, read_text, None, ledger["word"])
-        saved = {**graph[KEY], "pages": [{**p, "rows": [{**r, "rects": [], "header_rects": []} for r in p["rows"]]}
-                                          for p in graph[KEY]["pages"]]}
+        expected = sources(graph, read_text, read_layout, ledger["word"])
+        saved = ledger if read_layout else {**ledger, "pages": [{**p, "rows": [{**r, "rects": [], "header_rects": []} for r in p["rows"]]}
+                                                                 for p in ledger["pages"]]}
         if saved != expected:
             raise ValueError("具名清单的人名、金额或物理行与原件不一致。")
     if findings is not None:

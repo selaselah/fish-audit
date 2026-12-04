@@ -3,7 +3,7 @@ import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from config import CaseError, FORMATS, MAX_PAGES
+from config import CaseError, FORMATS, MAX_PAGES, PAYMENT_EXTRA_FORMATS
 from field_receipts import field_actions, validate_field_actions
 from invoice_approval import validate as validate_invoice_approval
 from invoice_proof import FORMAT as INVOICE_SOURCE_FORMAT
@@ -20,6 +20,7 @@ import payment_delivery_scope
 import payment_fee_acceptance
 import payment_expenses
 import payment_roster
+import payment_workbook
 from cn_workdays import SOURCE as WORKDAY_NOTICE, SOURCE_KEY as WORKDAY_KEY
 from peer_review import journal_decision, verify_referrals, verify_review
 from protocol import canonical as encode
@@ -52,9 +53,15 @@ def verify_contract_dates(report, history, revision, read_text, read_original, r
     if (history["id"] != report["case_id"] or policy["profile"] != payment_request.PROFILE
             or graph.get("profile") != policy["profile"] or request is None):
         raise ValueError("服务期底稿与原付款申请归属不一致。")
-    payment_request.verify(graph, request, policy["version"], findings=report["findings"], read_text=read_text)
+    has_workbook = any(d["ext"] in PAYMENT_EXTRA_FORMATS for d in graph["documents"])
+    if not has_workbook:
+        payment_request.verify(graph, request, policy["version"], findings=report["findings"], read_text=read_text)
     checks = contract_date_checks(report, request)
     required_methods = {"evidence.py", *(module.__name__+".py" for module in checks)}
+    if has_workbook:
+        if policy["version"] < payment_workbook.SINCE:
+            raise ValueError("工作簿单元格依据与出具时的付款规则版本不符。")
+        required_methods.update({"workbook_original.py", "payment_workbook.py", "documents.py"})
     subject = "费用服务期" if payment_service_period in checks else "计划付款日" if payment_planned_date in checks else "费用交付范围" if payment_delivery_scope in checks else "费用类别"
     if payment_roster in checks:
         subject = "具名清单"
@@ -89,7 +96,7 @@ def verify_contract_dates(report, history, revision, read_text, read_original, r
     docs = history.get("documents", graph["documents"])
     if encode(docs) != encode(graph["documents"]):
         raise ValueError(f"{subject}的原件清单与受理时的提交资料不符。")
-    if (any(d["ext"] not in FORMATS or type(d["pages"]) is not int or d["pages"] < 1 for d in docs)
+    if (any(d["ext"] not in FORMATS | PAYMENT_EXTRA_FORMATS or type(d["pages"]) is not int or d["pages"] < 1 for d in docs)
             or sum(d["pages"] for d in docs) > MAX_PAGES):
         raise ValueError(f"{subject}所据原件格式或提交页数不符。")
     addresses = {(d["id"],n) for d in docs for n in range(1,d["pages"] + 1)}
@@ -121,6 +128,9 @@ def verify_contract_dates(report, history, revision, read_text, read_original, r
     rebuilt = build_graph(docs, pages, attestations, amendments, read_original=read_original)
     texts = {(p["doc"],p["number"]):p["text"] for p in pages}
     layouts = {(p["doc"],p["number"]):p["layer"] for p in pages}
+    if has_workbook:
+        payment_request.verify(graph, request, policy["version"], findings=report["findings"],
+                               read_text=read_text, read_layout=lambda d,n:layouts[d,n])
     payment_request.attach(rebuilt,request,lambda d,n:texts[d,n],version=policy["version"],category_policy=category,
                            read_layout=lambda d,n:layouts[d,n],read_original=read_original)
     facts = {}
@@ -128,6 +138,11 @@ def verify_contract_dates(report, history, revision, read_text, read_original, r
         if module is payment_roster:
             if encode(rebuilt.get(module.KEY)) != encode(graph.get(module.KEY)):
                 raise ValueError("具名清单的原页、具名行或表头与提交原件不符。")
+            expert = report.get("calls", {}).get("expert", {})
+            if has_workbook and "request_format" in expert:
+                archived = {k: v for k,v in expert.get("input", {}).items() if k in {"roster_lines", "roster_cells"}}
+                if archived != payment_roster.expert_sources(rebuilt, report["findings"]):
+                    raise ValueError("专家收到的具名清单或单元格与付款原件不符。")
             continue
         if module is payment_fee_acceptance:
             if encode(rebuilt.get(module.KEY))!=encode(graph.get(module.KEY)):

@@ -253,7 +253,7 @@ const PaymentReviewDesk = (() => {
     let location=null;
     if(point?.line) {
       const rects=point.rects || fact?.source_line?.rects || [];
-      location={rawLine:point.line,rects,option:(point.label || '质检引用')+' · 第 '+point.line+' 行'};
+      location={rawLine:point.line,rects,option:(point.label || '质检引用')+' · '+(PaymentDeliveryScope.cellLocation(point) || '第 '+point.line+' 行')};
       if(point.kind==='expense_line' || point.kind==='expense_header') {
         const params=PaymentReviewLog.sourceParams({...point,doc:doc.id},bundle.rev,point.finding);
         location=PaymentExpenses.fromRoute(bundle,params) || location;

@@ -31,7 +31,7 @@ def sources_for(originals, finding, expense, row):
             sections = {"subject", "result", "note", "stage", "table_header", "table_issue", "table_opinion"}
             sources = [s for s in sources if s["section"] in sections]
     # Only submitted document positions travel with the return. Notes and other cases stay in Finance.
-    fields = ("doc", "name", "page", "line", "quote", "ref", "kind", "section", "source_sha256", "page_sha256", "text_sha256")
+    fields = ("doc", "name", "page", "line", "quote", "ref", "kind", "section", "worksheet", "source_sha256", "page_sha256", "text_sha256")
     return [{**{k: s[k] for k in fields if k in s}, "rects": s.get("rects", [])} for s in sources]
 
 

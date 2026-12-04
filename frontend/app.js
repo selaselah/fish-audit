@@ -617,7 +617,8 @@ function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,r
     const heading=held?'服务期间待核条款':contractRefs.includes(raw) || ['acceptance_clock_source','signer_date_source','payment_execution_source','batch_stamp_source','advance_guarantee_source','warranty_date_source','inspection_use_source','installment_count_source','contract_form_source','measurement_number_source','delivery_register_source','inspection_report_source','payment_expense_line','invoice_number_line','delivery_scope_line','fee_acceptance_line','roster_line'].includes(raw?.quality)
       ? raw.label : timingRow?.label || (gap.quality==='register_reference'?'复验附注':gap.quality==='measurement_precision'?'测量精度说明':label);
     const quote=['batch_stamp_source','advance_guarantee_source','warranty_date_source','inspection_use_source','delivery_register_source','inspection_report_source','payment_expense_line','invoice_number_line','delivery_scope_line','fee_acceptance_line','roster_line'].includes(raw?.quality)?raw.quote:gap.quote;
-    const section = box('evidence-row',el('h4',heading+' · 第 '+gap.line+' 行'),el('blockquote',quote));
+    const locationLabel=raw?.worksheet?PaymentDeliveryScope.cellLocation(raw):'第 '+gap.line+' 行';
+    const section = box('evidence-row',el('h4',heading+' · '+locationLabel),el('blockquote',quote));
     if (raw?.invoiceReview) PaymentInvoiceReview.register(section,raw.invoiceReview);
     if (raw?.quality==='installment_count_source') section.append(el('small','模型摘录（独立复读支持） · '+raw.modelQuote,'small'));
     section.dataset.gapLine = String(gap.line);
@@ -2558,8 +2559,9 @@ scopeSelect.closest('.intake-fields').classList.add('with-scopes');
 function profileChanged() {
   state.key = null;
   const payment=!$('#payment-entry').disabled;
-  fileInput.accept=fileInput.accept.split(',').filter(x=>x!=='.eml').concat(payment?['.eml']:[]).join(',');
-  $('#payment-file-types').textContent=payment?'PDF、Word、图片或 EML 邮件':'PDF、Word 或图片';
+  const paymentTypes=['.xlsx','.eml'];
+  fileInput.accept=fileInput.accept.split(',').filter(x=>!paymentTypes.includes(x)).concat(payment?paymentTypes:[]).join(',');
+  $('#payment-file-types').textContent=payment?'PDF、Word、Excel（.xlsx）、图片或 EML 邮件':'PDF、Word 或图片';
   scopeGroup.closest('fieldset').disabled=scopeSelect.disabled;
   for (const radio of scopeGroup.querySelectorAll('input')) radio.checked=radio.value===scopeSelect.value;
   $('#profile-note').textContent = IntakeProfiles.find(p=>p.id===scopeSelect.value)?.note || '';

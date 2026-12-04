@@ -385,8 +385,8 @@ def attach(graph,request,read_text=None,*,version=None,category_policy=None,read
         graph[payment_service_period.KEY]=payment_service_period.sources(graph,read_text)
 
 
-def verify(graph,request,version="",*,signing=False,findings=None,read_text=None):
-    payment_roster.verify(graph,findings,version,read_text)
+def verify(graph,request,version="",*,signing=False,findings=None,read_text=None,read_layout=None):
+    payment_roster.verify(graph,findings,version,read_text,read_layout)
     payment_categories.verify(graph,findings,version)
     payment_delivery_scope.verify(graph,findings,version,read_text)
     payment_fee_acceptance.verify(graph,findings,version,read_text)

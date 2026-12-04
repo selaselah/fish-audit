@@ -40,6 +40,7 @@ const PaymentChat = (() => {
   function submittedSources(ctx,f) {
     const sources=[];
     const owner=PaymentInspection.findingExpense(ctx.bundle,f);
+    const batch=ctx.bundle.expense_review?.payment_type==='batch';
     for (const ref of new Set(f.evidence)) {
       if (owner?.fee.key===ref && (!ctx.row || ctx.row.key===owner.group.row)) {
         sources.push(PaymentInspection.expenseSource(owner,'chat-source chat-submitted-source'));continue;
@@ -54,11 +55,12 @@ const PaymentChat = (() => {
       if (line && ctx.row && ctx.row.key!==String(line)) continue;
       const account=!!line && f.rule==='F05';
       const period=!line && f.rule==='F06', planned=!line && f.rule==='F11';
-      const label=line?'提单第 '+line+' 行 · '+node.label:period?'提单 · 费用期间':planned?'提单 · 计划付款日':'提单 · 付款主体与总额';
+      const label=line?(batch?'申报收款人':'提单第 '+line+' 行')+' · '+node.label:period?'提单 · 费用期间':planned?'提单 · 计划付款日':'提单 · 付款主体与总额';
       const b=action(label,()=>{
         if (current?.key!==ctx.key) return;
         if ($('#payment-chat-drawer').open) closeDrawer();
         if (period || planned) PaymentDocuments.openApplicationDate(planned);
+        else if(batch && owner?.group.row===String(line)) PaymentRows.openAllocation(owner.fee.key);
         else PaymentRows.openSource(line,account);
       },'chat-source chat-submitted-source');
       b.dataset.paymentSource=ref;

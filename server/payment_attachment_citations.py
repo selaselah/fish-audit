@@ -93,7 +93,7 @@ def declared_citations(store, case_id, rev, basis, *, line_number=None, expense=
     for doc, pages in per_page.items():
         positions = []
         for _, source, fid, owner in sorted(pages.values(), key=lambda entry: entry[0]):
-            position = {key: source[key] for key in ("page", "page_sha256", "kind", "ref", "line", "label", "rects", "expense", "payrow")
+            position = {key: source[key] for key in ("page", "page_sha256", "kind", "ref", "line", "label", "rects", "expense", "payrow", "worksheet")
                         if key in source}
             positions.append({**position, "finding": fid, "owner": owner})
             verification.append(source)

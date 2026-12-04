@@ -37,7 +37,8 @@ fee_acceptance=signoff_holds or acceptance_table or "--fee-acceptance" in sys.ar
 mail_reply="--mail-reply" in sys.argv
 receipt_marks=mail_reply or "--receipt-marks" in sys.argv
 run_progress="--run-progress" in sys.argv
-batch_allocations="--batch-allocations" in sys.argv
+workbook_roster="--workbook-roster" in sys.argv
+batch_allocations=workbook_roster or "--batch-allocations" in sys.argv
 if batch_allocations:
     sys.path.insert(0,str(root/"server"/"tests"))
     from test_payment_batch import application,invoice,original,PARTIES,NUMBERS,sha
@@ -67,6 +68,18 @@ if batch_allocations:
     split_readings[sha(roster.read_bytes())]={"facts":[field],"quality":"readable"}
     split_readings[sha(duplicate_roster.read_bytes())]=split_readings[sha(roster.read_bytes())]
     split_readings[sha(short_roster.read_bytes())]=(split_readings[sha(roster.read_bytes())],{"facts":[],"quality":"readable"})
+    if workbook_roster:
+        from test_payment_workbook import roster_book
+        roster, short_roster, duplicate_roster = (p.with_suffix(".xlsx") for p in (roster, short_roster, duplicate_roster))
+        if "--serve" not in sys.argv:
+            def corrected(book, sheet):
+                sheet.title = "更正分配"
+                sheet.move_range("A4:D6", rows=3)
+            roster.write_bytes(roster_book(2000, setup=corrected))
+            short_roster.write_bytes(roster_book())
+            duplicate_roster.write_bytes(roster_book(2000, setup=lambda b,s:setattr(s["B6"],"value",PARTIES[0])))
+        for path in (roster, short_roster, duplicate_roster):
+            split_readings[sha(path.read_bytes())]={"facts":[],"quality":"readable"}
 if receipt_marks:
     from receipt_marks_fixture import configure,browser_intake
     configure(documents)
@@ -99,7 +112,8 @@ def extract(page):
         while not (directory/"release-allocations").exists():
             if time.monotonic()>deadline: raise RuntimeError("browser did not release the batch payment")
             time.sleep(.05)
-        out=split_readings[sha((page.parent/"original.pdf").read_bytes())]
+        source, = page.parent.glob("original.*")
+        out=split_readings[sha(source.read_bytes())]
         if isinstance(out, tuple):
             out = out[int(page.stem) - 1]
         return out,{"model":"fixture","output":out,"check":{"model":"fixture","output":{"checks":[

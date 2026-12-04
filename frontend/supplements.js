@@ -124,14 +124,15 @@ function returnSourceLabel(s) {
 }
 function returnedSource(caseId,rev,s,finding) {
   const label=returnSourceLabel(s);
-  const title=[label,s.name,'第 '+s.page+' 页第 '+s.line+' 行'].filter(Boolean).join(' · ');
+  const position=PaymentDeliveryScope.cellLocation(s) || '第 '+s.page+' 页第 '+s.line+' 行';
+  const title=[label,s.name,position].filter(Boolean).join(' · ');
   const details=el('details','','return-source'),summary=el('summary',title);
   details.append(summary);
   if(s.mail_source) details.append(PaymentMail.button(caseId,rev,s.mail_source));
   details.append(el('blockquote',s.quote));
   details.addEventListener('toggle',()=>{
     if(!details.open || details.querySelector('figure')) return;
-    const figure=el('figure','','return-source-image'),img=el('img');img.alt=s.name+'，第 '+s.page+' 页，所引原文第 '+s.line+' 行。';
+    const figure=el('figure','','return-source-image'),img=el('img');img.alt=s.name+'，'+position+'。';
     const params=new URLSearchParams({return_rev:rev,return_line:s.line});
     if(finding) params.set('return_item',finding);
     img.src=Team.cases()+'/'+caseId+'/documents/'+s.doc+'/pages/'+s.page+'?'+params;
@@ -245,7 +246,7 @@ function expenseFollowup(report,rev) {
     const params=new URLSearchParams(s?{rev:version,payrow:row,expense,expense_rule:finding,walktab:'report',
       walkdoc:s.doc,walkpage:s.page,walkline:s.line,walkraw:prefix+'/'+s.doc+'/p'+s.page+'/l'+s.line}:{rev:version,payrow:row,finding});
     const group=el('div','','return-version');
-    const a=Team.paperLink(s?s.name+' · 第 '+s.page+' 页第 '+s.line+' 行':'查看检查',id,'source-jump',params);
+    const a=Team.paperLink(s?s.name+' · '+(PaymentDeliveryScope.cellLocation(s) || '第 '+s.page+' 页第 '+s.line+' 行'):'查看检查',id,'source-jump',params);
     a.setAttribute('aria-label',label+'，'+a.textContent);
     a.dataset.followupFinding=finding;
     group.append(el('strong',label,'small'));

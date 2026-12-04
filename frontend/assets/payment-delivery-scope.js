@@ -2,10 +2,14 @@
 const PaymentDeliveryScope=(()=>{
   const states={included:'已列入',excluded:'明确排除',conflict:'条款冲突',unclear:'范围待核',unlisted:'未列明',unresolved:'待补证'};
   const keys=['rev','payrow','expense','expense_rule','walktab','walkdoc','walkpage','walkline','walkraw'];
+  function cellLocation(source) {
+    const sheet=source.worksheet;
+    return sheet?[sheet.name,[sheet.payee,sheet.amount,sheet.project].filter(Boolean).join(' / ')].join(' · '):'';
+  }
   function sourceLink(ctx,owner,finding,s,fromReceipt=false) {
     const params=new URLSearchParams({rev:ctx.bundle.rev,payrow:owner.group.row,expense:owner.fee.key,expense_rule:finding.id,
       walktab:'report',walkdoc:s.doc,walkpage:s.page,walkline:s.line,walkraw:s.ref});
-    const link=Team.paperLink('第 '+s.page+' 页 · '+s.line+' 行',ctx.id,'text-button',params,fromReceipt?target=>{
+    const link=Team.paperLink(cellLocation(s) || '第 '+s.page+' 页 · '+s.line+' 行',ctx.id,'text-button',params,fromReceipt?target=>{
       const route=Team.route(),match=locate(state.bundle,params),activeRow=PaymentRows.scope()?.key;
       if(!match || state.detail?.id!==ctx.id || state.bundle.sha256!==ctx.bundle.sha256 ||
         route.page!=='case/'+ctx.id || route.id!==(Team.current?.id || null) || activeRow && activeRow!==owner.group.row) return false;
@@ -21,7 +25,7 @@ const PaymentDeliveryScope=(()=>{
       return true;
     }:undefined);
     link.dataset.scopeSource=s.ref;link.setAttribute('aria-haspopup','dialog');
-    link.setAttribute('aria-label',s.name+' · '+s.label+' · 第 '+s.page+' 页第 '+s.line+' 行');
+    link.setAttribute('aria-label',s.name+' · '+s.label+' · '+(cellLocation(s) || '第 '+s.page+' 页第 '+s.line+' 行'));
     return link;
   }
   function sourceFile(ctx,s) {
@@ -174,7 +178,7 @@ const PaymentDeliveryScope=(()=>{
     const graph=bundle.report.graph,doc=graph.documents.find(d=>d.id===s.doc && d.sha256===s.source_sha256);
     const ref=s.doc+'/p'+s.page,node=graph.nodes.find(n=>n.id===ref && n.type==='page' && n.layer==='text');
     if(!doc || !node || node.sha256!==s.page_sha256 || node.text_sha256!==s.text_sha256 || !finding.evidence.includes(ref)) return null;
-    return {finding,source:{...s,doc,rawLine:s.line,quality,expense_rule:finding.id,option:s.label+' · 第 '+s.line+' 行'}};
+    return {finding,source:{...s,doc,rawLine:s.line,quality,expense_rule:finding.id,option:s.label+' · '+(cellLocation(s) || '第 '+s.line+' 行')}};
   }
   function follow(bundle,params) {
     if(state.openedCitation===location.hash) return;
@@ -190,5 +194,5 @@ const PaymentDeliveryScope=(()=>{
       if(message) {message.textContent='这版费用检查未引用所选的原件位置。';message.hidden=false;}
     }
   }
-  return {comparison,receipt,roster,locate,follow};
+  return {comparison,receipt,roster,locate,follow,cellLocation};
 })();

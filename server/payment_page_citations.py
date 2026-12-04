@@ -73,7 +73,7 @@ def page_citations(store, case_id, rev, doc, page, basis):
         for s in cited:
             group = groups.setdefault(group_id, {**owner, "sources": {}})
             # One physical row can support different rules through different archived references.
-            position = {k: s[k] for k in ("line", "quote") if k in s}
+            position = {k: s[k] for k in ("line", "quote", "worksheet") if k in s}
             point = group["sources"].setdefault(s.get("line"), {**position, "uses": []})
             link = {k: s[k] for k in ("kind", "ref", "payrow", "expense", "label", "section") if k in s}
             point["uses"].append({**link, "finding": finding["id"]})

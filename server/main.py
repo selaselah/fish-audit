@@ -24,7 +24,7 @@ from waitress import serve
 from werkzeug.exceptions import HTTPException
 
 from config import (AUDITOR_MODEL, CaseError, DATA, FRONTEND, MAX_CASE_BYTES,
-                    MAX_FILES, MAX_PAGES, MODEL, PROFILE, PROFILES)
+                    MAX_FILES, MAX_PAGES, MODEL, PAYMENT_EXTRA_FORMATS, PROFILE, PROFILES)
 from accounts_api import configure_access
 from company_roles import FINANCE, actor_for, local_finance_role
 from reimbursements import register_reimbursements
@@ -148,7 +148,8 @@ def upload(store, workspace, user, parent=None):
     folder.mkdir(mode=0o700)
     keep = False
     try:
-        intake_files = mail_files.Intake(folder, MAX_CASE_BYTES)
+        intake_files = mail_files.Intake(folder, MAX_CASE_BYTES,
+                                         extra_formats=PAYMENT_EXTRA_FORMATS if profile == payment_request.PROFILE else ())
         with ExitStack() as streams:
             inputs = []
             for doc in inherited:

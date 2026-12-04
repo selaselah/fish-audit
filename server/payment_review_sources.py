@@ -221,6 +221,7 @@ class Originals:
                 result.append({**base,"kind":kind,"section":section,"label":label,
                                "ref":prefix+"/"+delivery_scope.line_key(page,line),"expense":fee["key"],"payrow":row,
                                "description":fee["description"],"line":line["line"],"quote":line["quote"],
+                               **({"worksheet":line["worksheet"]} if "worksheet" in line else {}),
                                **({"table":line["table"]} if kind=="fee_acceptance_line" and "table" in line else {}),
                                "rects":line["rects"],"text_sha256":node["text_sha256"]})
         return result

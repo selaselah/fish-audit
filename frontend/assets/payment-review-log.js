@@ -33,7 +33,8 @@ const PaymentReviewLog=(()=>{
     return p;
   }
   function sourceLink(s,caseId,rev,finding,separate=false) {
-    const where=s.kind==='mail_line'?PaymentMailLines.locationText(s):s.name+' · 第 '+s.page+' 页'+(s.line?'第 '+s.line+' 行':'');
+    const where=s.kind==='mail_line'?PaymentMailLines.locationText(s):s.name+' · '+
+      (PaymentDeliveryScope.cellLocation(s) || '第 '+s.page+' 页'+(s.line?'第 '+s.line+' 行':''));
     const a=Team.paperLink(where,caseId,'review-source-link',sourceParams(s,rev,finding));
     if (separate) {a.target='_blank';a.rel='noopener';a.setAttribute('aria-label',where+' · 在新标签页核对');}
     return a;

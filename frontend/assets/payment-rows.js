@@ -445,6 +445,14 @@ const PaymentRows = (() => {
     dispatchEvent(new Event('payment-row-change'));
   }
   function line() {return current && current.caseId===state.detail?.id?current.line:null;}
+  function openAllocation(key) {
+    const fee=current?.lines.find(item=>item.allocations.some(a=>a.key===key));
+    if(!fee) return;
+    PaymentChat.closeInspectionDrawer();
+    if(current.line?.number!==fee.number) selectLine(fee.number);
+    const row=$('#payment-sheet').querySelector('tr[data-split-key="'+CSS.escape(key)+'"]');
+    if(row) {row.tabIndex=-1;row.focus({preventScroll:true});row.scrollIntoView({block:'center'});}
+  }
   function documentScope() {return current?.lineScope || scope();}
   function reveal(key) {
     if (current && ($('#payment-sheet').dataset.payrow!==key || !key && current.line)) current.change(key);
@@ -472,5 +480,5 @@ const PaymentRows = (() => {
       history.replaceState(history.state,'',Team.hash('case/'+state.detail.id+'?'+params));state.openedCitation=location.hash;
     } else pin(state.detail.id,state.bundle.rev,key,tab,ref);
   }
-  return {render,clear,reveal,scope,line,selectLine,documentScope,wholeButton,pinTab,accountTable,contractAccount,openSource};
+  return {render,clear,reveal,scope,line,selectLine,openAllocation,documentScope,wholeButton,pinTab,accountTable,contractAccount,openSource};
 })();

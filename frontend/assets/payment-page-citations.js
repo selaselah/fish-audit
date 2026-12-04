@@ -29,9 +29,9 @@ const PaymentPageCitations=(()=>{
     const primary=uses.filter(u=>priority(u)===priority(uses[0]));
     const flagged=priorityFindings(primary.map(u=>findings.get(u.finding)))[0];
     const use=primary.find(u=>u.finding===flagged?.id) || primary[0];
-    const place={name:data.name,doc:data.doc,page:data.page,line:point.line};
+    const place={name:data.name,doc:data.doc,page:data.page,line:point.line,worksheet:point.worksheet};
     const original=PaymentReviewLog.sourceLink({...place,...use},bundle.report.case_id,data.source_rev,use.finding);
-    const position=point.line?'第 '+point.line+' 行':'第 '+data.page+' 页';
+    const position=PaymentDeliveryScope.cellLocation(point) || (point.line?'第 '+point.line+' 行':'第 '+data.page+' 页');
     const label=use.label || names[use.kind] || '原文';
     original.textContent=position+' · '+label;
     original.setAttribute('aria-label',data.name+'，第 '+data.page+' 页，'+(point.line?position+'，':'')+label);

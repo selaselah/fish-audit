@@ -436,9 +436,7 @@ def audit_graph(graph, controls):
               "relations": relations, "evidence": facts, "eligible_citations": references, "procedures": procedures,
               "methods": {key: SOURCES[key] for key in sorted(method_ids)}}
     scope_refs = {ref for f in controls if (scope:=f.get("delivery_scope")) for ref in (*scope["lines"],*scope["bindings"])}
-    roster_refs = {ref for f in controls for ref in f.get("roster", {}).get("lines", ())}
-    if roster_refs:
-        packet["roster_lines"] = {ref: line["quote"] for ref, (_, line, _, _) in payment_roster.line_index(graph).items() if ref in roster_refs}
+    packet.update(payment_roster.expert_sources(graph, controls))
     if "payment_mail" in graph:
         packet["submitted_mail"] = payment_mail.expert_sources(graph)
     if scope_refs:

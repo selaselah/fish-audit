@@ -22,7 +22,7 @@ const PaymentInspection = (() => {
   function expenseSource(owner,className) {
     const {group,fee}=owner;
     const button=action('返回本费用 · '+fee.description,()=>PaymentChat.openExpense(fee.key),className);
-    button.dataset.paymentSource=fee.key;button.title='收款行 '+group.row+' · 费用 '+fee.number;
+    button.dataset.paymentSource=fee.key;button.title='查看'+group.name+'的'+fee.description;
     return button;
   }
   function dateRow(bundle,f) {

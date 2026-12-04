@@ -1162,6 +1162,8 @@ class Store:
         def page_text(doc,page):
             page_row = db.execute("SELECT text FROM pages WHERE case_id=? AND doc=? AND number=?",(case_id,doc,page)).fetchone()
             return page_row[0] if page_row else None
+        def page_layout(doc, page):
+            return stored_page_layout(db,case_id,doc,page)
         instruction_json = row["payment_request"] if "payment_request" in row.keys() else None
         if instruction_json or paper["policy"].get("profile")==payment_instructions.PROFILE:
             try:
@@ -1169,13 +1171,11 @@ class Store:
                 if not instruction:
                     raise ValueError("付款申请原记录缺失。")
                 payment_instructions.verify(paper["graph"],instruction,paper["policy"]["version"],signing=True,
-                                            findings=paper["findings"],read_text=page_text)
+                                            findings=paper["findings"],read_text=page_text,read_layout=page_layout)
                 if not payment_instructions.balanced(instruction):
                     raise ValueError("申请总额与收款行合计不符，请退回更正。")
             except (ValueError,KeyError,TypeError) as error:
                 raise CaseError(str(error),409) from error
-        def page_layout(doc, page):
-            return stored_page_layout(db,case_id,doc,page)
         if (any(f.get("quality_comparison") or f.get("payment_quality") or f.get("reading_caveats") for f in paper["findings"]) or
                 paper["policy"].get("payment_quality") in (payment_quality.FIRST_FORMAT,payment_quality.BASIS_FORMAT,payment_quality.OPEN_FORMAT) and
                 any(f["rule"]=="H02" for f in paper["findings"])):

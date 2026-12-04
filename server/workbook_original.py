@@ -111,7 +111,7 @@ def value_details(kind, value, fmt, epoch):
     return cell
 
 
-def xml_sheet(stream, index, visible, record):
+def xml_sheet(stream, index, visible, record, *, audit_flags=None):
     from zipfile import ZipFile
     from defusedxml import ElementTree as xml
     from openpyxl.styles.numbers import BUILTIN_FORMATS
@@ -137,6 +137,8 @@ def xml_sheet(stream, index, visible, record):
         return result
 
     def rich_text(item):
+        if audit_flags is not None and item.find("{*}r/{*}rPr/{*}strike") is not None:
+            audit_flags.add("含删除线标记")
         return "".join(t.text or "" for t in list(item.findall("{*}t")) + list(item.findall("{*}r/{*}t")))
 
     with ZipFile(stream) as archive:
@@ -144,6 +146,13 @@ def xml_sheet(stream, index, visible, record):
         if (len(parts) > 1500 or len({p.filename for p in parts}) != len(parts)
                 or sum(p.file_size for p in parts) > 32*1024**2 or any(p.file_size > 12*1024**2 for p in parts)):
             raise CaseError("工作簿解包后超出预览范围，可下载原件核对。")
+        if audit_flags is not None:
+            content_types = xml_part(archive, "[Content_Types].xml")
+            types = [p.get("ContentType", "").lower() for p in content_types]
+            if any("macroenabled" in t or "vbaproject" in t for t in types):
+                raise CaseError("请将含宏的清单另存为无宏 XLSX 或 PDF。")
+            if any(any(k in t for k in ("comments", "drawing", "externallink", "oleobject", "pivot", "chartsheet", "revision", "querytable")) for t in types):
+                audit_flags.add("含批注、图形或其他附加内容")
         workbook = next(p for typ,p in relations(archive, "").values() if typ == "officeDocument")
         root = xml_part(archive, workbook)
         paths = relations(archive, workbook)
@@ -160,15 +169,25 @@ def xml_sheet(stream, index, visible, record):
             raise CaseError("工作表过多，可下载原件核对。")
         if not 1 <= index <= len(sheets):
             raise CaseError("找不到该数据工作表。", 404)
+        if audit_flags is not None:
+            if sheets[index-1]["state"] != "visible":
+                audit_flags.add("隐藏工作表")
+            if len({s["name"].casefold() for s in sheets}) != len(sheets):
+                audit_flags.add("工作表名称重复")
         props = root.find("{*}workbookPr")
         epoch = MAC_EPOCH if props is not None and props.get("date1904") in {"1","true"} else WINDOWS_EPOCH
-        styles, numbers = [], dict(BUILTIN_FORMATS)
+        styles, numbers, struck_styles = [], dict(BUILTIN_FORMATS), set()
         for typ, path in paths.values():
             if typ == "styles":
                 styles_root = xml_part(archive, path)
                 for spec in styles_root.findall("{*}numFmts/{*}numFmt"):
                     numbers[int(spec.attrib["numFmtId"])] = spec.attrib["formatCode"]
-                styles = [int(s.get("numFmtId", 0)) for s in styles_root.findall("{*}cellXfs/{*}xf")]
+                formats = styles_root.findall("{*}cellXfs/{*}xf")
+                styles = [int(s.get("numFmtId", 0)) for s in formats]
+                if audit_flags is not None:
+                    struck_fonts = {i for i,f in enumerate(styles_root.findall("{*}fonts/{*}font"))
+                                    if f.find("{*}strike") is not None and f.find("{*}strike").get("val") not in {"0","false"}}
+                    struck_styles = {i for i,s in enumerate(formats) if int(s.get("fontId", 0)) in struck_fonts}
         shared_cells = {}
         height = width = last_row = 0
         with archive.open(files[index-1]) as src:
@@ -179,11 +198,22 @@ def xml_sheet(stream, index, visible, record):
                 raise ValueError
             in_data = False
             for event, node in parser:
+                if audit_flags is not None and event == "start":
+                    tag = node.tag.removeprefix(namespace)
+                    if tag in {"row", "col"} and (node.get("hidden") in {"1", "true"} or
+                            node.get("width") in {"0", "0.0"} or node.get("ht") in {"0", "0.0"}):
+                        audit_flags.add("含隐藏行列")
+                    if (tag == "sheetFormatPr" and node.get("zeroHeight") in {"1", "true"} or
+                            tag in {"filterColumn", "mergeCell", "conditionalFormatting", "drawing", "oleObject", "extLst"}):
+                        audit_flags.add("含筛选、合并或特殊显示")
                 if node.tag == namespace+"sheetData":
                     in_data = event == "start"
                 if event != "end" or not in_data or node.tag != namespace+"row":
                     continue
-                last_row, last_col = int(node.get("r", last_row+1)), 0
+                row_number = int(node.get("r", last_row+1))
+                if audit_flags is not None and row_number <= last_row:
+                    raise CaseError("工作表中的行号重复或顺序异常，请核对原件。")
+                last_row, last_col = row_number, 0
                 for item in node.findall(namespace+"c"):
                     r, c = coordinate(item.attrib["r"]) if "r" in item.attrib else (last_row, last_col+1)
                     if r != last_row or c <= last_col or c > 16384 or not 1 <= r <= 1048576:
@@ -207,6 +237,8 @@ def xml_sheet(stream, index, visible, record):
                     style = int(item.get("s", 0))
                     if style < 0 or style and style >= len(styles):
                         raise ValueError
+                    if audit_flags is not None and style in struck_styles:
+                        audit_flags.add("含删除线标记")
                     fmt = numbers.get(styles[style]) if styles else None
                     cell = value_details(kind, raw, fmt, epoch)
                     if f is not None:
@@ -214,6 +246,8 @@ def xml_sheet(stream, index, visible, record):
                         cell["formula_type"] = f.get("t", "normal")
                         cell["formula_group"] = f.get("si")
                         cell["formula_range"] = f.get("ref")
+                        if audit_flags is not None and (f.get("t", "normal") != "normal" or f.get("ref")):
+                            audit_flags.add("含数组或共享公式")
                     if shared_index is None:
                         record(r,c,cell)
                     else:
