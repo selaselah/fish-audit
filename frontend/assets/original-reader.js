@@ -49,6 +49,7 @@ const OriginalReader = (() => {
     const root = base(), revision = state.bundle?.rev, graph = state.bundle?.report.graph;
     const pages = pageNumbers(item,graph);
     const selections = new Map();
+    const readingMode={text:!!anchor?.transcript};
     const pinned = revision ? '?rev='+revision : '';
     const url = (page, thumbnail=false)=>root+'/documents/'+item.id+'/pages/'+page+(thumbnail?'/thumbnail':'')+pinned;
     const editable = canReviewCurrentPaper();
@@ -65,7 +66,7 @@ const OriginalReader = (() => {
       request = new AbortController();
       at = page;
       if (!selections.has(page)) selections.set(page,new Set());
-      renderOriginalPage(item, page, page===first?anchor:{}, selections.get(page), url(page), request.signal);
+      renderOriginalPage(item, page, page===first?anchor:{}, selections.get(page), url(page), request.signal,readingMode);
     }
     show(first);
     if (pages.length<2 || !pages.includes(first)) return;

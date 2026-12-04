@@ -6,6 +6,7 @@ import re
 import payment_amendments
 import payment_execution
 import payment_field_history
+import payment_transcript
 import payment_review_log
 import payment_invoice_review
 import payment_review_sources
@@ -94,6 +95,7 @@ def check_context(value):
             raise CaseError("请选择走查所指的合同。",400)
     if screen == "case":
         patterns.update(payment_invoice_review.LINK_FIELDS)
+        patterns.update(payment_transcript.LINK_FIELDS)
         patterns.update(case_id=r"[a-f0-9]{32}", tab=r"report|evidence|graph|activity|reviewlog", doc=r"d[0-9]{2,8}", payrow=payment_rows.ROW_KEY,
                         expense=EXPENSE_ID, expense_rule=EXPENSE_RULE,quality_tab=r"attention|rules|guidance",quality_fee=EXPENSE_ID,
                         receipt_mark=r"[1-9][0-9]{0,15}",receipt_finding=r"F14-[1-9][0-9]{0,7}",receipt_fee=EXPENSE_ID,receipt_basis=r"[a-f0-9]{64}",
@@ -139,6 +141,11 @@ def check_context(value):
     if payment_invoice_review.LINK_FIELDS.keys() & result.keys():
         if set(result)-{"target"}!={"screen","case_id","rev",*payment_invoice_review.LINK_FIELDS}:
             raise CaseError("请选择同版费用检查的票号原行。",400)
+    transcript_link=bool(payment_transcript.LINK_FIELDS.keys() & result.keys())
+    if transcript_link:
+        if (not result.get("rev") or not payment_transcript.valid_link(result)
+                or set(result)-{"screen","case_id","rev","target",*payment_transcript.LINK_FIELDS,*payment_transcript.RETURN_FIELDS}):
+            raise CaseError("请选择同一版付款附件的文字稿位置。",400)
     if {"receipt_mark","receipt_finding","receipt_fee","receipt_basis"}.intersection(result):
         fields={"screen","case_id","rev","payrow","receipt_mark","receipt_finding","receipt_fee","receipt_basis"}
         if not fields.issubset(result) or set(result)-fields-{"target"} or result["receipt_fee"].split("/")[2]!=result["payrow"]:
@@ -147,7 +154,7 @@ def check_context(value):
         required={"screen","case_id","rev","field_history","history_basis"}
         if not required.issubset(result) or set(result)-required-{"target","history_scope"}:
             raise CaseError("请选择同一版底稿及其字段更正记录。",400)
-    if {"quality_tab","quality_fee","quality_report","report_section"}.intersection(result):
+    if {"quality_tab","quality_fee","quality_report","report_section"}.intersection(result) and not transcript_link:
         report="quality_report" in result
         fields={"quality_report","report_section"} if report else {"quality_tab","quality_fee","payrow"}
         if (not result.get("rev") or set(result)-fields-{"screen","case_id","rev","target"} or
@@ -587,11 +594,20 @@ def save_note(store, workspace, author, role, data, *, local_employee_owner=None
                 payment_review_log.saved_mark(db,store.files/context["case_id"],paper,finding,context["receipt_fee"],int(context["receipt_mark"]),workspace)
         if "field_history" in context:
             payment_field_history.history(store,context["case_id"],context["rev"],context["field_history"],context["history_basis"],context.get("history_scope"))
+        if "transcript_doc" in context:
+            if role=="employee" or local_employee_owner is not None:
+                raise CaseError("付款附件文字稿意见需要财务身份。",403)
+            row=context.get("payrow")
+            scope=context.get("quality_fee") or (row and "payment/recipient/"+row)
+            item=payment_transcript.transcript(store,context["case_id"],context["rev"],context["transcript_doc"],
+                                               context["transcript_basis"],int(context["transcript_page"]),scope)
+            if "transcript_at" in context and not payment_transcript.has_anchor(item["pages"][0],context["transcript_at"]):
+                raise CaseError("文字稿未留存所选行或读数。",404)
         if "invoice_finding" in context:
             result,_=payment_invoice_review.resolve(store,context["case_id"],context["rev"],payment_invoice_review.link_params(context))
             if result["kind"]!="located":
                 raise CaseError("这版费用检查未能定位票号原行。",404)
-        if "quality_tab" in context or "quality_report" in context:
+        if ("quality_tab" in context or "quality_report" in context) and "transcript_doc" not in context:
             issued=store.report(context["case_id"],context["rev"])
             payment=issued["report"]["graph"].get("payment_request")
             if not payment or "quality_report" in context and context["quality_report"]!=issued["sha256"]:

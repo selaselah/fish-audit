@@ -1,9 +1,9 @@
 // Keep the submitted payment, the original page and the human decision accessible on every workpaper tab.
 const PaymentReviewDesk = (() => {
-  let sourceKey, outcomeKey, stream, selectPage, fields, selectedReceipt, activeExpense;
+  let sourceKey, outcomeKey, stream, transcript, selectPage, fields, selectedReceipt, activeExpense;
 
   function clear() {
-    stream?.dispose();stream=null;selectPage=null;fields=null;sourceKey=null;outcomeKey=null;
+    stream?.dispose();stream=null;transcript?.dispose();transcript=null;selectPage=null;fields=null;sourceKey=null;outcomeKey=null;
     selectedReceipt=null;activeExpense=null;
     const info=$('#payment-information');
     if (info.closest('#payment-original')) $('#payment-original').after(info);
@@ -23,12 +23,13 @@ const PaymentReviewDesk = (() => {
     const markedPage=mark && mark.doc+'/p'+mark.page;
     const key=JSON.stringify([detail.id,bundle?.sha256,scope?.key,desk,receipt?.entry?.seq,submission?.point.seq,canReviewCurrentPaper(),bundle?null:detail.documents.map(d=>[d.id,d.pages,d.sha256])]);
     if (key===sourceKey) return;
-    sourceKey=key;stream?.dispose();stream=null;selectPage=null;delete panel.dataset.reviewPage;delete panel.dataset.reviewFact;
+    sourceKey=key;stream?.dispose();stream=null;transcript?.dispose();transcript=null;selectPage=null;delete panel.dataset.reviewPage;delete panel.dataset.reviewFact;
     const info=$('#payment-information');info.hidden=!desk;info.replaceChildren();
     if (!desk && panel.contains(info)) panel.after(info);
     fields=desk?PaymentDocuments.panel(bundle,detail,scope,(doc,page,fact)=>{
       selectPage?.(doc+'/p'+page,fact,true);
-      viewport.focus({preventScroll:true});viewport.scrollIntoView({block:'nearest'});
+      const reader=transcript?.isText()?transcript.pane:viewport;
+      reader.focus({preventScroll:true});reader.scrollIntoView({block:'nearest'});
     },{workbench:true,receiptEntry:receipt?.entry,submission}):null;
     if (fields) info.append(fields.root);
     const docs=(graph?.documents || detail.documents).filter(d=>!scope || scope.pages.has(d.id) || mark?.doc===d.id || submittedDoc===d.id);
@@ -55,7 +56,8 @@ const PaymentReviewDesk = (() => {
     const position=el('output');position.id='payment-original-page';position.setAttribute('aria-label','当前原件页码');
     const zoom=action('',()=>{
       const current=options.get(panel.dataset.reviewPage);
-      if (current) openPage(current.doc.id,current.page,panel.dataset.reviewFact);
+      if (current && transcript?.isText()) OriginalReader.open(current.doc,current.page,{transcript:true,transcriptAt:transcript.position()});
+      else if (current) openPage(current.doc.id,current.page,panel.dataset.reviewFact);
     },'original-zoom-label');
     zoom.append(glyph('arrows-angle-expand'),el('span','放大原页'));zoom.title='放大原页';
     const name=el('h3','原页预览');
@@ -73,7 +75,23 @@ const PaymentReviewDesk = (() => {
       if (scope) message.append(PaymentRows.wholeButton());
       frame.hidden=true;return;
     }
-    let selectedFile;
+    let selectedFile,selectedRects=[];
+    if(bundle) {
+      transcript=PaymentTranscript.create(bundle,{
+        onMode(text) {
+          viewport.hidden=text;preview.classList.toggle('reading-transcript',text);
+          if(!text && panel.dataset.reviewPage) stream.show(panel.dataset.reviewPage,selectedRects);
+        },
+        onOriginal({fact,rects,line}) {
+          const field=fact && graphIndex(graph).facts.get(fact);
+          if(field && (!scope || scope.refs.has(fact))) select(panel.dataset.reviewPage,field);
+          else select(panel.dataset.reviewPage,null,false,false,line?{rawLine:line,rects,option:'原件文字层 · 第 '+line+' 行'}:null);
+          selectedRects=rects;stream.show(panel.dataset.reviewPage,rects);viewport.focus({preventScroll:true});
+        },
+        onPage:(doc,n)=>select(doc+'/p'+n,null,true)
+      });
+      frame.append(transcript.pane);preview.append(transcript.controls);
+    }
     function select(ref,fact=null,pin=false,fromScroll=false,invoice=null) {
       if (!options.has(ref) || fact && (ref!==fact.doc+'/p'+fact.page || scope && !scope.refs.has(fact.id))) return;
       const {doc,page}=options.get(ref), file=files.get(doc.id);
@@ -101,8 +119,12 @@ const PaymentReviewDesk = (() => {
       }
       if(nominated) message.textContent='员工补件 · '+PaymentReceiptMarks.names[submission.point.visual.purpose];
       const rects=line?.rects || invoice?.rects || (visual?[mark.region.map(v=>v/10000)]:[]);
-      if (!fromScroll) stream.show(ref,rects);
-      else stream.highlight(rects);
+      selectedRects=rects;
+      transcript?.setPage(doc,page,PaymentTranscript.keyFor(fact,invoice?.rawLine),file.pages);
+      if(!transcript?.isText()) {
+        if (!fromScroll) stream.show(ref,rects);
+        else stream.highlight(rects);
+      }
       if (pin && bundle && ordinary(doc.id,page)) {
         PaymentRows.pinTab(state.tab,fact?.id || ref);
         if (state.tab==='evidence' && !fromScroll) renderCase(true);

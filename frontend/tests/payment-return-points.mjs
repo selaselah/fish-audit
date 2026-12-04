@@ -51,6 +51,10 @@ export async function checkReturnPoints(ctx,fixture) {
     await wait(q(dlg+' .receipt-mark-paper')+'?.dataset.region==='+js(region.join(',')),'exact hand-marked area');
   }
   const id=await submitPayment(ctx,{...fixture,localEmployee:!wid}),card=await openFee(id);
+  if(process.argv.includes('--transcript')) {
+    const {checkPrintedTranscript}=await import('./payment-transcript.mjs');
+    await checkPrintedTranscript(ctx);await openFee(id);
+  }
   await click(card+' [data-receipt-reader]');
   const quantity=await printed('历史项目空间迁移','请提交 12 个迁移项目的实际交付清单。');
   await click('[data-mark-next]');const date=await printed('验收日期','核过验收日期，本次无需员工另行说明。');
@@ -113,6 +117,10 @@ export async function checkReturnPoints(ctx,fixture) {
   await wait(q('#reimbursements .claim-secondary-link')+'?.getClientRects().length','employee home after submitting the supplement');
   assert.equal(await evaluate('!!'+q(notice)),false);
   await login('auditor');await openFee(child);
+  if(process.argv.includes('--transcript')) {
+    const {checkScannedTranscript}=await import('./payment-transcript.mjs');
+    await checkScannedTranscript(ctx,quantity);await openFee(child);
+  }
   const change=await evaluate('state.bundle.report.supplement');
   assert.deepEqual(change.point_replies.map(r=>[r.entry,r.note,r.attachment.doc]),[[quantity,reply1,'d03'],[signer,reply2,'d02']]);
   assert.equal(change.point_replies[0].attachment.sha256,createHash('sha256').update(await readFile(fixture.replacement)).digest('hex'));

@@ -36,6 +36,7 @@ import payment_receipt_marks
 from original_preview import VisualPage
 import payment_inspection_report
 import payment_field_history
+import payment_transcript
 import payment_invoice_review
 import payment_review_sources
 from original_files import save_original, text_field, verified_download, verified_stream
@@ -351,7 +352,8 @@ def create_app(store, worker):
                     or not re.fullmatch(r"[a-f0-9]{64}",request.args["receipt_basis"]) or not re.fullmatch(r"[1-9][0-9]{0,15}",request.args["receipt_mark"])):
                 raise CaseError("请选择同一版费用验收的核图记录。",400)
             args.update(request.args.to_dict())
-        if {"quality_tab","quality_fee"}.intersection(request.args):
+        transcript_link=bool(payment_transcript.LINK_FIELDS.keys() & request.args.keys())
+        if {"quality_tab","quality_fee"}.intersection(request.args) and not transcript_link:
             fee=EXPENSE_ID.fullmatch(request.args.get("quality_fee",""))
             if (set(request.args)-{"rev","payrow","quality_tab","quality_fee"} or "rev" not in args
                     or request.args.get("quality_tab") not in ("attention","rules","guidance")
@@ -365,6 +367,11 @@ def create_app(store, worker):
                     or set(request.args)-{"rev","quality_report","report_section"}
                     or any(len(request.args.getlist(k))!=1 for k in request.args)):
                 raise CaseError("请选择固定底稿的付款审核报告与章节。",400)
+            args.update(request.args.to_dict())
+        if transcript_link:
+            if ("rev" not in args or set(request.args)-{"rev",*payment_transcript.LINK_FIELDS,*payment_transcript.RETURN_FIELDS}
+                    or any(len(request.args.getlist(k))!=1 for k in request.args) or not payment_transcript.valid_link(request.args)):
+                raise CaseError("请选择同一版本的付款附件文字稿及原页。",400)
             args.update(request.args.to_dict())
         if {"field_history","history_basis","history_scope"}.intersection(request.args):
             if (set(request.args)-{"history_scope"}!={"rev","field_history","history_basis"} or any(len(request.args.getlist(k))!=1 for k in request.args)
@@ -726,6 +733,24 @@ def create_app(store, worker):
     @business.get("/cases/<case_id>/reports/<int:rev>/inspection-report")
     def inspection_report(case_id,rev):
         return payment_inspection_report.response(store,case_id,rev)
+
+    @business.get("/cases/<case_id>/reports/<int:rev>/documents/<doc>/transcript")
+    def attachment_transcript(case_id,rev,doc):
+        args=request.args
+        if (not re.fullmatch(r"d[0-9]{2,8}",doc) or set(args)-{"basis","page","format","download"}
+                or any(len(args.getlist(k))!=1 for k in args) or not re.fullmatch(r"[a-f0-9]{64}",args.get("basis",""))
+                or "page" in args and not re.fullmatch(r"[1-9][0-9]{0,7}",args["page"])
+                or args.get("format","json") not in {"json","markdown"} or args.get("download","1")!="1"
+                or "page" not in args and "download" not in args):
+            raise CaseError("请指定付款底稿摘要、物理页或整份下载。",400)
+        page=int(args["page"]) if "page" in args else None
+        data=payment_transcript.transcript(store,case_id,rev,doc,args["basis"],page)
+        if "download" in args or args.get("format")=="markdown":
+            body=payment_transcript.markdown(data).encode()
+            suffix=f"-第{page}页" if page else ""
+            return send_file(BytesIO(body),mimetype="text/markdown",as_attachment="download" in args,
+                             download_name=f'{Path(data["name"]).stem}-R{rev}{suffix}-文字稿.md')
+        return jsonify(data)
 
     @business.get("/cases/<case_id>/reports/<int:rev>/field-history")
     def payment_field_versions(case_id,rev):

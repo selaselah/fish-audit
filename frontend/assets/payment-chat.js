@@ -92,6 +92,7 @@ const PaymentChat = (() => {
     return ctx.index.nodes.get(page.ref)?.layer==='text' && !MandateOriginals.images.has(ctx.index.documents.get(page.doc)?.ext);
   }
   function originalLink(ctx,page,{ref,fact},includePage,readerRow,heldLine,periodFinding) {
+    const transcriptAt=PaymentTranscript.keyFor(fact);
     if (readerRow && !nativePage(ctx,page)) {ref=page.ref;fact=null;heldLine=null;}
     let params;
     if (heldLine) params={period_finding:periodFinding,walktab:'report',walkdoc:page.doc,walkpage:page.number,walkline:heldLine};
@@ -107,7 +108,7 @@ const PaymentChat = (() => {
         state.openedCitation=target;PaymentInspection.openPeriodLine(bound);return true;
       }
       PaymentReviewDesk.followInspection(fact,{doc:ctx.index.documents.get(page.doc),page:page.number});
-      openPage(page.doc,page.number,fact?.id);
+      OriginalReader.open(ctx.index.documents.get(page.doc),page.number,{highlight:fact?.id,transcriptAt});
       return true;
     }:undefined);
     if (readerRow) {link.setAttribute('aria-haspopup','dialog');link.setAttribute('aria-controls','page-dialog');}
@@ -885,6 +886,13 @@ const PaymentChat = (() => {
     PaymentInspectionReport.follow(ctx);
     PaymentFieldHistory.follow(ctx.bundle);
   }
-  return {render,clear,openInspection,openExpense,inspectField,
+  function readingScope(bundle) {
+    const row=PaymentRows.scope()?.key;
+    if(!row || !/^(?:[1-9]\d?|100)$/.test(row) || bundle.sha256!==current?.bundle?.sha256) return {};
+    const queue=current.queue,fee=PaymentInspection.expense(bundle,queue.source?.expense || queue.expense,row);
+    const tab=['rules','attention','guidance'].includes(queue.section)?queue.section:null;
+    return {payrow:row,...(tab || fee?{quality_tab:tab || 'rules'}:{}),...(fee?{quality_fee:fee.fee.key}:{})};
+  }
+  return {render,clear,openInspection,openExpense,inspectField,readingScope,
     closeInspectionDrawer:()=>{if ($('#payment-chat-drawer').open) closeDrawer();}};
 })();

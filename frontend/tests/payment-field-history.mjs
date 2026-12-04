@@ -19,6 +19,10 @@ export async function checkFieldHistory(ctx,id,wid) {
   await size(ctx,1440);
   await visit({rev:2,walktab:'report',preview:invoice.id});
   await wait(q(field(invoice.id)+' .field-history-open')+'?.getClientRects().length','history on the structured invoice field');
+  if(process.argv.includes('--transcript')) {
+    const {checkCorrectedTranscript}=await import('./payment-transcript.mjs');
+    await checkCorrectedTranscript(ctx,invoice,second);
+  }
   await click(field(invoice.id)+' .field-history-open');await ready(invoice.id,second);
   const cards=await evaluate('[...document.querySelectorAll(".field-history-value strong")].map(s=>s.textContent)');
   assert.deepEqual(cards,[invoice.original_candidate.value,invoice.value]);

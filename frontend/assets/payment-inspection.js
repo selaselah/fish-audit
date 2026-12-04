@@ -270,7 +270,8 @@ const PaymentInspection = (() => {
     }
     const fee=params.get('quality_fee'),tab=params.get('quality_tab');
     const valid=params.get('rev')===String(ctx.rev) && Object.hasOwn(sections,tab) &&
-      [...params.keys()].every(k=>['rev','payrow','quality_tab','quality_fee'].includes(k) && params.getAll(k).length===1) &&
+      (params.has('transcript_doc')?PaymentTranscript.validLink(ctx.bundle,params):
+        [...params.keys()].every(k=>['rev','payrow','quality_tab','quality_fee'].includes(k) && params.getAll(k).length===1)) &&
       (!params.has('payrow') || row===params.get('payrow')) && (!params.has('quality_fee') || !!row && !!expense(ctx.bundle,fee,row));
     Object.assign(ctx.queue,{invalid:!valid,section:valid?tab:'attention',expense:valid?fee:null,whole:false,source:null,filter:'',status:'',limit:12});
     ctx.inspectionKey=null;

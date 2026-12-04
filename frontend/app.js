@@ -185,7 +185,7 @@ function openPage(docId, pageNumber, highlight, lineHint, registerPair, rawRef) 
   if (item) OriginalReader.open(item,pageNumber,{highlight,lineHint,registerPair,rawRef});
 }
 
-function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,rawRef,printedSource,walkPoint,periodLine}, selected, pageUrl, signal) {
+function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,rawRef,printedSource,walkPoint,periodLine,transcriptAt}, selected, pageUrl, signal,readingMode) {
   const docId = item.id;
   const image = el('img', '', 'page-image');
   image.alt = item.name + ' 第 ' + pageNumber + ' 页';
@@ -263,7 +263,7 @@ function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,r
     .filter(h=>h.doc===docId && h.page===pageNumber && h.lines?.length).map(h=>[h.fact,h]));
   const editable = canReviewCurrentPaper();
   const reviewedParties=PartyReadings.onPage(state.bundle?.report,docId,pageNumber);
-  let focusRow, annotations;
+  let focusRow, annotations,transcript;
   function setZoom(index) {
     zoom = Math.max(0,Math.min(index,levels.length-1));
     sheet.style.width=levels[zoom]+'%';
@@ -311,6 +311,7 @@ function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,r
     annotations?.sync(ref);
     comparison?.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.pairRef===ref)));
     markPageRects(overlay,fact?.source_line?.rects || raw?.rects || []);
+    transcript?.anchor(PaymentTranscript.keyFor(fact,raw?.rawLine),true);
     for (const row of right.querySelectorAll('.evidence-row')) {
       const rowRef = row.dataset.fact || row.dataset.sourceRef;
       row.classList.toggle('located', Boolean(ref) && rowRef === ref);
@@ -338,6 +339,7 @@ function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,r
     showAllFacts = !fact && !raw;
     right.classList.toggle('quote-index',showAllFacts);
     if (showAllFacts) {
+      if(fieldPicker) fieldPicker.value='';
       annotations?.sync('');
       comparison?.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed','false'));
       markPageRects(overlay,[]);
@@ -716,15 +718,38 @@ function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,r
     pane.focus({preventScroll:true});
     (target || pane).scrollIntoView({block:'center'});
   };
-  const originalButton = action('看原页', () => jumpTo(left,overlay.querySelector('rect')));
+  const originalButton = action('看原页', () => {transcript?.mode(false);jumpTo(left,overlay.querySelector('rect'));});
   const quotesButton = action('看引文', () => jumpTo(right,right.querySelector('.located')));
   originalButton.setAttribute('aria-controls',left.id); quotesButton.setAttribute('aria-controls',right.id);
   const pageView = box('page-view', left, right);
   pageView.dataset.doc = docId; pageView.dataset.page = String(pageNumber);
   if (paper) { pageView.dataset.caseId=paper.case_id; pageView.dataset.rev=String(state.bundle.rev); }
   if (lineHint) pageView.dataset.line = String(lineHint);
-  $('#page-content').replaceChildren(box('viewer-nav', originalButton, quotesButton), pageView);
+  const viewerNav=box('viewer-nav', originalButton, quotesButton);
+  $('#page-content').replaceChildren(viewerNav, pageView);
   if (!$('#page-dialog').open) $('#page-dialog').showModal();
+  if(paper?.graph.payment_request) {
+    transcript=PaymentTranscript.create(state.bundle,{
+      onMode(text) {readingMode.text=text;tools.hidden=text;canvas.hidden=text;if(!text) revealPageMark();},
+      onOriginal({fact,rects,line}) {
+        selectReference(fact || '',false);markPageRects(overlay,rects);
+        if(line) pageView.dataset.line=String(line);else delete pageView.dataset.line;
+        revealPageMark();canvas.focus({preventScroll:true});
+      }
+    });
+    const compact=matchMedia('(max-width:760px)');
+    function placeMode() {
+      if(compact.matches) {originalButton.remove();viewerNav.prepend(transcript.controls);}
+      else {left.prepend(transcript.controls);viewerNav.prepend(originalButton);}
+    }
+    placeMode();compact.addEventListener('change',placeMode,{signal});
+    for(const button of transcript.controls.querySelectorAll('button')) button.setAttribute('aria-controls',left.id);
+    transcript.controls.addEventListener('click',()=>{if(compact.matches) jumpTo(left,transcript.isText()?transcript.pane:canvas);});
+    canvas.after(transcript.pane);
+    transcript.setPage(item,pageNumber,transcriptAt || PaymentTranscript.keyFor(pageFacts.find(f=>f.id===highlight),lineHint));
+    transcript.mode(readingMode.text);
+    signal.addEventListener('abort',()=>transcript.dispose(),{once:true});
+  }
   load();
   if (focusRow) {
     const fact=pageFacts.find(f=>f.id===highlight);
@@ -1912,6 +1937,11 @@ async function refresh() {
             message.textContent='这版费用检查未引用该收款行的原文位置。';message.hidden=false;
             if (!message.isConnected) $('#case-panel').prepend(message);
           }
+        }
+      } else if (route.params.has('transcript_doc')) {
+        if(state.openedCitation!==location.hash) {
+          state.openedCitation=location.hash;
+          if(!PaymentTranscript.follow(state.bundle,route.params)) alertText(new Error('该文字稿位置与当前付款底稿不符。'));
         }
       } else if (route.params.has('receipt_mark')) {
         if(state.openedCitation!==location.hash) {

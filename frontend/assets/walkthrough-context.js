@@ -58,6 +58,8 @@ export function captureContext(owner, element, pagePoint) {
     const mark=PaymentReceiptMarks.feedback();if(mark) return mark;
   }
   if(context.screen==='case' && !pagePoint) {
+    const transcript=PaymentTranscript.feedback(owner,element);
+    if(transcript) return transcript;
     const original=PaymentInvoiceReview.walkthrough(owner,element);
     if(original) return original;
   }
@@ -457,6 +459,8 @@ function capturePosition(owner, element, pagePoint) {
   return context;
 }
 export function describeContext(c) {
+  if(c.transcript_doc) return 'R'+c.rev+' · '+(c.target || c.transcript_doc+' 第 '+c.transcript_page+' 页文字稿')+
+    (c.transcript_at?.startsWith('l')?' · 原文第 '+c.transcript_at.slice(1)+' 行':c.transcript_at?.startsWith('c')?' · 人工更正':c.transcript_at?' · 模型初读':'');
   if(c.receipt_mark) return '验收选区 · 收款行 '+c.payrow+' · 费用 '+c.receipt_fee.split('/').at(-1)+' · R'+c.rev;
   if(c.invoice_finding) return 'R'+c.rev+' · 收款行 '+c.invoice_fee.split('/')[2]+' · 费用 '+c.invoice_fee.split('/')[3]+' · '+c.invoice_finding+' · '+(c.target || '票号原行');
   const screen = c.screen==='case' ? screens.case+' '+c.case_id.slice(0,8) : screens[c.screen];
@@ -532,7 +536,7 @@ export function returnUrl(c, workspace) {
   if (c.rev) query.set('rev', c.rev);
   if (c.rev && c.payrow) query.set('payrow',c.payrow);
   for(const key of ['receipt_mark','receipt_fee','receipt_finding','receipt_basis','quality_tab','quality_fee','quality_report','report_section','field_history','history_basis','history_scope',
-    'invoice_finding','invoice_fee','invoice_basis','invoice_tab']) if(c[key]) query.set(key,c[key]);
+    'invoice_finding','invoice_fee','invoice_basis','invoice_tab','transcript_doc','transcript_page','transcript_basis','transcript_at']) if(c[key]) query.set(key,c[key]);
   if (c.expense) query.set('expense',c.expense);
   if (c.expense_rule) query.set('expense_rule',c.expense_rule);
   if (c.tab) query.set('walktab', c.tab);
