@@ -86,7 +86,8 @@ const fieldHistory=(itemized || itemizedTeam) && process.argv.includes('--correc
 const servicePeriod=(itemized || itemizedTeam) && process.argv.includes('--service-period');
 const plannedDate=(itemized || itemizedTeam) && process.argv.includes('--planned-date');
 const feeCategory=(itemized || itemizedTeam) && process.argv.includes('--fee-category');
-const fixtureMode=feeCategory?'--fee-category':plannedDate?'--planned-date':servicePeriod?'--service-period':null;
+const invoiceNumber=(itemized || itemizedTeam) && process.argv.includes('--invoice-number-review');
+const fixtureMode=invoiceNumber?'--invoice-number-review':feeCategory?'--fee-category':plannedDate?'--planned-date':servicePeriod?'--service-period':null;
 const periodFixtureEnv=fixtureMode?{OPENAI_API_KEY:'offline-regression',PYTHONDONTWRITEBYTECODE:'1',AUDIT_DATA_DIR:join(scratch,'data')}:{};
 const walkthroughTeam=process.argv.includes('--walkthrough-team');
 const publicPurchase=process.argv.includes('--public-purchase-preview');
@@ -332,6 +333,9 @@ try {
     assert.ok(!seeded && !['8000','8010'].includes(new URL(root).port));
     const {checkCompanySystems}=await import('./company-systems.mjs');
     await checkCompanySystems({root,call,evaluate,wait},companyTeam);
+  } else if (invoiceNumber) {
+    const {checkInvoiceNumber}=await import('./payment-invoice-review.mjs');
+    await checkInvoiceNumber({root,call,evaluate,wait,scratch},itemizedCase);
   } else if (feeCategory) {
     const {checkCategories}=await import('./payment-categories.mjs');
     await checkCategories({root,call,evaluate,wait,scratch},itemizedCase);

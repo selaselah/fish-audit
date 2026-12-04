@@ -758,7 +758,7 @@ const PaymentChat = (() => {
       branch.firstElementChild.focus({preventScroll:true});branch.scrollIntoView({block:'nearest'});
     }
   }
-  function openInspection(finding,feeKey=null) {
+  function openInspection(finding,feeKey=null,preferredTab=null) {
     const ctx=current;
     if (!ctx?.bundle || ctx.bundle.sha256!==state.bundle?.sha256 || !ctx.findings.has(finding.id)) return false;
     const reviewed=ctx.bundle.review_log?.states[finding.id]?.action==='review';
@@ -770,7 +770,7 @@ const PaymentChat = (() => {
       PaymentRows.reveal(owner.group.row);queue.expense=owner.fee.key;
     } else queue.expense=null;
     queue.filter=reviewed?'reviewed':finding.status==='ok'?'all':'pending';
-    queue.section=finding.status==='ok'?'rules':'attention';queue.invalid=false;
+    queue.section=finding.status==='ok' || preferredTab==='rules'?'rules':preferredTab==='guidance'?'guidance':'attention';queue.invalid=false;
     const rowScope=PaymentRows.scope();
     if (rowScope && !rowScope.checks.has(finding.id)) {
       if(ctx.bundle.report.graph.payment_request) {
@@ -782,7 +782,9 @@ const PaymentChat = (() => {
     const items=[...ctx.findings.values()],order=[...priorityFindings(items),...items.filter(f=>f.status==='ok')];
     queue.limit=Math.max(12,order.findIndex(f=>f.id===finding.id)+1);
     redrawInspection(ctx);
-    const head=$('#chat-inspection [data-chat-finding="'+CSS.escape(finding.id)+'"] > summary');
+    const guide=queue.section==='guidance' && $('#quality-panel [data-guide-ids~="'+CSS.escape(finding.id)+'"]');
+    if(guide) guide.open=true;
+    const head=guide?guide.firstElementChild:$('#chat-inspection [data-chat-finding="'+CSS.escape(finding.id)+'"] > summary');
     if(!head) return false;
     if(feeKey || Team.route().params.has('quality_tab')) PaymentInspection.pin(ctx,queue.section,queue.expense);
     head.focus({preventScroll:true});head.scrollIntoView({block:'nearest'});

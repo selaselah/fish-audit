@@ -1567,7 +1567,7 @@ class Store:
         except (KeyError, ValueError, TypeError) as exc:
             raise CaseError("人工核图依据与当时的底稿或原页不符，已停止建图。",409) from exc
 
-    def amend(self, case_id, revision, reviewer, note, target, doc, page, field, value, quote, region, actor=None):
+    def amend(self, case_id, revision, reviewer, note, target, doc, page, field, value, quote, region, actor=None, *, invoice_sources=None):
         sources = self.check_field_sources(case_id,revision,[target] if target is not None else None,(doc,page),actor)
         with self.connect(True) as db:
             workspace = authorize_case_write(db, case_id, actor)
@@ -1575,6 +1575,8 @@ class Store:
             case = db.execute("SELECT status,rev FROM cases WHERE id=?", (case_id,)).fetchone()
             if not case or case["status"] != "ready" or case["rev"] != revision:
                 raise CaseError("请对当前待验收底稿进行更正或补录。", 409)
+            if invoice_sources:
+                invoice_sources.guard(db)
             sources.guard(db)
             receipt = sources.receipt(doc,page,"add" if target is None else "correct")
             if target is None:

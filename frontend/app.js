@@ -601,10 +601,11 @@ function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,r
     const held=gap.quality==='service_period_hold';
     const timingRow=timingRefs.find(r=>r.rawLine===gap.line);
     const raw = !held && rawLines.find(source => source.rawLine === gap.line);
-    const heading=held?'服务期间待核条款':contractRefs.includes(raw) || ['acceptance_clock_source','signer_date_source','payment_execution_source','batch_stamp_source','advance_guarantee_source','warranty_date_source','inspection_use_source','installment_count_source','contract_form_source','measurement_number_source','delivery_register_source','inspection_report_source','payment_expense_line'].includes(raw?.quality)
+    const heading=held?'服务期间待核条款':contractRefs.includes(raw) || ['acceptance_clock_source','signer_date_source','payment_execution_source','batch_stamp_source','advance_guarantee_source','warranty_date_source','inspection_use_source','installment_count_source','contract_form_source','measurement_number_source','delivery_register_source','inspection_report_source','payment_expense_line','invoice_number_line'].includes(raw?.quality)
       ? raw.label : timingRow?.label || (gap.quality==='register_reference'?'复验附注':gap.quality==='measurement_precision'?'测量精度说明':label);
-    const quote=['batch_stamp_source','advance_guarantee_source','warranty_date_source','inspection_use_source','delivery_register_source','inspection_report_source','payment_expense_line'].includes(raw?.quality)?raw.quote:gap.quote;
+    const quote=['batch_stamp_source','advance_guarantee_source','warranty_date_source','inspection_use_source','delivery_register_source','inspection_report_source','payment_expense_line','invoice_number_line'].includes(raw?.quality)?raw.quote:gap.quote;
     const section = box('evidence-row',el('h4',heading+' · 第 '+gap.line+' 行'),el('blockquote',quote));
+    if (raw?.invoiceReview) PaymentInvoiceReview.register(section,raw.invoiceReview);
     if (raw?.quality==='installment_count_source') section.append(el('small','模型摘录（独立复读支持） · '+raw.modelQuote,'small'));
     section.dataset.gapLine = String(gap.line);
     if (raw) {
@@ -631,7 +632,10 @@ function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,r
     const field = ['mandate_clause','addendum_clause','acceptance_authority_clause','delivery_batch_clause'].includes(gap.quality) ? null : gap.field || gap.title_hint;
     const signing=word?.readings.find(r=>r.row.doc===docId && r.row.page===pageNumber &&
       r.row.line===gap.line && r.row.quote===gap.quote);
-    if (signing) {
+    if (raw?.invoiceReview && editable) {
+      const match=PaymentInvoiceReview.binding(raw.invoiceReview);
+      if (match) section.append(action('核图更正票号',()=>openAmend(docId,pageNumber,match.fact,{invoiceReview:raw.invoiceReview}),'ref'));
+    } else if (signing) {
       const edit=WordSigning.editButton(signing);
       if (edit) section.append(edit);
     } else if (editable && field) {
@@ -1538,6 +1542,7 @@ function renderCase(forcePanel = false) {
   PaymentRows.render(data,state.bundle);
   PaymentReviewDesk.render(data,state.bundle);
   PaymentChat.render(data,state.bundle);
+  PaymentInvoiceReview.resume(data,state.bundle);
   $('#case-status').replaceChildren(caseStatus(data));
   const progress = $('#progress-panel');
   progress.hidden = !!state.bundle && ['ready','closed','in_review'].includes(data.status) && !data.error && !data.waiting_for_database;
@@ -1734,7 +1739,9 @@ async function refresh() {
       const data = await api(Team.cases() + '/' + match[1]);
       if (epoch !== state.epoch) return;
       const requested = Number(route.params.get('rev'));
-      const rev = data.can_review === false ? 0 : (state.pinned || (Number.isSafeInteger(requested) && requested>0 ? requested : data.rev));
+      const pendingInvoice=PaymentInvoiceReview.pendingFor(data);
+      const rev = data.can_review === false ? 0 : pendingInvoice ? data.rev :
+        (state.pinned || (Number.isSafeInteger(requested) && requested>0 ? requested : data.rev));
       let bundle = state.bundle;
       const approved = data.decisions?.find(d=>d.rev===rev)?.invoice_check_hash;
       if (rev && (bundle?.rev !== rev || bundle.report.case_id !== data.id || (approved && !bundle.invoice_approval)))
@@ -1742,7 +1749,8 @@ async function refresh() {
       if (epoch !== state.epoch) return;
       state.detail = data; state.bundle = rev ? bundle : null;
       const reviewOriginal=route.params.has('review_finding') || route.params.has('review_ref');
-      const periodOriginal=route.params.has('period_finding'), boundOriginal=reviewOriginal || periodOriginal;
+      const periodOriginal=route.params.has('period_finding'), invoiceOriginal=PaymentInvoiceReview.hasRoute(route.params);
+      const boundOriginal=reviewOriginal || periodOriginal || invoiceOriginal;
       const requestedFinding = boundOriginal?null:route.params.get('finding');
       const requestedView=boundOriginal?null:route.params.get('view');
       const savedTab=boundOriginal?null:route.params.get('walktab');
@@ -1904,6 +1912,9 @@ async function refresh() {
             if (!message.isConnected) $('#case-panel').prepend(message);
           }
         }
+      } else if (invoiceOriginal) {
+        await PaymentInvoiceReview.follow(state.bundle,route.params);
+        if (epoch!==state.epoch) return;
       } else if (reviewOriginal) {
         if (state.openedCitation!==location.hash) {
           const original=await PaymentReviewLog.fromRoute(state.bundle,route.params);
@@ -2160,6 +2171,11 @@ async function openAmend(doc, page, fact, printed) {
     if (state.bundle!==issued || !canReviewCurrentPaper()) return;
     const current = state.detail;
     let counterpart, bankProof;
+    const invoice=printed?.invoiceReview;
+    if (invoice) {
+      if (PaymentInvoiceReview.binding(invoice)?.fact!==fact || invoice.source.doc!==doc || invoice.source.page!==page) return;
+      printed={field:'invoice_id',quote:invoice.source.quote};
+    }
     if (printed?.bankParty) {
       bankProof=ReceiptParties.bind(issued.report,issued.report.findings.find(f=>f.id===printed.finding),printed.bankParty);
       if (state.bundle!==issued || !canReviewCurrentPaper() || !bankProof || bankProof.bank.fact!==fact ||
@@ -2174,31 +2190,45 @@ async function openAmend(doc, page, fact, printed) {
       printed={quote:counterpart.quote,field:counterpart.field};
     }
     state.amend = {id:current.id, rev:state.bundle.rev, doc, page, target:fact?.id || null};
+    if (invoice) {
+      state.amend.invoice_review={basis:invoice.basis,expense:invoice.expense,finding:invoice.finding};
+      state.amend.returnToFee=PaymentInvoiceReview.intent(invoice);
+    }
     $('#amend-form').reset();
     $('#amend-reviewer').value=Team.reviewerName(); $('#amend-reviewer').readOnly=!!Team.current;
     $('#amend-error').textContent = '';
-    $('#amend-title').textContent = fact ? '核图更正字段' : '核图补录字段';
+    $('#amend-title').textContent = invoice ? '核图更正票号' : fact ? '核图更正字段' : '核图补录字段';
+    const modelValue=$('#amend-invoice-candidate');
+    modelValue.hidden=!invoice;
+    if (invoice) modelValue.replaceChildren(PaymentInvoiceReview.editorValues(invoice));
+    $('#amend-dialog').classList.toggle('invoice-number-editing',Boolean(invoice));
+    PaymentInvoiceReview.register($('#amend-dialog'),invoice);
+    for (const id of ['field','region','quote','value']) $('#amend-'+id).closest('label').hidden=Boolean(invoice);
     const image = el('img','','page-image');
     image.id = 'amend-image'; image.alt = '本次核对的原页';
     $('#amend-image').replaceWith(image);
     const source = workpaperSource(doc,'pages/'+page);
-    const submit = $('#amend-submit'); submit.disabled = true;
+    const submit = $('#amend-submit'); submit.disabled = true;submit.textContent='留存更正并重算';
     const item = current.documents.find(item => item.id === doc);
-    const line=counterpart?.source_line || (fact?.doc===doc && fact.page===page && (!printed || printed.quote===fact.source_line?.text) ? fact.source_line : null);
+    const line=invoice?{number:invoice.source.line,rects:invoice.source.rects}:counterpart?.source_line ||
+      (fact?.doc===doc && fact.page===page && (!printed || printed.quote===fact.source_line?.text) ? fact.source_line : null);
     const marks=$('#amend-marks'), pane=$('#amend-original');
+    pane.querySelector('.invoice-number-strip')?.remove();delete pane.dataset.invoiceView;
     pane.querySelector('.bank-role-preview')?.remove(); delete pane.dataset.bankView;
     $('#amend-dialog').classList.toggle('bank-role-editing',Boolean(bankProof));
     markPageRects(marks,line?.rects || []);
     image.alt=item.name+' 第 '+page+' 页';
     $('#amend-context').textContent = item.name + ' · 第 ' + page + ' 页' + (marks.childElementCount?' · 第 '+line.number+' 行':'') + ' · 底稿 R' + state.bundle.rev +
-      (bankProof?' · 原模型字段 '+ReceiptParties.names[bankProof.row.model_role]:'');
+      (bankProof?' · 原模型字段 '+ReceiptParties.names[bankProof.row.model_role]:invoice?' · '+invoice.description:'');
     pane.setAttribute('aria-label',$('#amend-context').textContent+'，更正所据原页');
     const select = $('#amend-field'); select.replaceChildren(new Option('请选择字段', ''));
     for (const [key, label] of Object.entries(state.fields)) select.add(new Option(label, key));
     select.value = printed?.field || fact?.field || '';
+    select.disabled=$('#amend-region').disabled=Boolean(invoice);
+    $('#amend-value').readOnly=$('#amend-quote').readOnly=Boolean(invoice);
     $('#amend-quote').value = printed?.quote || fact?.quote || '';
-    $('#amend-value').value = bankProof?.printedValue || counterpart?.value || (printed ? '' : (fact?.value || ''));
-    $('#amend-region').value = counterpart?.region || fact?.region || 'top';
+    $('#amend-value').value = invoice?.source.value || bankProof?.printedValue || counterpart?.value || (printed ? '' : (fact?.value || ''));
+    $('#amend-region').value = invoice?.source.region || counterpart?.region || fact?.region || 'top';
     $('#page-dialog').close();
     $('#amend-dialog').showModal();
     try {
@@ -2209,6 +2239,7 @@ async function openAmend(doc, page, fact, printed) {
         if (mark && pane.scrollHeight>pane.clientHeight)
           pane.scrollTop+=(mark.top+mark.bottom-area.top-area.bottom)/2;
         if (bankProof) ReceiptParties.amendPreview(bankProof,image,issued.report.graph).catch(()=>{});
+        if (invoice) PaymentInvoiceReview.originalStrip(invoice,image).catch(()=>{});
       }
     } catch {
       if (image.isConnected) $('#amend-error').textContent = '原页加载失败，请重新打开并核对原图。';
@@ -2218,16 +2249,25 @@ async function openAmend(doc, page, fact, printed) {
 $('#amend-form').addEventListener('submit', async event => {
   event.preventDefault();
   if ($('#amend-submit').disabled) return;
-  const {id, ...source} = state.amend;
+  const editing=state.amend;
+  const {id, returnToFee, ...source} = editing;
   const button = $('#amend-submit'); button.disabled = true;
   const label = button.textContent; button.textContent = '正在核对原件与页图…';
   try {
     await post(Team.cases() + '/' + id + '/amend', {...source, field:$('#amend-field').value,
       quote:$('#amend-quote').value, value:$('#amend-value').value, region:$('#amend-region').value,
       reviewer:$('#amend-reviewer').value, note:$('#amend-note').value});
-    $('#amend-dialog').close(); chooseRevision(); await refresh();
-  } catch (error) { $('#amend-error').textContent = error.message; }
-  finally { button.disabled = false; button.textContent=label; }
+    if (state.amend!==editing || state.detail?.id!==id || !$('#amend-dialog').open) {
+      if (state.detail?.id===id) await refresh();
+      return;
+    }
+    $('#amend-dialog').close();
+    if (returnToFee && state.detail?.id===id && state.bundle?.sha256===returnToFee.basis)
+      PaymentInvoiceReview.remember(returnToFee);
+    else chooseRevision();
+    await refresh();
+  } catch (error) { if (state.amend===editing) $('#amend-error').textContent = error.message; }
+  finally { if (state.amend===editing) {button.disabled = false; button.textContent=label;} }
 });
 $('#review-form').addEventListener('submit', async event => {
   event.preventDefault();

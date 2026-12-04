@@ -215,10 +215,12 @@ const PaymentExpenses = (() => {
   }
   function ruleSources(ctx,f,showAmount=false) {
     if (!invoiceRules.has(f.rule)) return [];
+    const owner=PaymentInspection.findingExpense(ctx.bundle,f);
+    const review=PaymentInvoiceReview.disclosure(ctx,f,owner);
     if (f.rule==='F12') {
       const pane=ExpenseCategories.comparison(ctx.bundle,f);
-      if (!pane) return [];
-      const proof=f.fee_category.origin, owner=PaymentInspection.findingExpense(ctx.bundle,f);
+      if (!pane) return review;
+      const proof=f.fee_category.origin;
       if (proof?.kind==='line' && owner) {
         const src=owner.fee.sources.find(s=>s.doc===proof.doc && s.page===proof.page && s.line===proof.line);
         if (src) pane.append(original(ctx,src,owner.group,owner.fee,f.id));
@@ -226,7 +228,7 @@ const PaymentExpenses = (() => {
         const doc=ctx.index.documents.get(proof.doc), query=new URLSearchParams({rev:ctx.bundle.rev,fact:proof.ref});
         pane.append(el('blockquote',proof.quote),Team.paperLink((doc?.name || '发票')+' · 第 '+proof.page+' 页',ctx.id,'text-button',query));
       }
-      return [pane];
+      return [pane,...review];
     }
     for (const group of ctx.bundle.expense_review?.groups || []) {
       const line=group.lines.find(item=>item.checks.includes(f.id));
@@ -234,7 +236,7 @@ const PaymentExpenses = (() => {
         const items=(line.sources || []).filter(s=>f.evidence.includes(s.doc+'/p'+s.page)).map(source=>original(ctx,source,group,line,f.id));
         const amount=showAmount && f.rule==='F09' && difference(line);
         if(amount && items.length) items.unshift(el('strong',amount,'expense-difference'));
-        return items;
+        return [...review,...items];
       }
     }
     return [];

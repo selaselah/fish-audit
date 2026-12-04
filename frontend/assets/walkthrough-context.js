@@ -54,6 +54,10 @@ function knownParams(search, keys) {
 }
 export function captureContext(owner, element, pagePoint) {
   const context=capturePosition(owner,element,pagePoint);
+  if(context.screen==='case' && !pagePoint) {
+    const original=PaymentInvoiceReview.walkthrough(owner,element);
+    if(original) return original;
+  }
   const inspection=document.getElementById('chat-inspection');
   const history=element?.closest('#field-history-dialog[open]') || owner?.closest('#field-history-dialog[open]');
   if(context.screen==='case' && history?.dataset.historyFact && history.dataset.historyRev===String(context.rev) &&
@@ -449,6 +453,7 @@ function capturePosition(owner, element, pagePoint) {
   return context;
 }
 export function describeContext(c) {
+  if(c.invoice_finding) return 'R'+c.rev+' · 收款行 '+c.invoice_fee.split('/')[2]+' · 费用 '+c.invoice_fee.split('/')[3]+' · '+c.invoice_finding+' · '+(c.target || '票号原行');
   const screen = c.screen==='case' ? screens.case+' '+c.case_id.slice(0,8) : screens[c.screen];
   const edition=c.params?.view==='revision-comparison' ? '履约对照 R'+c.params.prior+' / R'+c.rev : c.rev && 'R'+c.rev;
   const board=c.params?.view==='board-decision' && ({decision:'董事会决议原文',signing:'董事会签发版本',payments:'董事会决议关联期款'}[c.params.part] || '董事会审批原件');
@@ -521,7 +526,8 @@ export function returnUrl(c, workspace) {
   const query = new URLSearchParams(knownParams(new URLSearchParams(c.params), [...caseKeys,'preview']));
   if (c.rev) query.set('rev', c.rev);
   if (c.rev && c.payrow) query.set('payrow',c.payrow);
-  for(const key of ['quality_tab','quality_fee','quality_report','report_section','field_history','history_basis','history_scope']) if(c[key]) query.set(key,c[key]);
+  for(const key of ['quality_tab','quality_fee','quality_report','report_section','field_history','history_basis','history_scope',
+    'invoice_finding','invoice_fee','invoice_basis','invoice_tab']) if(c[key]) query.set(key,c[key]);
   if (c.expense) query.set('expense',c.expense);
   if (c.expense_rule) query.set('expense_rule',c.expense_rule);
   if (c.tab) query.set('walktab', c.tab);

@@ -27,6 +27,7 @@ corrections="--corrections" in sys.argv
 planned_date="--planned-date" in sys.argv
 service_period="--service-period" in sys.argv
 fee_category="--fee-category" in sys.argv
+invoice_number="--invoice-number-review" in sys.argv
 if service_period:
     from service_period_fixture import add_contracts, browser_intake
     add_contracts(documents)
@@ -38,11 +39,11 @@ def extract(page):
     kind,title,items=documents[page.parent.name]
     readings=[(kind,title,title),*((field,value,label+"："+value) for field,label,value in items)]
     facts=[{"field":k,"value":v,"quote":q,"region":"top"} for k,v,q in readings]
-    if corrections:
+    if corrections or invoice_number:
         for fact in facts:
             if fact["field"]=="invoice_id":
                 fact.update(value="0"+INVOICE,quote="发票号码：0"+INVOICE)
-            if fact["field"]=="acceptance_result":
+            if corrections and fact["field"]=="acceptance_result":
                 fact.update(value="合格",quote="验收结论：合格")
     out={"quality":"readable","facts":facts}
     return out, {"model":"fixture","output":out,"check":{"model":"fixture","output":{"checks":[
@@ -51,7 +52,7 @@ def extract(page):
 folder=Path(sys.argv[1])
 store=Store(folder)
 def audit(graph,findings):
-    if corrections and "--serve" in sys.argv:
+    if "--serve" in sys.argv and (corrections or invoice_number and any(f.get("amendment") for f in graph["facts"])):
         deadline=time.monotonic()+30
         while not (folder.parent/"release-recalculation").is_file():
             if time.monotonic()>deadline: raise RuntimeError("browser did not observe recalculation")
@@ -61,7 +62,7 @@ worker=Worker(store,extract,audit)
 app=create_app(store,worker)
 if "--serve" in sys.argv:
     from waitress import serve
-    assert (corrections or service_period or planned_date or fee_category) and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
+    assert (corrections or service_period or planned_date or fee_category or invoice_number) and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
     worker.start()
     serve(app,host="127.0.0.1",port=int(os.environ["PORT"]))
     raise SystemExit
@@ -94,7 +95,16 @@ if team:
     submitter,_,employee_headers=members["employee"]
     client,_,review_headers=members["auditor"]
     headers.update(employee_headers)
-if fee_category:
+if invoice_number:
+    if not team:
+        admin,admin_headers=app.test_client(),{}
+        assert admin.post("/api/local/review-identity",json={"role":"admin"}).status_code==200
+    else:
+        register("expense-outside","外部演练财务")
+    publish=admin.put(prefix+"/rules/expense-categories",headers=admin_headers,json={"revision":0,"entries":[
+        {"item":"设备款","category":"设备采购"},{"item":"安装费","category":"安装服务"}]})
+    assert publish.status_code==200,publish.json
+if fee_category or invoice_number:
     req["application"]={"category":"设备采购"}
     req["recipients"][0]["expenses"][1]["category"]="办公用品"
     req["recipients"].append({"name":"南桥演练维保公司","amount":"180.00","reference":"NT-WB-082","account":"0001800000002002",

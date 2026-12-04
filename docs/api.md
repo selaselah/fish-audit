@@ -1203,6 +1203,22 @@ V0 表示尚未发布。已发布版本保留所属企业、发布人、时间�
 
 质检链接使用 `/workpaper/<case_id>?rev=1&quality_tab=rules&payrow=2&quality_fee=payment%2Fexpense%2F2%2F1`。企业版在路径前加 `/w/<wid>`。`quality_tab` 支持 `attention`、`rules`、`guidance`，费用键必须属于同版同一收款行。报告章节链接单独使用 `rev`、`quality_report=<底稿摘要>` 和可选 `report_section`。章节名为 `report-outcome`、`report-fees`、`report-rules`、`report-originals`。走查记录沿用相同的质检范围或报告版本与章节。
 
+## 从费用检查定位待核票号
+
+`GET /api/cases/<id>/reports/<rev>/invoice-number-review` 接收三个必填查询参数。企业入口沿用 `/api/w/<wid>/cases/`，限该公司的财务与财务负责人访问。
+
+| 参数 | 取值 |
+| --- | --- |
+| `basis` | 选定底稿的 SHA-256 |
+| `expense` | 费用行，如 `payment/expense/1/2` |
+| `finding` | 该费用行待补证的 F08 或 F12 检查编号。F12 同时要求这条费用的 F08 待补证 |
+
+`kind=located` 返回提单号码 `declared`、出具时的模型候选 `candidate.id/value` 和原件 `source`。原件含发票名、文件编号、物理页、从 1 起算的行号、逐字引文、票面值和归一化行矩形，并附原件、页图和页文字摘要。前导零始终保留。此查询只读，不触发模型调用。号码有遮盖、附件归属待辨认、同票项目重名或缺少可核对的原行时，返回 `kind=manual` 与具体原因。错版摘要或原件完整性异常返回 409，费用与检查不对应返回 404。
+
+在 `POST /api/cases/<id>/amend` 的常规核图请求中加入 `invoice_review` 对象，键为上述三个查询参数。服务端重新从该版定位原票，核对请求所指字段、页码、引文、取值和页内位置。提交事务再检查底稿、受理提单、发票原件、页图、文字和所选页的行坐标。成功返回 202，既有字段核图凭证与下一版底稿留存原候选、经办财务、核图意见及重算结果。
+
+原行链接使用 `/workpaper/<id>?rev=…&invoice_finding=…&invoice_fee=…&invoice_basis=…&invoice_tab=…`。企业链接前置 `/w/<wid>`。走查意见可保存相同的版次、范围和栏目，打开时重新核对原行。
+
 ## 核对付款字段的更正记录
 
 `GET /api/cases/<case_id>/reports/<rev>/field-history?basis=<底稿摘要>&fact=<字段引用>` 返回所选版次的字段读数。企业版沿用 `/api/w/<wid>/cases/` 和付款底稿的访问权限。可传 `scope=payment/expense/1/2` 查看第一个收款人的第二项费用，也可传 `payment/recipient/1` 查看该收款行。

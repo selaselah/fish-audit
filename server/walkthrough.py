@@ -6,6 +6,7 @@ import re
 import payment_amendments
 import payment_execution
 import payment_field_history
+import payment_invoice_review
 import payment_review_sources
 import payment_rows
 import signature_purposes
@@ -90,6 +91,7 @@ def check_context(value):
         if "contract_id" not in value:
             raise CaseError("请选择走查所指的合同。",400)
     if screen == "case":
+        patterns.update(payment_invoice_review.LINK_FIELDS)
         patterns.update(case_id=r"[a-f0-9]{32}", tab=r"report|evidence|graph|activity|reviewlog", doc=r"d[0-9]{2,8}", payrow=payment_rows.ROW_KEY,
                         expense=EXPENSE_ID, expense_rule=EXPENSE_RULE,quality_tab=r"attention|rules|guidance",quality_fee=EXPENSE_ID,
                         quality_report=r"[a-f0-9]{64}",report_section=r"report-(?:outcome|fees|rules|originals)",
@@ -131,6 +133,9 @@ def check_context(value):
             raise CaseError("请选择本版附件预览中的原页或字段。",400)
     if "payrow" in result and not result.get("rev"):
         raise CaseError("请选择付款行所在的底稿版本。",400)
+    if payment_invoice_review.LINK_FIELDS.keys() & result.keys():
+        if set(result)-{"target"}!={"screen","case_id","rev",*payment_invoice_review.LINK_FIELDS}:
+            raise CaseError("请选择同版费用检查的票号原行。",400)
     if {"field_history","history_basis","history_scope"}.intersection(result):
         required={"screen","case_id","rev","field_history","history_basis"}
         if not required.issubset(result) or set(result)-required-{"target","history_scope"}:
@@ -565,6 +570,10 @@ def save_note(store, workspace, author, role, data, *, local_claim_owner=None):
             raise CaseError("查看底稿版本需要审计权限。", 403)
         if "field_history" in context:
             payment_field_history.history(store,context["case_id"],context["rev"],context["field_history"],context["history_basis"],context.get("history_scope"))
+        if "invoice_finding" in context:
+            result,_=payment_invoice_review.resolve(store,context["case_id"],context["rev"],payment_invoice_review.link_params(context))
+            if result["kind"]!="located":
+                raise CaseError("这版费用检查未能定位票号原行。",404)
         if "quality_tab" in context or "quality_report" in context:
             issued=store.report(context["case_id"],context["rev"])
             payment=issued["report"]["graph"].get("payment_request")

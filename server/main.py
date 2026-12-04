@@ -34,6 +34,7 @@ from payment_chat import register_payment_chat
 import payment_review_log
 import payment_inspection_report
 import payment_field_history
+import payment_invoice_review
 import payment_review_sources
 from original_files import save_original, text_field, verified_download, verified_stream
 from documents import digest
@@ -323,6 +324,11 @@ def create_app(store, worker):
                     or "history_scope" in request.args and not payment_field_history.SCOPE.fullmatch(request.args["history_scope"])
                     or not payment_field_history.DIGEST.fullmatch(request.args["history_basis"])):
                 raise CaseError("请选择同一版底稿的字段更正记录。",400)
+            args.update(request.args.to_dict())
+        if payment_invoice_review.LINK_FIELDS.keys() & request.args.keys():
+            if set(request.args) != {"rev",*payment_invoice_review.LINK_FIELDS} or any(len(request.args.getlist(k))!=1 for k in request.args):
+                raise CaseError("请选择具体版次的费用票号原行。",400)
+            payment_invoice_review.link_params(request.args)
             args.update(request.args.to_dict())
         if "review_ref" in request.args or "review_finding" in request.args:
             if (set(request.args)-{"payrow"}!={"rev","review_finding","review_ref"} or any(len(request.args.getlist(k))!=1 for k in request.args)
@@ -662,6 +668,13 @@ def create_app(store, worker):
             raise CaseError("请选择同版付款底稿的字段和摘要。",400)
         return jsonify(payment_field_history.history(store,case_id,rev,args["fact"],args["basis"],args.get("scope")))
 
+    @business.get("/cases/<case_id>/reports/<int:rev>/invoice-number-review")
+    def invoice_number_review(case_id,rev):
+        if any(len(request.args.getlist(k)) != 1 for k in request.args):
+            raise CaseError("每次只能核对一项费用的一版原票。", 400)
+        result,_=payment_invoice_review.resolve(store,case_id,rev,request.args.to_dict())
+        return jsonify(result)
+
     def source_finding(case_id,bundle):
         finding=request.args.get("finding","")
         if len(request.args.getlist("finding"))!=1 or not payment_review_sources.FINDING.fullmatch(finding):
@@ -877,7 +890,9 @@ def create_app(store, worker):
             raise CaseError("取值须完整出现在所引原文中。")
         reviewer = signer(data)
         note = text_field(data.get("note"), "核验意见", 2000)
-        fact_id = store.amend(case_id, revision, reviewer, note, target, doc, page, field, value, quote, region, g.actor and g.actor["id"])
+        inventory=payment_invoice_review.require_amendment(store,case_id,revision,data) if "invoice_review" in data else None
+        fact_id = store.amend(case_id, revision, reviewer, note, target, doc, page, field, value, quote, region,
+                              g.actor and g.actor["id"],invoice_sources=inventory)
         worker.wakeup.set()
         return jsonify(id=case_id, fact=fact_id), 202
 

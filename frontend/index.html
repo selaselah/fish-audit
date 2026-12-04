@@ -111,6 +111,7 @@
   <script src="/supplements.js" defer></script>
   <script src="/checkpoints.js" defer></script>
   <script src="/assets/payment-expenses.js" defer></script>
+  <script src="/assets/payment-invoice-review.js" defer></script>
   <link rel="stylesheet" href="/assets/payment-expenses.css">
   <script src="/assets/payment-application.js" defer></script>
   <script src="/assets/payment-documents.js" defer></script>
@@ -485,6 +486,7 @@
       </div>
       <form id="amend-form">
         <p id="amend-context" class="muted"></p>
+        <div id="amend-invoice-candidate" hidden></div>
         <label>字段<select id="amend-field" required></select></label>
         <label>原页逐字引文<textarea id="amend-quote" rows="2" maxlength="1500" required></textarea></label>
         <label>引文中的取值<input id="amend-value" maxlength="500" required></label>
