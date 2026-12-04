@@ -53,7 +53,7 @@ const PaymentDocuments=(()=>{
     }
     return [...groups.values()].filter(g=>!scope || g.facts.length);
   }
-  function panel(bundle,detail,scope,read,{workbench=false,receiptEntry=null}={}) {
+  function panel(bundle,detail,scope,read,{workbench=false,receiptEntry=null,submission=null}={}) {
     const graph=bundle.report.graph, request=graph.payment_request, groups=workbench?[]:invoices(graph,scope);
     const root=el('section','','panel payment-documents');
     root.setAttribute('aria-label',workbench?'单据字段与申请信息':'申请信息与发票字段');
@@ -135,7 +135,13 @@ const PaymentDocuments=(()=>{
     function pageView() {
       const facts=byPage.get(original) || [];
       const mark=receiptEntry?.visual;
-      const observed=mark && original===mark.doc+'/p'+mark.page?PaymentReceiptMarks.readings(receiptEntry,bundle):null;
+      let observed=null;
+      if(mark && original===mark.doc+'/p'+mark.page) observed=PaymentReceiptMarks.readings(receiptEntry,bundle);
+      else if(submission && original?.split('/')[0]===submission.reply.attachment.doc) {
+        observed=el('section','','receipt-mark-readings');observed.dataset.employeeFile=String(submission.point.seq);
+        observed.append(el('strong','员工指定资料 · '+PaymentReceiptMarks.names[submission.point.visual.purpose]));
+        if(submission.reply.note) observed.append(el('p',submission.reply.note));
+      }
       if (!facts.length) return [observed || el('p',scope?'所选付款行在此页没有引用字段。':'此页没有可核对的提取字段。','small')];
       const list=el('dl','','page-readings');
       for (const f of facts) {

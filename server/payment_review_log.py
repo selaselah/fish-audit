@@ -75,7 +75,7 @@ def public_entry(row,workspace):
                     or visual.get("finding")!=entry["finding"] or not isinstance(visual.get("name"),str)
                     or not re.fullmatch("[a-f0-9]{64}",visual.get("region_rgb_sha256",""))):
                 raise ValueError
-            marks.point({k:visual[k] for k in marks.INPUT})
+            marks.point(marks.recorded_point(visual))
             entry["visual"]=visual
         except (KeyError,ValueError,TypeError,CaseError) as exc:
             raise CaseError("验收选区记录已损坏。",409) from exc
@@ -115,7 +115,7 @@ def saved_mark(db,folder,bundle,finding,expense,seq,workspace):
     mark=entry["visual"]
     if mark.get("expense")!=expense or not marks.INPUT.issubset(mark):
         raise CaseError("验收标记与所选费用不符。",404)
-    actual=marks.from_files(db,folder,report,finding,{k:mark[k] for k in marks.INPUT})
+    actual=marks.from_files(db,folder,report,finding,marks.recorded_point(mark))
     if actual!=mark:
         raise CaseError("留存的验收标记与原页不符。",409)
     return entry
@@ -178,7 +178,7 @@ def save(store, case_id, rev, data, reviewer, actor):
             saved=public_entry(old,workspace)
             seq=saved.pop("seq")
             old_mark=saved.pop("visual",None)
-            if ({k:old_mark[k] for k in marks.INPUT} if old_mark else None)!=visual:
+            if (marks.recorded_point(old_mark) if old_mark else None)!=visual:
                 raise CaseError("此提交编号已经用于另一个验收选区。",409)
             saved_keys=[originals.key(s) for s in saved.pop("sources",[])]
             receipt=saved.pop("rule",None)

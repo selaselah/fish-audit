@@ -24,7 +24,7 @@ function prepareIntake(parent=null) {
     if (parent) {
       const decision = parent.decisions.find(d=>d.rev===parent.rev && d.decision==='return');
       if (!decision) return false;
-      state.intakeParent = {id:parent.id,rev:decision.rev};
+      state.intakeParent = {id:parent.id,rev:decision.rev,documents:parent.documents};
       $('#upload-heading').textContent = '提交补件';
       $('#upload-title').value = parent.title.slice(0,94)+' · 补件';
       $('#upload-profile').value = parent.payment_request?.scope || parent.profile;
@@ -39,7 +39,7 @@ function prepareIntake(parent=null) {
       $('#supplement-fields').hidden = false;
       if(decision.return_target) {
         const holder=$('#return-expense');holder.hidden=false;
-        holder.replaceChildren(returnedExpense(parent.id,decision.rev,decision.return_target));
+        holder.replaceChildren(returnedExpense(parent.id,decision.rev,decision.return_target,true));
       }
       for (const doc of parent.documents) {
         const check = el('input');
@@ -76,17 +76,17 @@ function renderSupplementFamily(detail, revision) {
   const decision=returned && detail.decisions.find(d=>d.rev===detail.rev && d.decision==='return');
   if(decision?.return_target) panel.append(returnedExpense(detail.id,decision.rev,decision.return_target));
   if (parent) panel.append(Team.paperLink('退回底稿 · '+parent.title+' · R'+parent.rev,parent.id,'source-jump',new URLSearchParams({rev:parent.rev})));
+  if(parent?.point_replies?.length && detail.submitted_questions?.length) panel.append(PaymentReturnPoints.submitted(detail));
   for (const child of children) panel.append(box('panel-head',
     Team.paperLink(child.title,child.id,'source-jump'),tag(child.status)));
 }
 
-function returnedExpense(caseId,rev,target) {
+function returnedExpense(caseId,rev,target,editable=false) {
   const panel=el('section','','return-target');panel.dataset.returnExpense=target.expense;
   const label=target.rule==='F14'?'需补验收材料':'需补合同交付依据';
   panel.append(box('return-target-head',el('strong',target.description),el('span',label,'small')),
     el('p',[target.payee,target.reference,'¥'+PaymentApplication.display(PaymentApplication.cents(target.amount))].filter(Boolean).join(' · '),'small'));
-  const observation=target.observation;
-  if(observation) {
+  for(const observation of PaymentReturnPoints.points(target)) {
     const m=observation.visual,url=Team.cases()+'/'+caseId+'/documents/'+m.doc+'/pages/'+m.page+'?'+new URLSearchParams({return_rev:rev,return_mark:observation.seq});
     const mark=el('span'),[x,y,r,b]=m.region,figure=el('figure','','return-source-image'),image=el('img');
     image.alt=m.name+'第 '+m.page+' 页，财务标记的'+PaymentReceiptMarks.names[m.purpose];image.loading='lazy';image.src=url;
@@ -96,7 +96,10 @@ function returnedExpense(caseId,rev,target) {
     const cropped=el('img','','receipt-mark-cut');cropped.loading='lazy';cropped.alt='财务引用的验收选区';cropped.src=url+'&crop=1';
     const whole=el('details');whole.append(el('summary','查看整页位置'),figure);
     details.append(el('summary',m.name+' · 第 '+m.page+' 页 · '+PaymentReceiptMarks.names[m.purpose]),PaymentReceiptMarks.cropPreview(cropped),whole,link('下载财务选区',url+'&download=1','source-jump'));
-    panel.append(el('small',observation.reviewer+' · 核图备注'),el('blockquote',observation.note),details);
+    const point=el('article','','employee-return-point');point.dataset.requestedPoint=String(observation.seq);
+    point.append(box('return-target-head',el('strong',PaymentReceiptMarks.names[m.purpose]),el('small',observation.reviewer+' · 核图备注')),el('blockquote',observation.note),details);
+    if(editable) point.append(PaymentReturnPoints.replyEditor(observation));
+    panel.append(point);
   }
   for(const s of target.sources) {
     const details=el('details','','return-source'),summary=el('summary',s.name+' · 第 '+s.page+' 页第 '+s.line+' 行');
@@ -141,10 +144,11 @@ function expenseFollowup(report,rev) {
     return group;
   }
   pane.append(check('退回时 · R'+previous.rev,previous.parent,previous.rev,old.expense,old.finding,old.sources));
-  if(old.observation) pane.append(PaymentReceiptMarks.comparison(old.observation,previous.parent,previous.rev,old.basis));
+  const byPoint=!!(old.observations || previous.point_replies?.length);
+  if(old.observation && !byPoint) pane.append(PaymentReceiptMarks.comparison(old.observation,previous.parent,previous.rev,old.basis));
   if(change.state==='matched') {
     pane.append(check('本次 · '+statusName(change.status),report.case_id,rev,change.current.expense,change.finding,change.sources),el('p',change.detail,'small'));
-    if(old.observation && state.bundle?.report===report) {
+    if(old.observation && !byPoint && state.bundle?.report===report) {
       const marks=state.bundle.receipt_followup_marks || [];
       for(const entry of marks) pane.append(PaymentReceiptMarks.comparison(entry,report.case_id,state.bundle.review_log.rev,state.bundle.review_log.sha256));
     }
@@ -152,6 +156,7 @@ function expenseFollowup(report,rev) {
     const notes={ambiguous:'同一项目对应多条费用，请人工对应。',unmatched:'请核对两版的付款方、收款人、合同号、费用项目、票号和服务期间，手动确认对应关系。',unchecked:'已找到同一费用，本次没有出具相应检查。'};
     pane.append(el('p',notes[change.state]));
   }
+  if(byPoint) pane.append(PaymentReturnPoints.comparison(report,rev,change));
   return pane;
 }
 

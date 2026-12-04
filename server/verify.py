@@ -82,7 +82,7 @@ from protocol import canonical, response_request
 from rule_replay import check_receipt, replay_from_git, replay_installed
 import payment_request
 import payment_identity
-from supplements import compare_return, marked_entry, verify_target
+from supplements import compare_return, observations, observations_from_log, reply_hash, verify_target
 
 
 def sha(data):
@@ -496,8 +496,8 @@ def verify_return_seal(log,decision):
     target=decision.get("return_target")
     expected=sha(canonical(target).encode()) if target else None
     require(log.get("return_target_sha256")==expected,"员工收到的退回费用与签收时的处理记录不一致")
-    if target and "entry" in target:
-        require(marked_entry(log,target["entry"],target["expense"],target["finding"])==target.get("observation"),"员工收到的选区与财务核图记录不符")
+    if target:
+        require(observations_from_log(log,target)==observations(target),"员工收到的选区与财务核图记录不符")
 
 
 def verify_returned_source(bundle, hashes, report, journal):
@@ -523,8 +523,13 @@ def verify_returned_source(bundle, hashes, report, journal):
         payment_review_log.verify_archive(log,parent,parent_rev,basis,workspace=journal["workspace"],
                                           read_image=lambda d,n:bundle.read(f"supplement/pages/{d}/{n}.jpg"),
                                           read_text=lambda d,n:bundle.read(f"supplement/pages/{d}/{n}.txt").decode())
-    expected = compare_return(report, parent, signoff, hashes["supplement/report.json"], intake["retained"], intake["note"])
+    expected = compare_return(report,parent,signoff,hashes["supplement/report.json"],intake["retained"],intake["note"],intake.get("point_replies"))
     require(snapshot == expected, "补件资料清单、退回理由或程序对照不符")
+    if {"point_replies","point_reply_hash"} & intake.keys() or "point_replies" in snapshot:
+        replies=snapshot.get("point_replies")
+        require(bool(replies) and intake.get("point_replies")==replies and
+                intake.get("point_reply_hash")==reply_hash(report["case_id"],intake["id"],snapshot["signoff_hash"],replies),
+                "逐项补件与受理的说明或附件不符")
     if parent["policy"].get("archived_methods"):
         current_methods = report["policy"].get("code_sha256", {}) if report["policy"].get("archived_methods") else {}
         for name, checksum in parent["policy"]["code_sha256"].items():

@@ -2072,7 +2072,7 @@ function draftSupplement(note,finding=null,entry=null) {
       el('small',owner.group.name),action('移除定位',()=>{
         delete state.review.returnTarget;holder.hidden=true;$('#review-note').focus();
       },'text-button')));
-    if(entry) holder.append(el('small',entry.visual.name+' · 第 '+entry.visual.page+' 页 · '+entry.reviewer+' 核图'));
+    if(finding.rule==='F14') holder.append(PaymentReturnPoints.picker(state.bundle,finding,entry,state.review.returnTarget));
     holder.hidden=false;
   }
   const input=$('#review-note');
@@ -2344,6 +2344,7 @@ $('#review-form').addEventListener('submit', async event => {
   }
 });
 $('#supplement-fields').addEventListener('input',()=>{state.key=null; renderIntakeLimits();});
+$('#supplement-fields').addEventListener('change',()=>{state.key=null;});
 const fileInput = $('#upload-files');
 const canEditFileList = typeof DataTransfer === 'function';
 let pendingFiles = [];
@@ -2361,6 +2362,7 @@ function fileProblem(file) {
 }
 function renderIntakeLimits() {
   const retained=[...$('#retain-files').querySelectorAll('input:checked')];
+  PaymentReturnPoints.refreshFiles(retained,pendingFiles);
   const count=pendingFiles.length+retained.length;
   const bytes=pendingFiles.reduce((sum,f)=>sum+f.size,0)+retained.reduce((sum,f)=>sum+Number(f.dataset.bytes),0);
   const error=count>12?'整案超过 12 份，请移除多余文件。':bytes>48*1024**2?'整案超过 48 MiB，请缩减资料。':
@@ -2398,7 +2400,7 @@ function replaceFiles(files) {
   const selection = new DataTransfer();
   for (const file of files) selection.items.add(file);
   fileInput.files = selection.files;
-  state.key=null; drawIntakeFiles([...fileInput.files]);
+  state.key=null; drawIntakeFiles(files);
 }
 fileInput.addEventListener('change', () => {
   // A second trip through the native picker replaces FileList. Keep earlier attachments in the case.
@@ -2457,6 +2459,7 @@ $('#upload-form').addEventListener('submit', async event => {
   if (!Team.current && $('#upload-submitter').value.trim()) data.append('submitter_name',$('#upload-submitter').value.trim());
   if ($('#upload-department').value.trim()) data.append('submitter_department',$('#upload-department').value.trim());
   const button = $('#submit-files'); button.disabled = true; button.textContent = '正在提交…';
+  const form=event.currentTarget;form.inert=true;
   try {
     const parent = state.intakeParent;
     const retained = parent ? [...$('#retain-files').querySelectorAll('input:checked')] : [];
@@ -2467,6 +2470,8 @@ $('#upload-form').addEventListener('submit', async event => {
     if (parent) {
       data.append('rev',String(parent.rev)); data.append('note',$('#supplement-note').value);
       for (const input of retained) data.append('retain',input.value);
+      const replies=await PaymentReturnPoints.replies(retained,pendingFiles);
+      if(replies.length) data.append('point_replies',JSON.stringify(replies));
     }
     state.key ||= crypto.randomUUID();
     const url = parent?Team.cases()+'/'+parent.id+'/supplements':Desk.tenantPath('payment-requests');
@@ -2474,7 +2479,7 @@ $('#upload-form').addEventListener('submit', async event => {
     if (workspace !== Team.current?.id) return;
     $('#upload-dialog').close(); resetIntake(); location.hash = Team.hash('case/' + id);
   } catch (error) { $('#upload-error').textContent = error.message; }
-  finally { button.disabled = false; button.textContent = '提交并开始审核'; }
+  finally { form.inert=false;button.disabled = false; button.textContent = '提交并开始审核'; }
 });
 for (const button of document.querySelectorAll('[data-close]')) button.addEventListener('click', () => button.closest('dialog').close());
 Desk.bind();

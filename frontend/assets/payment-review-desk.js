@@ -18,9 +18,10 @@ const PaymentReviewDesk = (() => {
     const panel=$('#payment-original'), graph=bundle?.report.graph;
     const desk=state.tab==='report' && !!bundle;
     const receipt=desk && selectedReceipt?.basis===bundle.sha256 && (!scope || scope.key===selectedReceipt.row)?selectedReceipt:null;
-    const mark=receipt?.entry.visual;
+    const mark=receipt?.entry?.visual,submission=receipt?.submission;
+    const submittedDoc=submission?.reply.attachment.doc;
     const markedPage=mark && mark.doc+'/p'+mark.page;
-    const key=JSON.stringify([detail.id,bundle?.sha256,scope?.key,desk,receipt?.entry.seq,canReviewCurrentPaper(),bundle?null:detail.documents.map(d=>[d.id,d.pages,d.sha256])]);
+    const key=JSON.stringify([detail.id,bundle?.sha256,scope?.key,desk,receipt?.entry?.seq,submission?.point.seq,canReviewCurrentPaper(),bundle?null:detail.documents.map(d=>[d.id,d.pages,d.sha256])]);
     if (key===sourceKey) return;
     sourceKey=key;stream?.dispose();stream=null;selectPage=null;delete panel.dataset.reviewPage;delete panel.dataset.reviewFact;
     const info=$('#payment-information');info.hidden=!desk;info.replaceChildren();
@@ -28,14 +29,14 @@ const PaymentReviewDesk = (() => {
     fields=desk?PaymentDocuments.panel(bundle,detail,scope,(doc,page,fact)=>{
       selectPage?.(doc+'/p'+page,fact,true);
       viewport.focus({preventScroll:true});viewport.scrollIntoView({block:'nearest'});
-    },{workbench:true,receiptEntry:receipt?.entry}):null;
+    },{workbench:true,receiptEntry:receipt?.entry,submission}):null;
     if (fields) info.append(fields.root);
-    const docs=(graph?.documents || detail.documents).filter(d=>!scope || scope.pages.has(d.id) || mark?.doc===d.id);
+    const docs=(graph?.documents || detail.documents).filter(d=>!scope || scope.pages.has(d.id) || mark?.doc===d.id || submittedDoc===d.id);
     const ordinary=(doc,page)=>!scope || scope.pages.get(doc)?.has(page);
     const options=new Map(), files=new Map();
     const nav=el('nav','','payment-file-list');nav.setAttribute('aria-label','付款附件列表');
     for (const doc of docs) {
-      const pages=OriginalReader.pageNumbers(doc,graph).filter(page=>ordinary(doc.id,page) || markedPage===doc.id+'/p'+page);
+      const pages=OriginalReader.pageNumbers(doc,graph).filter(page=>ordinary(doc.id,page) || markedPage===doc.id+'/p'+page || submittedDoc===doc.id);
       const first=pages.length?doc.id+'/p'+pages[0]:'';
       const button=AttachmentPreview.fileButton(doc,pages,graph,()=>{
         if (button.getAttribute('aria-pressed')!=='true') selectPage(first,null,true);
@@ -91,12 +92,14 @@ const PaymentReviewDesk = (() => {
       fields?.follow(doc.id,page,!!fact,fact);
       panel.dataset.reviewPage=ref;zoom.setAttribute('aria-label','放大原页 · '+doc.name+' 第 '+page+' 页');
       const visual=ref===markedPage && !fact && !invoice;
-      message.hidden=!fact && !invoice && !visual;
+      const nominated=doc.id===submittedDoc && !fact && !invoice;
+      message.hidden=!fact && !invoice && !visual && !nominated;
       message.textContent=fact?[fact.label || fact.field,line?.number?'原文第 '+line.number+' 行':'第 '+page+' 页',statusName(fact.status)].join(' · '):invoice?.option || '';
       if(visual) {
         const back=PaymentReceiptMarks.link(receipt.entry,detail.id,bundle.rev,bundle.sha256);
         back.textContent='财务核图 · '+PaymentReceiptMarks.names[mark.purpose];message.append(back);
       }
+      if(nominated) message.textContent='员工补件 · '+PaymentReceiptMarks.names[submission.point.visual.purpose];
       const rects=line?.rects || invoice?.rects || (visual?[mark.region.map(v=>v/10000)]:[]);
       if (!fromScroll) stream.show(ref,rects);
       else stream.highlight(rects);
@@ -109,6 +112,9 @@ const PaymentReviewDesk = (() => {
     stream=PaymentPageStream.create(viewport,ref=>{if (panel.dataset.reviewPage!==ref) select(ref,null,true,true);});
     selectPage=select;
     if(markedPage && options.has(markedPage)) {selectPage(markedPage);return;}
+    if(submittedDoc && files.get(submittedDoc)?.pages.length) {
+      selectPage(submittedDoc+'/p'+files.get(submittedDoc).pages[0]);return;
+    }
     const params=Team.route().params, requested=params.get('preview');
     const preferred=requested || scope?.preferred || '', pageRef=preferred.split('/').slice(0,2).join('/');
     const fact=graph && graphIndex(graph).facts.get(preferred);
@@ -169,16 +175,30 @@ const PaymentReviewDesk = (() => {
     if(state.bundle?.sha256!==bundle.sha256 || !entry?.visual || state.tab!=='report') return;
     const mark=entry.visual,row=mark.expense.split('/')[2],scope=PaymentRows.scope();
     if(scope && scope.key!==row) return;
-    selectedReceipt={basis:bundle.sha256,row,entry};
+    selectedReceipt={basis:bundle.sha256,row,expense:mark.expense,entry};
     originals(state.detail,bundle,scope);
     selectPage?.(mark.doc+'/p'+mark.page);
   }
+  function previewSubmitted(bundle,seq) {
+    if(state.bundle?.sha256!==bundle.sha256 || state.tab!=='report') return;
+    const source=bundle.report.supplement,follow=source?.expense_followup;
+    if(follow?.state!=='matched') return;
+    const point=PaymentReturnPoints.points(follow.target).find(p=>p.seq===seq);
+    const reply=source.point_replies?.find(r=>r.entry===seq);
+    const doc=reply?.attachment && bundle.report.graph.documents.find(d=>d.id===reply.attachment.doc && d.sha256===reply.attachment.sha256);
+    const expense=follow.current.expense,row=expense.split('/')[2],scope=PaymentRows.scope();
+    if(!point || !doc || scope && scope.key!==row) return;
+    const pages=OriginalReader.pageNumbers(doc,bundle.report.graph);
+    if(!pages.length) return;
+    selectedReceipt={basis:bundle.sha256,row,expense,submission:{point,reply}};
+    originals(state.detail,bundle,scope);selectPage?.(doc.id+'/p'+pages[0]);
+  }
   function setExpense(fee) {
     const next=fee?.key;
-    if(selectedReceipt && next!==activeExpense && next!==selectedReceipt.entry.visual.expense) {
+    if(selectedReceipt && next!==activeExpense && next!==selectedReceipt.expense) {
       selectedReceipt=null;originals(state.detail,state.bundle,PaymentRows.scope());
     }
     activeExpense=next;fields?.setExpense(fee);
   }
-  return {render,clear,followInspection,setExpense,previewReceipt};
+  return {render,clear,followInspection,setExpense,previewReceipt,previewSubmitted};
 })();

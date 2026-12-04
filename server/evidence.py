@@ -354,6 +354,8 @@ def export_bundle(store, case_id, revision, stream):
         write("report.json", raw_report, bundle["sha256"])
         history = journal(store,case_id)
         payment_categories.verify_pin(report,history["workspace"],history.get("expense_category_pins",[]),revision)
+        if (report.get("supplement") or {}).get("point_replies")!=(history.get("supplement_of") or {}).get("point_replies"):
+            raise CaseError("导出的逐项补件说明与员工受理记录不符。",409)
         write("journal.json", encode(history).encode())
         if report["graph"].get("payment_request"):
             basis=payment_review_log.source(bundle)

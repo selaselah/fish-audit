@@ -48,18 +48,40 @@ def reported_lines(report, finding):
     return result
 
 
-def marked_entry(log,seq,expense,finding):
-    if type(seq) is not int or seq<=0:
-        raise ValueError("请选择有效的财务核图记录。")
-    row=next((r for r in log["entries"] if r["seq"]==seq and r["finding"]==finding and r["action"]=="note"
-              and r.get("visual",{}).get("expense")==expense and r["visual"].get("finding")==finding),None)
-    if not row:
+def mark_ids(point):
+    if "entries" in point:
+        ids=point["entries"]
+        if "entry" in point or not isinstance(ids,list) or len(ids)<2:
+            raise ValueError("多处退回须选择本项费用的至少两处不同选区。")
+    else:
+        ids=[point["entry"]] if "entry" in point else []
+    if any(type(i) is not int or i<=0 for i in ids) or len(set(ids))!=len(ids):
+        raise ValueError("退回选区编号无效或重复。")
+    return ids
+
+
+def observations(target):
+    if not target:
+        return []
+    return target.get("observations",[target["observation"]] if "observation" in target else [])
+
+
+def observations_from_log(log,point):
+    ids=mark_ids(point)
+    if not ids:
+        return []
+    keys=set(ids)
+    rows={r["seq"]:r for r in log["entries"] if r["seq"] in keys and r["action"]=="note"
+          and r["finding"]==point["finding"] and r.get("visual",{}).get("expense")==point["expense"]
+          and r["visual"].get("finding")==point["finding"]}
+    if rows.keys()!=keys:
         raise ValueError("财务标记不属于本版费用和验收检查。")
-    return {k:row[k] for k in ("seq","reviewer","note","visual")}
+    return [{k:rows[i][k] for k in ("seq","reviewer","note","visual")} for i in ids]
 
 
-def return_target(report, basis, point, *, observation=None):
-    if not isinstance(point,dict) or set(point) not in ({"basis","expense","finding"},{"basis","expense","finding","entry"}) or point.get("basis")!=basis:
+def return_target(report, basis, point, *, selected=()):
+    fields={"basis","expense","finding"}
+    if not isinstance(point,dict) or set(point) not in (fields,fields|{"entry"},fields|{"entries"}) or point.get("basis")!=basis:
         raise ValueError("补件位置与所选底稿版本不符。")
     entry=next((r for r in expense_rows(report) if r["expense"]==point["expense"]),None)
     if not entry:
@@ -67,22 +89,61 @@ def return_target(report, basis, point, *, observation=None):
     finding=next((f for f in report["findings"] if f["id"]==point["finding"]),None)
     if not finding or finding["rule"] not in {"F13","F14"} or finding["status"]=="ok" or fee_finding(report,entry["expense"],finding["rule"])!=finding:
         raise ValueError("请选择本费用行需要补件的验收或交付范围检查。")
+    ids=mark_ids(point)
+    if (not isinstance(selected,(list,tuple)) or len(selected)!=len(ids) or ids and finding["rule"]!="F14"
+            or any(not isinstance(o,dict) or o.get("seq")!=i or not isinstance(o.get("visual"),dict)
+                   or o["visual"].get("finding")!=finding["id"] or o["visual"].get("expense")!=entry["expense"]
+                   for i,o in zip(ids,selected))):
+        raise ValueError("引用的财务核图记录与退回费用不符。")
+    target={**entry,**point,"rule":finding["rule"],"sources":reported_lines(report,finding)}
     if "entry" in point:
-        if (finding["rule"]!="F14" or type(point["entry"]) is not int or point["entry"]<=0 or not isinstance(observation,dict)
-                or observation.get("seq")!=point["entry"] or observation.get("visual",{}).get("finding")!=finding["id"]
-                or observation["visual"].get("expense")!=entry["expense"]):
-            raise ValueError("引用的财务核图记录与退回费用不符。")
-    return {**entry,**point,"rule":finding["rule"],"sources":reported_lines(report,finding),
-            **({"observation":observation} if "entry" in point else {})}
+        target["observation"]=selected[0]
+    elif ids:
+        target["observations"]=list(selected)
+    return target
 
 
 def verify_target(report,basis,signoff):
     if "return_target" in signoff:
         target=signoff["return_target"]
         if (signoff["decision"]!="return" or not isinstance(target,dict) or
-                return_target(report,basis,{k:target[k] for k in ("basis","expense","finding","entry") if k in target},
-                              observation=target.get("observation"))!=target):
+                return_target(report,basis,{k:target[k] for k in ("basis","expense","finding","entry","entries") if k in target},
+                              selected=observations(target))!=target):
             raise ValueError("退回位置或引用原文与签收底稿不符。")
+
+
+def point_replies(target, replies, documents):
+    """Resolve employee replies against the signed questions and the actual submitted file hashes."""
+    if not isinstance(replies,list):
+        raise ValueError("逐项补件须引用已退回的选区。")
+    if not replies:
+        return []
+    order=mark_ids(target or {})
+    selected=set(order)
+    files={d["id"]:d["sha256"] for d in documents}
+    result={}
+    for item in replies:
+        if not isinstance(item,dict) or set(item) not in ({"entry","note"},{"entry","note","attachment"}):
+            raise ValueError("逐项补件内容格式无效。")
+        seq,note=item["entry"],item["note"]
+        if type(seq) is not int or seq not in selected or seq in result:
+            raise ValueError("补件回复须对应本次退回的不同选区。")
+        if (not isinstance(note,str) or len(note)>2000 or not (note.strip() or "attachment" in item)
+                or any(ord(c)<32 and c not in "\n\t" for c in note)):
+            raise ValueError("请填写逐项说明或选择对应资料。")
+        row={"entry":seq,"note":note.strip()}
+        if "attachment" in item:
+            a=item["attachment"]
+            if (not isinstance(a,dict) or set(a)!={"doc","sha256"} or not isinstance(a["doc"],str)
+                    or not isinstance(a["sha256"],str) or a["doc"] not in files or files[a["doc"]]!=a["sha256"]):
+                raise ValueError("逐项回复所指文件与本次提交原件的摘要不符。")
+            row["attachment"]={**a}
+        result[seq]=row
+    return [result[seq] for seq in order if seq in result]
+
+
+def reply_hash(child,parent,signoff_hash,replies):
+    return checksum({"child":child,"parent":parent,"signoff_hash":signoff_hash,"point_replies":replies})
 
 
 def compare_target(current,previous,target):
@@ -101,7 +162,7 @@ def compare_target(current,previous,target):
             "detail":finding["detail"],"sources":reported_lines(current,finding)}
 
 
-def compare_return(current, previous, signoff, report_hash, retained, note):
+def compare_return(current, previous, signoff, report_hash, retained, note, replies=None):
     parent = previous["case_id"]
     if (parent == current["case_id"] or signoff["case_id"] != parent or signoff["decision"] != "return"
             or current["policy"]["profile"] != previous["policy"]["profile"]):
@@ -129,7 +190,9 @@ def compare_return(current, previous, signoff, report_hash, retained, note):
             comparisons[finding["rule"]]["after"].append({k: finding[k] for k in ("id", "status")})
     verify_target(previous,report_hash,signoff)
     target=signoff.get("return_target")
+    answers=point_replies(target,replies if replies is not None else [],new_docs.values())
     return {**({"expense_followup":compare_target(current,previous,target)} if target else {}),
+            **({"point_replies":answers} if answers else {}),
             "format": "returned-workpaper-v1", "parent": parent, "rev": signoff["rev"], "title": signoff["title"], "report_hash": report_hash,
             "signoff_hash": checksum(signoff), "returned_by": signoff["reviewer"], "returned_at": signoff["time"],
             "reason": signoff["note"], "note": note, "retained": retained, "parent_rule_version": previous["policy"]["version"],

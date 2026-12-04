@@ -76,7 +76,7 @@ from contract_changes import verify_sources as verify_addendum_sources
 from delegation import verify_sources as verify_delegation_sources
 from peer_review import different_reviewers, review_record, valid_findings, verify_review
 from payment_reference import FORMAT as PAYMENT_REFERENCE_FORMAT, SUPPORTED as REFERENCE_FORMATS
-from supplements import compare_return, marked_entry, return_target, verify_target
+from supplements import compare_return, observations, observations_from_log, point_replies, reply_hash, return_target, verify_target
 from work_progress import checkpoints, install as install_progress, set_activity
 from workbench import prepare_index, project
 import payment_request as payment_instructions
@@ -301,7 +301,7 @@ class Store:
             install_progress(db)
             payment_review_log.install(db)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(case_supplements)")}
-            for name in ("parent_hash", "signoff_hash"):
+            for name in ("parent_hash", "signoff_hash", "point_replies", "point_reply_hash"):
                 if name not in columns:
                     db.execute(f"ALTER TABLE case_supplements ADD COLUMN {name} TEXT")
             if not {"parent_hash", "signoff_hash"} <= columns:
@@ -405,10 +405,16 @@ class Store:
             db.executemany("INSERT INTO docs(case_id,id,name,ext,size,sha256) VALUES(?,?,?,?,?,?)",
                            [(case_id, doc["id"], doc["name"], doc["ext"], doc["size"], doc["sha256"]) for doc in docs])
             if supplement:
-                digests = source_hashes(*self.signed_source(db, case_id, supplement["parent"], supplement["rev"]))
-                db.execute("""INSERT INTO case_supplements(child,parent,parent_rev,note,retained,parent_hash,signoff_hash)
-                              VALUES(?,?,?,?,?,?,?)""", (case_id, supplement["parent"], supplement["rev"], supplement["note"],
-                                                        encode(supplement["retained"]), *digests))
+                content,signed=self.signed_source(db,case_id,supplement["parent"],supplement["rev"])
+                try:
+                    replies=point_replies(signed.get("return_target"),supplement.get("point_replies",[]),docs)
+                except ValueError as error:
+                    raise CaseError(str(error),400) from error
+                digests=source_hashes(content,signed)
+                pin=reply_hash(case_id,supplement["parent"],digests[1],replies) if replies else None
+                db.execute("""INSERT INTO case_supplements(child,parent,parent_rev,note,retained,parent_hash,signoff_hash,point_replies,point_reply_hash)
+                              VALUES(?,?,?,?,?,?,?,?,?)""", (case_id,supplement["parent"],supplement["rev"],supplement["note"],
+                                encode(supplement["retained"]),*digests,encode(replies) if replies else None,pin))
             event(db, case_id, "queued", f"收到 {len(docs)} 份原件。")
             return case_id
 
@@ -761,7 +767,7 @@ class Store:
             try:
                 verify_target(report,checksum,signoff)
                 cited=signoff["return_target"]
-                if "entry" in cited and (not review_hash or marked_entry(log,cited["entry"],cited["expense"],cited["finding"])!=cited["observation"]):
+                if observations(cited) and (not review_hash or observations_from_log(log,cited)!=observations(cited)):
                     raise ValueError("退回影像与签收时的财务备注不符。")
                 if source_hashes(content,signoff)[1]!=target["signature"]:
                     raise ValueError("退回费用与签收时的摘要不一致。")
@@ -1481,6 +1487,19 @@ class Store:
                 raise CaseError("前案底稿与签收版本的摘要不符。", 409)
             return source["profile"], json.loads(data)["graph"]["documents"]
 
+    @staticmethod
+    def checked_replies(row,child,parent):
+        raw,pin=row["point_replies"],row["point_reply_hash"]
+        if raw is None and pin is None:
+            return []
+        try:
+            replies=json.loads(raw)
+            if not isinstance(replies,list) or not replies or reply_hash(child,parent,row["signoff_hash"],replies)!=pin:
+                raise ValueError
+        except (TypeError,ValueError) as error:
+            raise CaseError("逐项回复与员工提交时的记录不符。",409) from error
+        return replies
+
     def supplement_record(self, current):
         with self.connect() as db:
             db.execute("BEGIN")
@@ -1491,9 +1510,9 @@ class Store:
             if source_hashes(data, signoff) != (row["parent_hash"], row["signoff_hash"]):
                 raise CaseError("前案底稿或签收意见与补件受理时的摘要不符，已停止生成补件底稿。", 409)
             return compare_return(current, json.loads(data), signoff, row["parent_hash"],
-                                  json.loads(row["retained"]), row["note"])
+                                  json.loads(row["retained"]),row["note"],self.checked_replies(row,row["child"],row["parent"]))
 
-    def detail(self, case_id, owner=None, *, with_progress=False, with_actions=False):
+    def detail(self, case_id, owner=None, *, with_progress=False, with_actions=False, with_return_questions=False):
         with self.connect() as db:
             db.execute("BEGIN")
             case = db.execute("""SELECT id,title,profile,workspace,submitter,submitter_name,submitter_department,payment_request,
@@ -1530,9 +1549,20 @@ class Store:
             detail["referrals"] = [dict(row) for row in db.execute("""SELECT rev,report_hash,signoff_hash,resolved_rev,origin
                                              FROM case_referrals WHERE case_id=? ORDER BY rev""", (case_id,))]
             family = (case_id, case["workspace"], owner, owner)
-            parent = db.execute("""SELECT c.id,c.title,s.parent_rev AS rev,s.note,s.retained,s.parent_hash,s.signoff_hash FROM case_supplements s
+            parent = db.execute("""SELECT c.id,c.title,s.parent_rev AS rev,s.note,s.retained,s.parent_hash,s.signoff_hash,s.point_replies,s.point_reply_hash FROM case_supplements s
                         JOIN cases c ON c.id=s.parent WHERE s.child=? AND c.workspace=? AND (? IS NULL OR c.submitter=?)""", family).fetchone()
             detail["supplement_of"] = {**dict(parent), "retained": json.loads(parent["retained"])} if parent else None
+            if parent:
+                replies=self.checked_replies(parent,case_id,parent["id"])
+                if replies:
+                    detail["supplement_of"]["point_replies"]=replies
+                    if with_return_questions:
+                        data,signed=self.signed_source(db,case_id,parent["id"],parent["rev"])
+                        if source_hashes(data,signed)!=(parent["parent_hash"],parent["signoff_hash"]):
+                            raise CaseError("逐项补件所据的前案签收摘要不符。",409)
+                        detail["submitted_questions"]=observations(signed.get("return_target"))
+                else:
+                    del detail["supplement_of"]["point_replies"],detail["supplement_of"]["point_reply_hash"]
             detail["supplements"] = [dict(r) for r in db.execute("""SELECT c.id,c.title,c.rev,c.status,c.created,s.parent_rev FROM case_supplements s
                         JOIN cases c ON c.id=s.child WHERE s.parent=? AND c.workspace=? AND (? IS NULL OR c.submitter=?)
                         ORDER BY c.created,c.id""", family)]
@@ -1667,8 +1697,8 @@ class Store:
                         raise CaseError("退回所据底稿与归档摘要不一致。",409)
                     try:
                         log=payment_review_log.archive(db,case_id,revision,stored["hash"])
-                        observation=marked_entry(log,target["entry"],target.get("expense"),target.get("finding")) if isinstance(target,dict) and "entry" in target else None
-                        signoff["return_target"]=return_target(json.loads(content),stored["hash"],target,observation=observation)
+                        selected=observations_from_log(log,target) if isinstance(target,dict) else []
+                        signoff["return_target"]=return_target(json.loads(content),stored["hash"],target,selected=selected)
                         log["return_target_sha256"]=hashlib.sha256(encode(signoff["return_target"]).encode()).hexdigest()
                         signoff["review_log_hash"]=hashlib.sha256(encode(log).encode()).hexdigest()
                     except (ValueError,KeyError,TypeError) as error:

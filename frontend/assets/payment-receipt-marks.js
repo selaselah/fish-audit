@@ -41,11 +41,11 @@ const PaymentReceiptMarks=(()=>{
     section.append(el('strong',printed?'验收原件印字':'财务圈选原图'),values,inspect);
     return section;
   }
-  function comparison(entry,id,rev,basis) {
+  function comparison(entry,id,rev,basis,label) {
     const m=entry.visual,group=el('div','','return-version'),where=link(entry,id,rev,basis);
     const image=el('img','','receipt-mark-cut');image.loading='lazy';image.alt=names[m.purpose]+' · '+m.name+'第 '+m.page+' 页财务选区';
     image.src=Team.cases()+'/'+id+'/reports/'+rev+'/receipt-marks/'+entry.seq+'?'+new URLSearchParams({basis,finding:m.finding,expense:m.expense,crop:1});
-    group.append(el('strong',entry.reviewer+' · '+names[m.purpose],'small'),el('blockquote',entry.note),cropPreview(image),where);
+    group.append(el('strong',[label,entry.reviewer,names[m.purpose]].filter(Boolean).join(' · '),'small'),el('blockquote',entry.note),cropPreview(image),where);
     return group;
   }
   function reset() {
@@ -64,7 +64,7 @@ const PaymentReceiptMarks=(()=>{
     a.message.textContent=e.message || '无法核对这张验收原页。';
     if(retry) a.message.append(' ',action('重新读取',retry,'text-button'));
   }
-  async function open(bundle,finding,seq=null) {
+  async function open(bundle,finding,seq=null,context={}) {
     if(!bundle || !finding?.fee_acceptance) return;
     reset();const panel=dialog(),body=document.getElementById('receipt-mark-body');
     const a={bundle,finding,expense:finding.fee_acceptance.expense,abort:new AbortController(),key:crypto.randomUUID(),serial:0};active=a;
@@ -73,6 +73,16 @@ const PaymentReceiptMarks=(()=>{
     const work=el('div','','receipt-mark-work'),meta=el('div','','receipt-mark-form');
     const close=()=>panel.close();
     work.append(el('p','正在读取验收原页…','small'));body.replaceChildren(box('receipt-mark-owner',el('strong',owner.fee.description),el('small',owner.group.name)),work,message);
+    function parentPoint(point,label) {
+      const parent=bundle.report.supplement;
+      const prompt=el('details','','receipt-parent-point');prompt.dataset.returnPoint=String(point.seq);
+      prompt.append(el('summary',label+' · '+names[point.visual.purpose]),el('blockquote',point.note));
+      const original=link(point,parent.parent,parent.rev,parent.expense_followup.target.basis);
+      delete original.dataset.receiptMark;original.dataset.returnPointOriginal=String(point.seq);
+      original.textContent='查看退回时的原图';original.target='_blank';original.rel='noopener';prompt.append(original);
+      work.before(prompt);
+    }
+    if(context.point) parentPoint(context.point,'正在复查');
     if(!panel.open) panel.showModal();
     const args=new URLSearchParams({basis:bundle.sha256,finding:finding.id,expense:a.expense});
     const path=Team.cases()+'/'+bundle.report.case_id+'/reports/'+bundle.rev+'/receipt-marks';
@@ -82,10 +92,21 @@ const PaymentReceiptMarks=(()=>{
       if(response.basis!==bundle.sha256 || response.expense!==a.expense || response.finding!==finding.id) throw Error('验收记录与当前费用版本不符。');
       a.entry=response.entry;
       const stored=a.entry?.visual, pages=stored?[{...stored,anchors:[]}]:response.pages;
+      if(!context.point && stored?.return_entry) {
+        const prior=PaymentReturnPoints.points(bundle.report.supplement?.expense_followup?.target).find(p=>p.seq===stored.return_entry);
+        if(prior) parentPoint(prior,'对应的退回要求');
+      }
       if(!pages.length) {work.replaceChildren(el('p','本费用尚无可核对的验收原页，请补充验收材料。'));return;}
       const reader=el('section','','visual-reader receipt-mark-reader'),controls=el('div','','receipt-mark-toolbar');
       const pageInput=el('select');pageInput.setAttribute('aria-label','验收文件和页码');
       for(const [i,p] of pages.entries()) pageInput.add(new Option(p.name+' · 第 '+p.page+' 页',String(i)));
+      const wanted=pages.findIndex(p=>p.doc===context.doc && (!context.page || p.page===context.page));
+      if(wanted>=0) pageInput.value=String(wanted);
+      if(context.point && context.doc && wanted<0) {
+        const named=bundle.report.graph.documents.find(d=>d.id===context.doc);
+        const prompt=body.querySelector('.receipt-parent-point');
+        prompt.append(el('p','员工所附《'+(named?.name || '资料')+'》可在「员工补件」查阅。此处请选择用于复查的验收页。','small'));prompt.open=true;
+      }
       pageInput.disabled=!!stored || pages.length===1;
       const zoom=el('select');zoom.setAttribute('aria-label','验收页缩放');for(const v of [100,150,200]) zoom.add(new Option(v+'%',String(v)));
       controls.append(pageInput,zoom);
@@ -94,6 +115,7 @@ const PaymentReceiptMarks=(()=>{
       const identity=el('small','','receipt-mark-identity'),shortcuts=el('div','','receipt-mark-anchors'),purpose=el('select'),note=el('textarea');
       const fragment=el('div');fragment.hidden=true;
       purpose.id='receipt-mark-purpose';for(const [k,n] of Object.entries(names)) purpose.add(new Option(n,k));
+      if(context.point) purpose.value=context.point.visual.purpose;
       note.id='receipt-mark-note';note.rows=3;note.maxLength=2000;note.placeholder='写下这条费用与所选位置的关系，或需要员工补充的材料。';
       const field=(text,control)=>{const l=el('label',text);l.htmlFor=control.id;return box('receipt-mark-field',l,control);};
       const reviewer=el('input');reviewer.id='receipt-mark-reviewer';reviewer.maxLength=80;reviewer.value=Team.session?.user?.name || Team.localNames[Team.session?.local_review_role || 'auditor'];
@@ -112,6 +134,7 @@ const PaymentReceiptMarks=(()=>{
         a.saving=true;work.inert=true;enabled();message.textContent='正在核对选区像素并保存…';
         try {
           const visual={expense:a.expense,doc:a.page.doc,page:a.page.page,purpose:purpose.value,region:a.region,page_sha256:a.page.page_sha256};
+          if(context.point) visual.return_entry=context.point.seq;
           const response=await post(Team.cases()+'/'+bundle.report.case_id+'/reports/'+bundle.rev+'/review-log',{
             key:a.key,sha256:bundle.sha256,action:'note',expected:0,finding:finding.id,note:note.value.trim(),reviewer:reviewer.value.trim(),visual});
           if(active!==a || state.bundle!==bundle) return;
@@ -125,6 +148,7 @@ const PaymentReceiptMarks=(()=>{
           bundle.review_log=response;
           if(bundle.receipt_followup_marks && bundle.report.supplement?.expense_followup?.finding===finding.id) {
             bundle.receipt_followup_marks=[entry,...bundle.receipt_followup_marks.filter(e=>e.seq!==entry.seq)].slice(0,3);
+            if(entry.visual.return_entry) (bundle.receipt_point_marks ||= {})[entry.visual.return_entry]=entry;
           }
           renderCase(true);
           if(returned) {close();draftSupplement(entry.note,finding,entry);}
@@ -137,7 +161,11 @@ const PaymentReceiptMarks=(()=>{
         const location=link(a.entry,bundle.report.case_id,bundle.rev,bundle.sha256);location.textContent='打开此选区的底稿链接';
         location.target='_blank';location.rel='noopener';meta.append(location);
         const proof=el('details','','review-source-hashes');proof.append(el('summary','核验选区像素'),el('code',stored.region_rgb_sha256));meta.append(proof);
-        if(canWrite && finding.status!=='ok') buttons.append(back);
+        if(canWrite) {
+          const another=action('标记下一处',()=>open(bundle,finding,null,{doc:stored.doc,page:stored.page}),'button');
+          another.dataset.markNext='';buttons.append(another);
+          if(finding.status!=='ok') buttons.append(back);
+        }
       } else if(canWrite) {
         meta.append(identity,shortcuts,fragment,field('核对位置',purpose),field('财务备注',note));
         if(!Team.current) meta.append(field('核图人',reviewer));
@@ -190,7 +218,7 @@ const PaymentReceiptMarks=(()=>{
       pageInput.onchange=loadPage;await loadPage();
     } catch(e) {
       if(active===a) work.replaceChildren();
-      displayError(a,e,()=>open(bundle,finding,seq));
+      displayError(a,e,()=>open(bundle,finding,seq,context));
     }
   }
   async function follow(bundle,p) {

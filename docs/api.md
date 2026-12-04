@@ -1232,7 +1232,7 @@ V0 表示尚未发布。已发布版本保留所属企业、发布人、时间�
 
 `GET …/cases/<id>/reports/<rev>` 的 `acceptance_sources` 按检查编号提供费用、文件、页、行、引文、矩形以及原文件、页图和文字摘要。核对原行的链接沿用 F13 的版次和费用参数，`walkraw` 使用 `fee-acceptance/<doc>/p<页>/l<行>`。完整的可定位文字原件可逐项比对。扫描、覆盖层、归属不明、同合同同名项目或复验版本歧义保留人工核验。
 
-财务可向 `POST …/cases/<id>/signoff` 提交 `decision=return`、人工意见及 `return_target`。必填的 `basis`、`expense`、`finding` 分别是底稿摘要、费用键、本项尚需补件的 F13 或 F14 检查。服务端从该版原件选出最多三处引文并随决定封存。F14 另可指定已保存的验收选区 `entry`。受理 API、工作台和证据包使用同一签收摘要。整单退回仍按原请求格式提交。
+财务可向 `POST …/cases/<id>/signoff` 提交 `decision=return`、人工意见及 `return_target`。必填的 `basis`、`expense`、`finding` 分别是底稿摘要、费用键、本项尚需补件的 F13 或 F14 检查。服务端从该版原件选出最多三处引文并随决定封存。F14 另可用 `entry` 或 `entries` 指定财务已经保存的验收选区。受理 API、工作台和证据包使用同一签收摘要。整单退回仍按原请求格式提交。
 
 员工在自己的退回单据上能看到签收时指定的费用、金额和原件位置。`GET …/cases/<id>/documents/<doc>/pages/<page>?return_rev=<rev>&return_line=<line>` 核对单据权限、签收版次、指定原行及页图摘要后返回原页。补交后的底稿用 `supplement.expense_followup` 对照前案。付款方、收款人、合同号、费用名称、票号和已填服务期间均须对应。无票号时须有完整服务起止日。两边各有唯一对应费用且有新检查时返回 `matched`；其余情况分别返回 `unmatched`、`ambiguous` 或 `unchecked`。财务可从旧、新引用回访两张原页。证据包在 `supplement/review/entries.json` 留存前案签收时的处理记录，与单据和底稿一起校验。
 
@@ -1249,6 +1249,23 @@ V0 表示尚未发布。已发布版本保留所属企业、发布人、时间�
 `region` 是归一到万分位的左、上、右、下四个整数字段，坐标相对正向完整页。用途 `item/result/date/signer/reservation` 分别对应项目与数量、验收结果、验收日期、签认位置及保留事项。程序只在完整可定位的文字页提供印字快捷定位。表头、项目、数量和结果须有逐行对齐的独立列框。手画扫描区域保存原始像素及财务填写的理由，机器检查保留出具时的结论。
 
 退回时，`return_target.entry` 须属于同版、同费用及同一 F14。退回单所附 `observation` 留存财务备注、原页位置和裁取 RGB 的 SHA-256。员工在自己的单据通过 `…/documents/<doc>/pages/<page>?return_rev=<rev>&return_mark=<seq>` 查看签收时所指原页，可加 `crop=1` 或 `download=1`。员工补交材料后，匹配同一费用的财务底稿提供 `receipt_followup_marks`，列出本版最近三条核图备注供对照，完整记录仍在 `review-log`。导出证据包时会核对签收意见和原图像素。
+
+### 多处退回及逐项补件
+
+自 `2026.12.04.08` 起，一笔付款的一项费用可以在同一次退回中附上多处人工核图。财务在 `return_target.entries` 按勾选顺序提交至少两个互异的处理记录序号。每条都须是当前底稿、当前费用、同一 F14 下的核图记录。签收结果将相应记录封存为同顺序的 `observations`。单处沿用 `entry` 和 `observation`，两种请求格式互斥。员工查看原页时指定的 `return_mark` 必须已列入此次签收，即使其他核图位于同一页也执行这项校验。
+
+员工调用 `POST …/cases/<前案>/supplements` 可在 multipart 表单的 `point_replies` 字段提交 JSON 数组。例如财务选了第 2 和第 5 条记录，员工可以分别指出补交的扫描件和沿用的合同。
+
+```json
+[
+  {"entry":2,"note":"扫描件列出 9 个完成、3 个待整改。","attachment":{"doc":"d03","sha256":"<实际扫描件的 SHA-256>"}},
+  {"entry":5,"note":"合同约定验收角色，授权凭证待补。","attachment":{"doc":"d02","sha256":"<沿用合同的 SHA-256>"}}
+]
+```
+
+可以只回其中一项。每项至少有说明或一份对应资料，仅指文件时传空字符串 `note`。文件号按本次受理顺序分配，依次为按原顺序沿用的文件和本次上传的文件。受理事务核对原件摘要，按签收顺序保存回复，并用子单号、前案单号、前案签收摘要和逐项回复计算 `point_reply_hash`。员工查看已提交的子单时，详情中的 `submitted_questions` 列出当时签收的问题，`supplement_of.point_replies` 给出对应回复。
+
+财务复查时在 `POST …/reports/<rev>/review-log` 的 `visual.return_entry` 指定前案签收问题。服务端要求子单能唯一对应原费用，并核对当前检查、原问题及所选页图。底稿响应的 `receipt_point_marks` 按前案问题序号返回本版对此处的最近一次复查。完整记录可在 `review-log` 翻页，普通验收核图仍可由 `receipt_followup_marks` 读取最近三条。归档校验会重建问题、答复、子单原件和核图的关联。F14 结论单独按资料计算。
 
 ## 从费用检查定位待核票号
 

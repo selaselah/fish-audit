@@ -163,3 +163,16 @@ dialog.invoice-number-editing { width:min(920px,96vw); }
 .receipt-mark-readings dl {margin:.45rem 0}
 .receipt-mark-readings dl>div {display:grid;grid-template-columns:5.2em 1fr;gap:.5rem;align-items:baseline;padding:.3rem 0}
 .receipt-mark-readings dt {font-size:.8rem;color:#53647a}.receipt-mark-readings dd {margin:0;font-weight:550;overflow-wrap:anywhere}
+.return-mark-picker {min-width:0;margin:.4rem 0;padding:.55rem;border:1px solid var(--line);border-radius:6px}
+.return-mark-picker output,.return-mark-choice small,.receipt-point-review summary small {font-size:.78rem;color:#53647a}
+.return-mark-option {display:flex;align-items:center;gap:.4rem;border-top:1px solid var(--line);padding:.4rem 0}
+.return-mark-option>a {margin-inline-start:auto;white-space:nowrap;font-size:.8rem}
+.return-mark-choice {display:flex;align-items:flex-start;gap:.45rem;min-width:0;cursor:pointer}
+.return-mark-choice input[type=checkbox] {flex:0 0 auto;width:1rem;height:1rem;margin:.25rem 0}
+.return-mark-choice div,.employee-return-point,.return-point-editor[open],.point-employee-answer,.receipt-point-review[open] {display:grid;gap:.35rem}
+.return-mark-choice span {font-size:.85rem;overflow-wrap:anywhere}.employee-return-point {padding:.55rem 0;border-top:1px solid var(--line)}
+.return-point-editor label {font-size:.85rem}.return-point-editor :is(select,textarea) {width:100%;min-width:0;box-sizing:border-box}
+.receipt-point-review,.return-point-editor,.receipt-parent-point {min-width:0}.receipt-parent-point {margin-bottom:.6rem}
+.receipt-point-list h4 {margin:.5rem 0}.receipt-point-review {padding:.5rem 0;border-top:1px solid var(--line)}
+.receipt-point-review summary small {margin-inline-start:.5rem}.receipt-point-review summary {cursor:pointer}
+.point-employee-answer {padding:.4rem .5rem;background:#f4f7fc;border-radius:5px}.point-employee-answer .text-button {justify-self:start}

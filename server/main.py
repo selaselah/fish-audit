@@ -55,6 +55,7 @@ from report_comparison import compare as compare_reports
 import signature_purposes
 from rule_replay import RulesUnavailable, replay_from_git
 from storage import Store, authorize_write, encode, stamp
+from supplements import observations
 from walkthrough import EXPENSE_ID, EXPENSE_RULE, PREVIEW_REF, append_reply, list_notes, save_note
 from workbench import inbox, search_evidence
 
@@ -83,6 +84,8 @@ def upload(store, workspace, user, parent=None):
                 intake[key] = value
     profile = request.form.get("profile", PROFILE)
     inherited, supplement = [], None
+    if "point_replies" in request.form and (not parent or len(request.form.getlist("point_replies"))!=1):
+        raise CaseError("逐项回复须由已退回的单据提交。",400)
     if parent:
         revision = request.form.get("rev", "")
         if not re.fullmatch(r"[1-9][0-9]{0,8}", revision):
@@ -97,6 +100,15 @@ def upload(store, workspace, user, parent=None):
         note = request.form.get("note", "").strip()
         supplement = {"parent": parent, "rev": int(revision), "retained": [],
                       "note": text_field(note, "补件说明", 2000) if note else ""}
+        if "point_replies" in request.form:
+            try:
+                replies=json.loads(request.form["point_replies"],object_pairs_hook=payment_object)
+                if not isinstance(replies,list):
+                    raise ValueError
+                encode(replies).encode("utf-8")
+                supplement["point_replies"]=replies
+            except (ValueError,RecursionError) as error:
+                raise CaseError("逐项补件说明格式无效。",400) from error
     if profile not in PROFILES:
         raise CaseError("请选择支持的审计范围。", 400)
     instruction = None
@@ -247,8 +259,8 @@ def create_app(store, worker):
                 _,signed=store.signed_version(db,case_id,int(request.args["return_rev"]))
             target=signed.get("return_target") or {}
             if "return_mark" in request.args:
-                mark=target.get("observation",{}).get("visual",{})
-                if (target.get("entry")!=int(request.args["return_mark"]) or f"{mark.get('doc')}/p{mark.get('page')}"!=node_id
+                mark=next((o["visual"] for o in observations(target) if o["seq"]==int(request.args["return_mark"])),{})
+                if (f"{mark.get('doc')}/p{mark.get('page')}"!=node_id
                         or mark.get("page_sha256")!=checksum):
                     raise CaseError("退回意见未引用此处验收选区。",404)
                 return mark
@@ -670,7 +682,7 @@ def create_app(store, worker):
 
     @business.get("/cases/<case_id>")
     def detail(case_id):
-        data = store.detail(case_id, g.actor["id"] if g.role == "employee" else None, with_progress=True)
+        data = store.detail(case_id, g.actor["id"] if g.role == "employee" else None, with_progress=True,with_return_questions=True)
         if g.role == "employee":
             data["revisions"] = []
             data.pop("referrals", None)
@@ -686,10 +698,18 @@ def create_app(store, worker):
                 version,basis=payment_review_log.source(bundle)
                 bundle["review_log"]=payment_review_log.snapshot(db,case_id,version,basis)
                 follow=(bundle["report"].get("supplement") or {}).get("expense_followup") or {}
-                if follow.get("target",{}).get("observation") and follow["state"]=="matched":
+                points=observations(follow.get("target"))
+                if points and follow["state"]=="matched":
                     rows=db.execute("SELECT "+payment_review_log.PUBLIC+" FROM payment_review_entries WHERE case_id=? AND rev=? AND report_hash=? AND finding=? AND visual_receipt IS NOT NULL ORDER BY seq DESC LIMIT 3",
                                     (case_id,version,basis,follow["finding"])).fetchall()
                     bundle["receipt_followup_marks"]=payment_review_log.public_entries(db,case_id,rows)
+                    latest=db.execute("SELECT "+payment_review_log.PUBLIC+" FROM payment_review_entries WHERE seq IN ("
+                        "SELECT max(seq) FROM payment_review_entries WHERE case_id=? AND rev=? AND report_hash=? AND finding=? "
+                        "AND CASE WHEN json_valid(visual_receipt) THEN json_type(visual_receipt,'$.return_entry') END='integer' "
+                        "GROUP BY json_extract(visual_receipt,'$.return_entry'))",(case_id,version,basis,follow["finding"])).fetchall()
+                    selected={p["seq"] for p in points}
+                    bundle["receipt_point_marks"]={str(e["visual"]["return_entry"]):e for e in payment_review_log.public_entries(db,case_id,latest)
+                                                   if e["visual"]["return_entry"] in selected}
         rows=payment_rows.locations(bundle["report"])
         originals=payment_review_sources.Originals(bundle["report"],rows)
         delivery={f["id"]:originals.expense(f["delivery_scope"]["expense"],f) for f in bundle["report"]["findings"] if f["rule"]=="F13"}

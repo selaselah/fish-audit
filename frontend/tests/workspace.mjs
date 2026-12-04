@@ -89,7 +89,8 @@ const feeCategory=(itemized || itemizedTeam) && process.argv.includes('--fee-cat
 const invoiceNumber=(itemized || itemizedTeam) && process.argv.includes('--invoice-number-review');
 const deliveryScope=(itemized || itemizedTeam) && process.argv.includes('--delivery-scope');
 const feeAcceptance=(itemized || itemizedTeam) && process.argv.includes('--fee-acceptance');
-const receiptMarks=(itemized || itemizedTeam) && process.argv.includes('--receipt-marks');
+const returnPoints=(itemized || itemizedTeam) && process.argv.includes('--return-points');
+const receiptMarks=(itemized || itemizedTeam) && (returnPoints || process.argv.includes('--receipt-marks'));
 const fixtureMode=receiptMarks?'--receipt-marks':feeAcceptance?'--fee-acceptance':deliveryScope?'--delivery-scope':invoiceNumber?'--invoice-number-review':feeCategory?'--fee-category':plannedDate?'--planned-date':servicePeriod?'--service-period':null;
 const periodFixtureEnv=fixtureMode?{OPENAI_API_KEY:'offline-regression',PYTHONDONTWRITEBYTECODE:'1',AUDIT_DATA_DIR:join(scratch,'data')}:{};
 const walkthroughTeam=process.argv.includes('--walkthrough-team');
@@ -336,6 +337,9 @@ try {
     assert.ok(!seeded && !['8000','8010'].includes(new URL(root).port));
     const {checkCompanySystems}=await import('./company-systems.mjs');
     await checkCompanySystems({root,call,evaluate,wait},companyTeam);
+  } else if (returnPoints) {
+    const {checkReturnPoints}=await import('./payment-return-points.mjs');
+    await checkReturnPoints({root,call,evaluate,wait},itemizedCase);
   } else if (receiptMarks) {
     const {checkReceiptMarks}=await import('./payment-receipt-marks.mjs');
     await checkReceiptMarks({root,call,evaluate,wait,scratch},itemizedCase);
