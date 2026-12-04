@@ -189,7 +189,7 @@ const RuleCatalog = (() => {
         el('p',rule.basis,'catalog-basis'));
       if (rule.manual) detail.append(el('p','可引用于付款复核、报销签收。','small'));
       if (canManage) {
-        const controls=box('catalog-rule-actions',action('编辑',()=>edit(rule),'catalog-edit-rule'));
+        const controls=box('catalog-rule-actions',action(row.key==='F12'?'编辑说明':'编辑',()=>edit(rule),'catalog-edit-rule'));
         if (rule.manual) controls.append(action('删除',()=>confirmDelete(rule),'catalog-delete-rule'));
         detail.append(controls);
       }

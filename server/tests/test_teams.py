@@ -75,6 +75,27 @@ class EnterpriseFlow(unittest.TestCase):
             else:
                 self.assertEqual(data.status_code,403)
 
+    def test_unitemized_employee_payment_uses_its_company_policy_for_each_payee(self):
+        admin,wid,headers=self.register("category-payment-admin")
+        base=f"/api/w/{wid}"
+        rule=admin.put(base+"/rules/expense-categories",headers=headers,json={
+            "revision":0,"entries":[{"item":"设备款","category":"设备采购"}]})
+        self.assertEqual(rule.status_code,200)
+        token=admin.post(f"/api/workspaces/{wid}/invites",headers=headers,json={"role":"employee"}).json["token"]
+        employee,_,csrf=self.register("category-payment-employee",invite=token)
+        req={"payer":"演练采购方","currency":"CNY","total":"300",
+             "recipients":[{"name":"演练设备公司","amount":"200"},{"name":"演练安装公司","amount":"100"}]}
+        res=employee.post(base+"/payment-requests",headers={**csrf,"Idempotency-Key":"category-no-fees-request"},
+            data={"title":"合成未拆分付款","submitter_department":"采购","payment_request":json.dumps(req),
+                  "files":(io.BytesIO(self.source),"合成原页.jpg")})
+        self.assertEqual(res.status_code,202,res.json)
+        self.worker.run(self.store.claim())
+        report=self.store.report(res.json["id"],1)["report"]
+        checks=[f for f in report["findings"] if f["rule"]=="F12"]
+        self.assertEqual([f["status"] for f in checks],["missing","missing"])
+        self.assertEqual([f["evidence"] for f in checks],[["payment/recipient/1"],["payment/recipient/2"]])
+        self.assertEqual(report["graph"]["expense_category_policy"],rule.json["expense_categories"])
+
     def test_auditor_can_read_all_rules_and_only_workspace_admin_can_edit(self):
         admin, wid, headers = self.register("rules-admin")
         token = admin.post(f"/api/workspaces/{wid}/invites", headers=headers, json={"role": "auditor"}).json["token"]

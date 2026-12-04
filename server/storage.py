@@ -904,7 +904,8 @@ class Store:
                 try:
                     period_docs, period_hash = self.period_signoff_inputs(db,case_id,revision,paper,read_original)
                 except (ValueError,OSError,KeyError,TypeError,CaseError) as error:
-                    raise CaseError(f"签收前核对费用服务期或计划付款日失败。{error}",409) from error
+                    subject = "费用类别" if payment_categories.KEY in graph else "费用服务期或计划付款日"
+                    raise CaseError(f"签收前核对{subject}失败。{error}",409) from error
                 if decision != "approve":
                     fields = [f["id"] for f in graph["facts"] if f["doc"] in period_docs]
                     return self.checked_signoff_files(db,case_id,revision,row["hash"],paper,period_docs,fields,period_hash)

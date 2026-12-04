@@ -83,6 +83,18 @@ class CategoryChecks(unittest.TestCase):
         f,=findings(report)
         self.assertEqual((f["status"],f["fee_category"]["origin"]["kind"]),("ok","fact"))
 
+    def test_published_mapping_covers_fully_unitemized_payments_from_its_release(self):
+        request,report,raw=paper(legacy=True,category_policy=V1)
+        f,=findings(report)
+        self.assertEqual((f["status"],f["evidence"],f["fee_category"]["declared"]),("missing",["payment/recipient/1"],None))
+        self.assertIn(f["id"],hierarchy(report,locations(report))["groups"][0]["checks"])
+        verify(report["graph"],request,RULE_VERSION,findings=report["findings"],read_text=lambda d,p:raw)
+        _,old,_=paper(legacy=True,category_policy=V1,version=categories.SINCE)
+        self.assertNotIn(categories.KEY,old["graph"])
+        self.assertEqual(findings(old),[])
+        _,empty,_=paper(legacy=True)
+        self.assertEqual(findings(empty),[])
+
     def test_policy_pin_uses_the_issuing_workspace_and_peer_source_revision(self):
         _,report,_=paper(category_policy=V1)
         records=[{"rev":1,"policy_rev":1,"sha256":V1["sha256"]}]

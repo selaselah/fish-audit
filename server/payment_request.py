@@ -252,7 +252,7 @@ def attach(graph,request,read_text=None,*,version=None,category_policy=None):
     graph["edges"].extend(shared_account_edges(shared_accounts(request)))
     if any(row.get("expenses") for row in request["recipients"]):
         graph[payment_expenses.SOURCE_KEY] = payment_expenses.sources(graph,read_text)
-    if payment_categories.applicable(request,category_policy) and (version is None or version>=payment_categories.SINCE):
+    if payment_categories.applicable(request,category_policy,version) and (version is None or version>=payment_categories.SINCE):
         graph[payment_categories.KEY] = category_policy if category_policy is not None else payment_categories.snapshot("local")
     if payment_expense_period.requested(request):
         graph[payment_expense_period.KEY]=payment_expense_period.sources(graph,read_text)

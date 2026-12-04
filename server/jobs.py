@@ -187,11 +187,9 @@ class Worker:
         graph["profile"] = profile
         if profile==payment_request.PROFILE:
             texts={(p["doc"],p["number"]):p["text"] for p in pages}
-            policy = None
-            if payment_categories.requested(case["payment_request"]) or any(r.get("expenses") for r in case["payment_request"]["recipients"]):
-                with store.connect() as db:
-                    policy = payment_categories.published(db, case["workspace"])
-            payment_request.attach(graph,case["payment_request"],lambda doc,n:texts[doc,n],category_policy=policy)
+            with store.connect() as db:
+                category_policy = payment_categories.published(db, case["workspace"])
+            payment_request.attach(graph,case["payment_request"],lambda doc,n:texts[doc,n],category_policy=category_policy)
         keys = {edge["to"] for edge in invoice_number_edges(graph)}
         attach_prior_invoices(graph, store.prior_invoices(case_id, sorted(keys)))
         store.progress(case_id, "controls", 82, f"图谱含 {len(graph['edges'])} 条关系，正在执行所选范围的检查程序。")

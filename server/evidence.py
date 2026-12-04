@@ -242,7 +242,8 @@ def check_export_period(store, report, history, revision, pages):
                               lambda d: (store.files/case_id/d["id"]/("original"+d["ext"])).read_bytes(), read_revision,
                               read_layout=lambda d,n: pages[d,n]["layer"])
     except (ValueError,TypeError,KeyError,OSError,CaseError) as error:
-        raise CaseError(f"导出时核对费用服务期原件及字段证据失败。{error}",409) from error
+        subject = "费用类别" if payment_categories.KEY in report["graph"] else "合同日期"
+        raise CaseError(f"导出时核对{subject}原件及字段证据失败。{error}",409) from error
 
 
 def write_returned_source(store, report, write):

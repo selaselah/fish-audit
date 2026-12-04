@@ -12,6 +12,7 @@ from protocol import canonical
 KEY = "expense_category_policy"
 FORMAT = "company-expense-categories/1"
 SINCE = "2026.12.04.03"
+ALL_RECIPIENTS_SINCE = "2026.12.04.04"
 RULE = ("费用类型准确性", "按本企业发布的归类表，逐项核对已定位的票面项目和提单费用类别。同名多行、票据归属或企业规则不清时交由人工核验。")
 
 
@@ -20,9 +21,12 @@ def requested(request):
                              any(t.get("category") for r in request["recipients"] for t in r.get("expenses",[]))))
 
 
-def applicable(request, policy):
-    return requested(request) or bool(request and policy and policy["entries"] and
-                                      any(r.get("expenses") for r in request["recipients"]))
+def applicable(request, policy, version):
+    if requested(request):
+        return True
+    if not request or not policy or not policy["entries"]:
+        return False
+    return not version or version >= ALL_RECIPIENTS_SINCE or any(row.get("expenses") for row in request["recipients"])
 
 
 def clean_entries(rows):
@@ -201,7 +205,7 @@ def issued(graph, project_checks=None):
 
 
 def verify(graph, findings, version):
-    expected = applicable(graph.get("payment_request"), graph.get(KEY)) and (version or SINCE) >= SINCE
+    expected = applicable(graph.get("payment_request"), graph.get(KEY), version) and (version or SINCE) >= SINCE
     if (KEY in graph) != expected:
         raise ValueError("费用类别检查与该版付款申请或企业归类表不一致。")
     if expected:

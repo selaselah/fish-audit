@@ -1177,7 +1177,7 @@ H04/H05 继续返回原有的 `warranty_check` 和逐单期间状态。v3、v4 �
 
 ## 一笔付款的费用归类
 
-从规则版 `2026.12.04.03` 起，`application.category` 是整单默认类别，`recipients[].expenses[].category` 可覆盖一条费用。已填写类别，或企业已发布非空归类表且提单含费用行时，F12 会检查该笔付款。未拆分的收款行有独立的待核提示。
+从规则版 `2026.12.04.03` 起，`application.category` 是整单默认类别，`recipients[].expenses[].category` 可覆盖一条费用。已填写类别，或企业已发布非空归类表且提单含费用行时，F12 会检查该笔付款。从 `2026.12.04.04` 起，企业发布非空归类表后，即使整单均未拆分费用、也未申报类别，每个收款行仍会收到独立的待核提示。
 
 财务从 `GET /api/w/<企业>/rules` 的 `expense_categories` 读取发布版。财务负责人调用 `PUT /api/w/<企业>/rules/expense-categories` 发布整张表。本机使用 `/api/rules` 前缀。以下请求以 V0 为基础，将两种票面项目归入不同费用类别。
 

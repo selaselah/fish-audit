@@ -67,7 +67,8 @@ const ExpenseCategories = (() => {
     const pane=el('section','','category-comparison');
     pane.setAttribute('aria-label','费用类别对照');
     const values=el('dl'), pair=(name,value)=>box('category-value',el('dt',name),el('dd',value));
-    values.append(pair(data.declared_from==='application'?'申报类别（整单）':'申报类别（本行）',data.declared || '未填写'),
+    const declaredLabel={application:'申报类别（整单）',expense:'申报类别（本行）'};
+    values.append(pair(declaredLabel[data.declared_from] || '申报类别',data.declared || '未填写'),
       pair('企业应归类别',data.mapping?.category || '待核'));
     const note=el('small',policy.publisher?'企业归类表 V'+policy.revision+' · '+policy.publisher.name+' 发布':'企业归类表尚未发布');
     pane.append(values,note);
