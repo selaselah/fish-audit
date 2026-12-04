@@ -3,7 +3,7 @@
 from collections import defaultdict
 
 from config import CaseError
-from payment_inspection_report import period_hold_lines
+from payment_review_sources import period_hold_lines
 from payment_review_log import source as issued_source
 from payment_review_sources import Originals, verify_files
 

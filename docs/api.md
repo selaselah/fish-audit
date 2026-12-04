@@ -967,6 +967,12 @@ curl -F 'title=本月采购验收' -F 'files=@合同.docx' -F 'files=@发票.pdf
 
 成功返回 HTTP 200 和复核签收版 `rev`。相同签收请求重试可取回同一版本，另一人已签收、摘要变化或付款依据过期返回 409。首次转交版仍可按原版本号访问。新版本 `peer_review` 记录两次签收与所据发现，证据包的 `review/source-report.json` 保存当时的原始字节，`review/referral.json` 保存转交记录。旧版已提交复核的任务升级后进入待复核队列，`origin=migration` 表示在升级时建立了两项摘要。
 
+财务在 `GET /api/cases/{id}/reports/{rev}/peer-return-items?basis={report_hash}` 预览可发给提单人的事项。每项关联一条费用下的一笔收款分配，包含补件要求和本案所引原件位置。范围涵盖 F08、F09、F10、F12、F13、F14 的待处理发现。没有可确认的原行时，`sources` 为空。
+
+退回时可在 `POST …/peer-review` 提交 `return_findings`，它是 `findings` 中明确发给员工的事项编号。服务端按转交底稿重建费用、收款人、金额、材料要求和原文，在同一事务内保存复核签收版及清单摘要。带清单的签收版使用 `peer-review-v2`。省略该字段或提交空数组时，员工收到整单意见。历史签收继续保留原格式。
+
+员工在自己的付款详情中读取 `decisions[].return_items`。所引页图使用 `documents/{doc}/pages/{page}?return_rev={签收版}&return_item={发现编号}&return_line={物理行号}`。补件底稿的 `supplement.peer_return_followup` 含转交版次及各项的新旧依据。无法唯一对应的分配标记为 `unmatched` 或 `ambiguous`，新底稿缺少对应检查时标记为 `unchecked`。
+
 ### 从退回版本提交补件
 
 `POST /api/cases/{id}/supplements` 接受 multipart 表单。企业客户端使用相同的工作区前缀、CSRF 与提交编号。成功返回 HTTP 202 和新任务编号。

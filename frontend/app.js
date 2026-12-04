@@ -1646,7 +1646,7 @@ function renderCase(forcePanel = false) {
     if (displayedPaper?.bundle===null && displayedPaper.source===source) return;
     const content = [sourceList(), activityPanel(log)];
     const decision = data.decisions?.at(-1);
-    if (decision) content.unshift(box('panel',el('h2','验收决定'),tag(decision.decision),el('p',decision.note)));
+    if (decision) content.unshift(box('panel',el('h2',data.payment_request?'财务审核结果':'验收决定'),tag(decision.decision),el('p',decision.note)));
     $('#case-panel').replaceChildren(...content);
     logFocus?.focus({preventScroll:true});
     displayedPaper = {bundle:null,source}; return;

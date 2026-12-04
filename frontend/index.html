@@ -519,6 +519,7 @@
       <div id="peer-payment" hidden></div>
       <fieldset class="peer-fields"><legend>本次复核依据</legend><p class="small">勾选已核对的审核发现。可打开原版证据查看引文与页图。</p><div id="peer-findings"></div></fieldset>
       <label>复核决定<select id="peer-decision" required><option value="">请选择决定</option><option value="approve">通过</option><option value="return">退回补件</option></select></label>
+      <section id="peer-return-items" aria-label="发给提单人的补件事项" hidden></section>
       <label>复核人<input id="peer-reviewer" required maxlength="50" autocomplete="name"></label>
       <label>复核意见<textarea id="peer-note" rows="3" required maxlength="2000"></textarea></label>
       <div id="peer-error" role="alert"></div>

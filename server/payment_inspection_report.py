@@ -16,10 +16,9 @@ import payment_mail_files
 import payment_expenses
 import payment_categories
 import payment_rows
-import payment_service_period
 import payment_planned_date
 import payment_signed_report
-from payment_review_sources import FINDING, Originals
+from payment_review_sources import FINDING, Originals, period_hold_lines
 from payment_request import ATTACHMENT_KINDS
 
 
@@ -27,35 +26,6 @@ STATUS={"ok":"相符","issue":"问题","risk":"风险","missing":"待补证"}
 VERDICT={"pass":"建议通过","review":"建议人工校验","reject":"建议不通过"}
 LINE_VERDICT={"pass":"相符","review":"待核验","reject":"发现问题"}
 SECTIONS={"report-outcome","report-fees","report-rules","report-originals"}
-
-
-def period_hold_lines(originals, finding, row):
-    planned = finding["rule"] == "F11"
-    period = finding["planned_date" if planned else "service_period"]
-    notes = [(h, s) for h in period["holds"] for s in h.get("lines", ())]
-    if not notes:
-        return []
-    recipient = "payment/recipient/" + row
-    if recipient not in finding["evidence"] or (planned and period["recipient"] != recipient) or (
-            not planned and period["expense"] not in finding["evidence"]):
-        raise CaseError("日期引文与本项检查的费用或收款分配不符。", 409)
-    ledger = originals.graph[payment_planned_date.KEY if planned else payment_service_period.KEY]
-    lines = {(p["doc"], p["page"], s["line"]): (p, s["quote"]) for p in ledger["pages"]
-             if p["unit"] in finding["scope"] and p["native"] for s in p["lines"]}
-    sources = {}
-    for hold, note in notes:
-        doc, page, line = note["doc"], note["page"], note["line"]
-        address = (doc, page, line)
-        saved, quote = lines.get(address, ({}, None))
-        ref = f"{doc}/p{page}"
-        physical = originals.page(doc, page)
-        if (quote != note["quote"] or ref not in hold["refs"] or ref not in finding["evidence"]
-                or any(saved.get(k) != physical[k] for k in ("source_sha256", "page_sha256"))
-                or saved.get("text_sha256") != originals.nodes[ref].get("text_sha256")):
-            raise CaseError("日期待核引文与所据原行不一致。", 409)
-        sources[address] = {**physical, "kind": "period_line", "ref": ref, "line": line, "quote": quote,
-                            "label": "付款条件" if planned else "期间条款", "payrow": row, "text_sha256": saved["text_sha256"]}
-    return list(sources.values())
 
 
 def issue(bundle, paper):
@@ -249,6 +219,14 @@ def decision_basis(sign,currency):
         for check in first["checks"]:
             lines.append("- "+check_link(check)+(" · "+literal(check["scope"]) if check["scope"] else ""))
         lines.append("")
+    if items:=sign.get("return_items"):
+        lines.extend(["### 发给提单人的补件事项",""])
+        for item in items:
+            lines.extend([f'费用 {item["expense_line"]} · {literal(item["description"])} · {literal(item["payee"])} · {literal(item["amount"])} {currency}',
+                          "",literal(item["requirement"])+" "+check_link(item["check"]),""])
+            for source in item["sources"]:
+                lines.extend([f'[{literal(source["name"])} · 第 {source["page"]} 页第 {source["line"]} 行]({source["url"]})', "",
+                              literal(source["quote"]), ""])
     return lines
 
 

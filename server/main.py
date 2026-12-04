@@ -44,6 +44,7 @@ import payment_transcript
 import payment_signed_report
 import payment_invoice_review
 import payment_review_sources
+import peer_payment_returns
 from original_files import text_field, verified_download, verified_stream
 from documents import digest
 from evidence import export_bundle
@@ -306,6 +307,23 @@ def create_app(store, worker):
                 raise CaseError("这条执行记录没有留存所选原件或页图的摘要。",404)
             if expected!=checksum or row["sha256"]!=snapshot["document_sha256"]:
                 raise CaseError("当前原件或页图的摘要与质检执行时不符。",409)
+            return
+        if "return_item" in request.args:
+            args=request.args
+            if (set(args)!={"return_rev","return_line","return_item"} or any(len(args.getlist(k))!=1 for k in args)
+                    or not payment_review_sources.FINDING.fullmatch(args["return_item"])
+                    or any(not re.fullmatch(r"[1-9][0-9]{0,8}",args[k]) for k in ("return_rev","return_line"))):
+                raise CaseError("请选择复核退回时指定的费用和原文位置。",400)
+            with store.connect() as db:
+                db.execute("BEGIN")
+                raw,signed=store.signed_version(db,case_id,int(args["return_rev"]))
+                report=json.loads(raw)
+                items=report.get("peer_review",{}).get("return_items",[]) if signed.get("return_items_sha256") else []
+                selected=[s for item in items if item["finding"]==args["return_item"] for s in item["sources"]
+                          if f"{s['doc']}/p{s['page']}"==node_id and s["line"]==int(args["return_line"]) and s["page_sha256"]==checksum]
+                if not selected:
+                    raise CaseError("该签收补件事项没有引用这处原文。",404)
+                payment_review_sources.verify_files(db,store.files/case_id,case_id,report["graph"],selected)
             return
         if request.args.keys() & {"return_rev","return_line","return_mark"}:
             if (set(request.args) not in ({"return_rev","return_line"},{"return_rev","return_mark"},{"return_rev","return_mark","download"},{"return_rev","return_mark","crop"}) or
@@ -1176,6 +1194,18 @@ def create_app(store, worker):
         worker.wakeup.set()
         return jsonify(id=case_id), 202 if facts is not None else 200
 
+    @business.get("/cases/<case_id>/reports/<int:rev>/peer-return-items")
+    def peer_return_items(case_id,rev):
+        if (g.role not in FINANCE or set(request.args)!={"basis"} or len(request.args.getlist("basis"))!=1):
+            raise CaseError("请从财务复核窗口选择转交底稿。",403 if g.role not in FINANCE else 400)
+        with store.connect() as db:
+            db.execute("BEGIN")
+            raw,first=store.signed_version(db,case_id,rev)
+        basis=digest(raw)
+        if first["decision"]!="escalate" or basis!=request.args["basis"]:
+            raise CaseError("补件事项与转交底稿版本不符。",409)
+        return jsonify(rev=rev,basis=basis,items=peer_payment_returns.options(json.loads(raw)))
+
     @business.post("/cases/<case_id>/peer-review")
     def peer_review(case_id):
         data = json_body()
@@ -1184,7 +1214,8 @@ def create_app(store, worker):
             raise CaseError("请选择已提交复核的原版底稿。", 400)
         note = text_field(data.get("note"), "复核意见", 2000)
         revision = store.resolve_referral(case_id, rev, report_hash, signoff_hash, signer(data), note,
-                                          data.get("decision"), data.get("findings"), g.actor and g.actor["id"])
+                                          data.get("decision"), data.get("findings"), g.actor and g.actor["id"],
+                                          return_findings=data.get("return_findings"))
         return jsonify(id=case_id, rev=revision)
 
     @business.post("/cases/<case_id>/amend")

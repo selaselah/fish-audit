@@ -489,6 +489,10 @@ const PaymentChat = (() => {
     const returned=bundle?.report?.supplement?.expense_followup;
     if(bundle?.report?.supplement?.mail_followup && !fee && !rowScope && !source) content.append(PaymentMailLines.followup(bundle.report,bundle.rev));
     if(returned && (!fee && !rowScope || fee && returned.current?.expense===fee.fee.key)) content.append(expenseFollowup(bundle.report,bundle.rev));
+    if(!source) {
+      const prior=peerReturnFollowup(bundle.report,bundle.rev,fee?.fee.key,line,rowScope?.key);
+      if(prior) content.append(prior);
+    }
     if(payment) {
       const change=section=>{
         Object.assign(view,{section,status:'',filter:'',limit:12});

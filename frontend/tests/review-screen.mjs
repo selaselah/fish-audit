@@ -30,6 +30,16 @@ export async function openPageTools(ctx) {
   await ctx.wait(q('#page-tools-toggle')+'?.getClientRects().length','visible page tools');
   if (!await ctx.evaluate(q('#page-tools')+'.open')) await browserInput(ctx).click(q('#page-tools-toggle'));
 }
+export async function checkVisiblePageTools(ctx,surface) {
+  const reach=await ctx.evaluate(`['#walk-launch','#page-tools-toggle'].map(id=>{
+    const control=${q(surface)}.querySelector(id);
+    if (!control) return false;
+    const r=control.getBoundingClientRect();
+    return r.height>=44 && r.top>=0 && r.bottom<=innerHeight &&
+      control.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+  })`);
+  assert.deepEqual(reach,[true,true],surface+' keeps feedback and Debug visible and clickable');
+}
 export async function openFeedback(ctx) {
   await ctx.wait(q('#walk-launch')+'?.isConnected','feedback action');
   if (await ctx.evaluate(q('#page-tools')+'.contains('+q('#walk-launch')+')')) await openPageTools(ctx);

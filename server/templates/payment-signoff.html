@@ -30,4 +30,12 @@
       <blockquote>{{ first.note }}</blockquote><p>第二人所引检查</p><ul>{% for check in first.checks %}<li>{{ check_link(check) }}{% if check.scope %} · {{ check.scope }}{% endif %}</li>{% endfor %}</ul>
     </div>
   {% endif %}
+  {% if sign.return_items %}
+    <section class="signed-decision-basis"><h3>发给提单人的补件事项</h3>
+    {% for item in sign.return_items %}<div data-employee-return-finding="{{ item.finding }}">
+      <p>费用 {{ item.expense_line }} · {{ item.description }} · {{ item.payee }} · {{ item.amount }} {{ currency }}</p>
+      <p>{{ item.requirement }} {{ check_link(item.check) }}</p>
+      {% for s in item.sources %}<div class="report-proof"><a href="{{ s.url }}">{{ s.name }} · 第 {{ s.page }} 页第 {{ s.line }} 行</a><blockquote>{{ s.quote }}</blockquote></div>{% endfor %}
+    </div>{% endfor %}</section>
+  {% endif %}
 {%- endmacro %}

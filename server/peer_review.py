@@ -5,6 +5,7 @@ import json
 import unicodedata
 from datetime import datetime
 
+import peer_payment_returns
 from payment_history import canonical
 
 
@@ -22,7 +23,7 @@ def valid_findings(report, selected):
             and len(selected) == len(set(selected)) and set(selected) <= available)
 
 
-def review_record(source_bytes, first, second, findings):
+def review_record(source_bytes, first, second, findings, return_items=()):
     original = json.loads(source_bytes)
     if (original["case_id"] != first["case_id"] or "peer_review" in original
             or any(second[key] != first[key] for key in ("case_id", "workspace", "title"))
@@ -37,15 +38,21 @@ def review_record(source_bytes, first, second, findings):
         raise ValueError("复核签收时间或意见无效")
     if not valid_findings(original, findings):
         raise ValueError("请从原底稿选择复核所依据的审计发现")
-    return {"format": "peer-review-v1", "source_rev": first["rev"],
-            "source_hash": hashlib.sha256(source_bytes).hexdigest(),
+    basis = hashlib.sha256(source_bytes).hexdigest()
+    expected = peer_payment_returns.digest(basis, return_items) if return_items else None
+    if second.get("return_items_sha256") != expected or return_items and second["decision"] != "return":
+        raise ValueError("发给提单人的补件事项与复核签收摘要不符")
+    return {"format": "peer-review-v2" if return_items else "peer-review-v1", "source_rev": first["rev"],
+            "source_hash": basis, **({"return_items":return_items} if return_items else {}),
             "referral_hash": hashlib.sha256(canonical(first)).hexdigest(),
             "referral": first, "resolution": second, "findings": findings}
 
 
 def verify_review(report, source_bytes, first, second):
     saved = report["peer_review"]
-    if (canonical(review_record(source_bytes, first, second, saved["findings"])) != canonical(saved)
+    keys = [item["finding"] for item in saved.get("return_items", [])]
+    items = peer_payment_returns.select(json.loads(source_bytes), saved["findings"], keys) if keys else []
+    if (canonical(review_record(source_bytes, first, second, saved["findings"], items)) != canonical(saved)
             or canonical(json.loads(source_bytes)) != canonical({key: value for key, value in report.items() if key != "peer_review"})):
         raise ValueError("复核签收、引用的发现或原版审计证据不符")
 

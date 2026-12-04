@@ -15,6 +15,8 @@ from config import RULE_VERSION
 from jobs import Worker
 from main import create_app
 from storage import Store
+from peer_review import verify_review
+from supplements import compare_peer_items
 from test_payment_service_period_signoff import original, sha
 from verify import verify
 
@@ -59,7 +61,7 @@ class PaymentBatchTests(unittest.TestCase):
         self.worker=Worker(self.store,extract,lambda g,f:([],{"model":"fixture","output":{"followups":[]}}))
         self.client=create_app(self.store,self.worker).test_client()
 
-    def submit(self, request, prices=("3000.00","1700.00"), parent=None):
+    def submit(self, request, prices=("3000.00","1700.00"), parent=None, parent_rev=1):
         files=[]
         for name,number,price in zip(PARTIES,NUMBERS,prices):
             raw,fields=invoice(name,number,price)
@@ -69,7 +71,7 @@ class PaymentBatchTests(unittest.TestCase):
         url="/api/employee/payment-requests"
         if parent:
             url="/api/employee/cases/"+parent+"/supplements"
-            data.update(rev="1",note="补交乙方本次服务的发票。")
+            data.update(rev=str(parent_rev),note="补交本次服务的发票。")
         response=self.client.post(url,data=data)
         self.assertEqual(response.status_code,202,response.json)
         cid=response.json["id"]
@@ -105,6 +107,66 @@ class PaymentBatchTests(unittest.TestCase):
         edited["recipients"][0]["amount"]="99.99"
         with self.assertRaisesRegex(ValueError,"收款汇总"):
             payment_request.normalize(edited)
+
+    def test_second_review_returns_two_payee_allocations_and_rechecks_them_after_reordering(self):
+        cid,bundle=self.submit(application(),prices=("2800.00","1700.00"))
+        root="/api/cases/"+cid
+        checks=[f["id"] for f in bundle["report"]["findings"] if f["rule"]=="F09" and f["status"]=="issue"]
+        self.assertEqual(len(checks),2)
+        sign=self.client.post(root+"/signoff",json={"rev":1,"decision":"escalate","reviewer":"初核财务","note":"请核对两笔分配。"})
+        self.assertEqual(sign.status_code,200,sign.json)
+        pin=self.store.detail(cid)["referrals"][0]
+        body={k:pin[k] for k in ("rev","report_hash","signoff_hash")}
+        body.update(reviewer="第二位财务",note="请分别补齐甲乙两家现场服务费的票据。",decision="return",findings=checks,return_findings=checks)
+        for change in ({"decision":"approve"},{"findings":checks[:1]},{"return_findings":[checks[0],checks[0]]}):
+            rejected=self.client.post(root+"/peer-review",json={**body,**change})
+            self.assertEqual(rejected.status_code,400,rejected.json)
+        self.assertIsNone(self.store.detail(cid)["referrals"][0]["resolved_rev"])
+        resolved=self.client.post(root+"/peer-review",json=body)
+        self.assertEqual(resolved.status_code,200,resolved.json)
+        employee=self.client.get("/api/employee/cases/"+cid).json
+        items=employee["decisions"][-1]["return_items"]
+        self.assertEqual([(i["expense_line"],i["payee"],i["amount"],i["account_tail"]) for i in items],
+                         [(1,PARTIES[0],"3000.00","1001"),(1,PARTIES[1],"2000.00","1002")])
+        self.assertEqual([i["sources"][0]["doc"] for i in items],["d01","d02"])
+        self.assertTrue(all("account" not in i for i in items))
+        self.assertNotIn("return_items_sha256",employee["decisions"][-1])
+        with self.store.connect() as db:
+            raw,first=self.store.signed_version(db,cid,1)
+            signed,second=self.store.signed_version(db,cid,2)
+        archived=json.loads(signed)
+        altered=deepcopy(archived)
+        altered["peer_review"]["return_items"][0]["sources"][0]["quote"]="另一收款人的金额"
+        with self.assertRaises(ValueError):
+            verify_review(altered,raw,first,second)
+        with self.assertRaises(ValueError):
+            verify_review(archived,raw,first,{**second,"return_items_sha256":"a"*64})
+        updated=application()
+        updated["expense_lines"][0]["allocations"].reverse()
+        child,issued=self.submit(updated,prices=("3000.00","2000.00"),parent=cid,parent_rev=2)
+        receipt=issued["report"]["supplement"]["peer_return_followup"]
+        self.assertEqual(receipt["source_rev"],1)
+        self.assertEqual([(r["returned"]["payee"],r["expense"],r["status"]) for r in receipt["items"]],
+                         [(PARTIES[0],"payment/expense/2/1","ok"),(PARTIES[1],"payment/expense/1/1","ok")])
+        self.assertEqual(issued["expense_review"]["approval_holds"],[])
+        for ambiguity in (False,True):
+            changed=deepcopy(updated)
+            parts=changed["expense_lines"][0]["allocations"]
+            if ambiguity:
+                parts.append(deepcopy(parts[1]))
+            else:
+                parts[1]["account"]="1234567899001"
+            graph={**issued["report"]["graph"],"payment_request":payment_request.normalize(changed)}
+            unmatched,=compare_peer_items({**issued["report"],"graph":graph},archived,items[:1])
+            self.assertEqual(unmatched["state"],"ambiguous" if ambiguity else "unmatched")
+            self.assertNotIn("finding",unmatched)
+        self.record_fixture_reviews(child,issued)
+        approved=self.client.post("/api/cases/"+child+"/signoff",json={"rev":1,"reviewer":"复审财务","decision":"approve","note":"已按各自收款分配复核两份新发票。"})
+        self.assertEqual(approved.status_code,200,approved.json)
+        for case,rev in [(cid,2),(child,1)]:
+            with self.client.get(f"/api/cases/{case}/reports/{rev}/bundle") as archive:
+                self.assertEqual(archive.status_code,200)
+                self.assertEqual(verify(io.BytesIO(archive.data),True)[:2],(case,rev))
 
     def test_opposite_line_differences_do_not_cancel_and_cannot_be_removed_from_report(self):
         raw=application()

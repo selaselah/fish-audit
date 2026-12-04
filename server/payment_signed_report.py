@@ -94,7 +94,9 @@ def source_link(paper,rev,finding,source):
     params={"rev":rev}
     if source.get("payrow"):
         params["payrow"]=source["payrow"]
-    if source.get("expense"):
+    if source.get("kind")=="period_line":
+        params.update(period_finding=finding,walktab="report",walkdoc=source["doc"],walkpage=source["page"],walkline=source["line"])
+    elif source.get("expense"):
         params.update(expense=source["expense"],expense_rule=finding,walktab="report",walkdoc=source["doc"],
                       walkpage=source["page"],walkline=source["line"],walkraw=source["ref"])
     else:
@@ -141,6 +143,10 @@ def attach(store,bundle,model,paper,pin,workspace):
         entries,version,basis=sealed_journal(db,store,bundle,record)
         target=record.get("return_target")
         printed=returned_lines(db,store,bundle,target,paper)
+        shared=bundle["report"].get("peer_review",{}).get("return_items",[])
+        if shared:
+            originals.verify_files(db,store.files/bundle["report"]["case_id"],bundle["report"]["case_id"],
+                                   bundle["report"]["graph"],[s for item in shared for s in item["sources"]])
     checks={f["id"]:f for f in model["checks"]}
     whole=[]
     for e in entries:
@@ -190,3 +196,7 @@ def attach(store,bundle,model,paper,pin,workspace):
         query={"rev":version,"quality_report":basis,"report_signoff":peer["referral_hash"],"report_section":"report-outcome"}
         sign["referral"]={"rev":version,"reviewer":first["reviewer"],"note":first["note"],"time":display_time(first["time"]),
                           "url":paper+"?"+urlencode(query),"checks":[signed_check(fid) for fid in peer["findings"]]}
+        if shared:
+            sign["return_items"]=[{**item,"check":signed_check(item["finding"]),
+                "sources":[source_link(paper,version,item["finding"],{**s,"expense":item["expense"],"payrow":item["expense"].split("/")[2]})
+                           for s in item["sources"]]} for item in shared]

@@ -30,6 +30,7 @@ from payment_history import cited_facts, comparable_record, payment_record
 from payment_notes import note_refs
 from payment_reference import LEGACY_FORMAT as FIRST_REFERENCE_FORMAT, SUPPORTED as REFERENCE_FORMATS, check as check_references, issued_format
 from peer_review import journal_decision, verify_referrals, verify_review
+from payment_review_sources import verify_text as verify_cited_text
 from performance import LABELS as PERFORMANCE_FIELDS, verify_findings as verify_performance
 from payment_amendments import verify_order_evidence
 from performance_versions import DATE_FORMATS
@@ -316,6 +317,18 @@ def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,
     def read_original(doc):
         path = originals[doc["id"]] if originals is not None else "originals/" + doc["id"] + doc["ext"]
         return bundle.read(path)
+    if items:=report.get("peer_review",{}).get("return_items"):
+        sources=[s for item in items for s in item["sources"]]
+        try:
+            verify_cited_text(sources,page_text)
+        except CaseError as error:
+            raise ValueError(str(error)) from error
+        docs={d["id"]:d for d in graph["documents"]}
+        for s in sources:
+            doc=s["doc"]
+            path=originals[doc] if originals is not None else "originals/"+doc+docs[doc]["ext"]
+            require(hashes.get(path)==s["source_sha256"] and hashes.get(f"{page_dir}/{doc}/{s['page']}.jpg")==s["page_sha256"],
+                    "发给提单人的原件或页图与复核签收时不符")
     if has_contract_dates(report, (journal or {}).get("payment_request")):
         require(journal is not None and type(revision) is int, "费用服务期缺少提单或出具时的核图日志")
         docs = graph["documents"]
@@ -587,7 +600,10 @@ def verify_peer_source(bundle, hashes, report, signoff, folder=""):
         source, referral = folder+"review/source-report.json", folder+"review/referral.json"
         require(hashes.get(source) == peer["source_hash"] and hashes.get(referral) == peer["referral_hash"],
                 "缺少复核所依据的原版底稿或转交签收存证")
-        verify_review(report, bundle.read(source), json.loads(bundle.read(referral)), signoff)
+        try:
+            verify_review(report, bundle.read(source), json.loads(bundle.read(referral)), signoff)
+        except CaseError as error:
+            raise ValueError(str(error)) from error
 
 
 def render_addendum_sources(bundle, report, nodes):

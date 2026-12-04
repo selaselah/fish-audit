@@ -55,6 +55,8 @@ const PeerReview = {
     $('#peer-form').reset(); $('#peer-error').replaceChildren();
     $('#peer-origin').textContent = detail.title+' · R'+pin.rev+' · '+first.reviewer+' 转交：'+first.note;
     const payment=$('#peer-payment'), request=bundle.report.graph.payment_request;
+    this.returnDraft=request?{id:detail.id,rev:pin.rev,basis:pin.report_hash,omitted:new Set()}:null;
+    $('#peer-return-items').replaceChildren();$('#peer-return-items').hidden=true;
     payment.hidden=!request;
     payment.replaceChildren();
     if (request) payment.append(PaymentApplication.summary(request));
@@ -77,7 +79,35 @@ const PeerReview = {
     $('#peer-dialog').showModal();
   },
 
+  async returnItems() {
+    const host=$('#peer-return-items'),draft=this.returnDraft;
+    host.hidden=!draft || $('#peer-decision').value!=='return';
+    if(host.hidden) return;
+    if(!draft.items) {
+      if(draft.loading) return;
+      draft.loading=true;host.replaceChildren(el('p','正在核对可随退回发送的费用依据…','small'));
+      try {
+        const data=await api(Team.cases()+'/'+draft.id+'/reports/'+draft.rev+'/peer-return-items?basis='+draft.basis);
+        if(data.rev!==draft.rev || data.basis!==draft.basis) throw Error('补件事项与转交底稿版本不符。');
+        draft.items=data.items;
+      } catch(error) {
+        if(this.returnDraft===draft) host.replaceChildren(el('p',error.message,'note'),
+          action('重新读取',()=>this.returnItems(),'text-button'),action('只发送整单意见',()=>{
+            draft.items=[];this.returnItems();
+          },'text-button'));
+        return;
+      } finally { draft.loading=false; }
+      if(this.returnDraft!==draft || $('#peer-decision').value!=='return') return;
+    }
+    const checked=new Set([...$('#peer-findings').querySelectorAll('input:checked')].map(i=>i.value));
+    const items=draft.items.filter(item=>checked.has(item.finding));
+    host.replaceChildren(items.length?returnedItems(draft.id,draft.rev,items,{
+      included:id=>!draft.omitted.has(id),toggle:(id,on)=>on?draft.omitted.delete(id):draft.omitted.add(id)
+    }):el('p','本次将向提单人发送整单退回意见。','small'));
+  },
+
   bind() {
+    for(const id of ['#peer-findings','#peer-decision']) $(id).addEventListener('change',()=>this.returnItems());
     $('#peer-form').addEventListener('submit',async event=>{
       event.preventDefault();
       const pending = this.pending;
@@ -85,10 +115,16 @@ const PeerReview = {
       const findings = [...$('#peer-findings').querySelectorAll('input:checked')].map(input=>input.value);
       const error = $('#peer-error'); error.replaceChildren();
       if (!findings.length) { error.textContent='请勾选至少一项已核对的审核发现。'; return; }
+      const decision=$('#peer-decision').value,draft=this.returnDraft;
+      const shared={};
+      if(decision==='return' && draft) {
+        if(!draft.items) {error.textContent='请在补件事项读取后核对要发给提单人的内容。';return;}
+        shared.return_findings=draft.items.filter(item=>findings.includes(item.finding) && !draft.omitted.has(item.finding)).map(item=>item.finding);
+      }
       const submit = $('#peer-submit'); submit.disabled = true;
       try {
         const {url,...pins} = pending;
-        const saved = await post(url,{...pins,findings,decision:$('#peer-decision').value,
+        const saved = await post(url,{...pins,findings,...shared,decision,
           reviewer:$('#peer-reviewer').value,note:$('#peer-note').value});
         $('#peer-dialog').close(); chooseRevision(saved.rev); state.tab='report'; await refresh();
       } catch (failure) {

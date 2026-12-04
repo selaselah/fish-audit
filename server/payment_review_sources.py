@@ -9,6 +9,8 @@ import payment_delivery_scope as delivery_scope
 import payment_fee_acceptance
 import payment_mail_citations as mail_citations
 import payment_rows
+import payment_planned_date
+import payment_service_period
 from payment_identity import literal
 from advance_guarantee import rectangles
 from config import CaseError
@@ -258,6 +260,35 @@ def selected(choices, keys):
     if any(k not in choices for k in keys):
         raise CaseError("所选原文未归属本版检查或费用行。",404)
     return [choices[k] for k in keys]
+
+
+def period_hold_lines(originals, finding, row):
+    planned = finding["rule"] == "F11"
+    period = finding["planned_date" if planned else "service_period"]
+    notes = [(h, s) for h in period["holds"] for s in h.get("lines", ())]
+    if not notes:
+        return []
+    recipient = "payment/recipient/" + row
+    if recipient not in finding["evidence"] or (planned and period["recipient"] != recipient) or (
+            not planned and period["expense"] not in finding["evidence"]):
+        raise CaseError("日期引文与本项检查的费用或收款分配不符。", 409)
+    ledger = originals.graph[payment_planned_date.KEY if planned else payment_service_period.KEY]
+    lines = {(p["doc"], p["page"], s["line"]): (p, s["quote"]) for p in ledger["pages"]
+             if p["unit"] in finding["scope"] and p["native"] for s in p["lines"]}
+    sources = {}
+    for hold, note in notes:
+        doc, page, line = note["doc"], note["page"], note["line"]
+        address = (doc, page, line)
+        saved, quote = lines.get(address, ({}, None))
+        ref = f"{doc}/p{page}"
+        physical = originals.page(doc, page)
+        if (quote != note["quote"] or ref not in hold["refs"] or ref not in finding["evidence"]
+                or any(saved.get(k) != physical[k] for k in ("source_sha256", "page_sha256"))
+                or saved.get("text_sha256") != originals.nodes[ref].get("text_sha256")):
+            raise CaseError("日期待核引文与所据原行不一致。", 409)
+        sources[address] = {**physical, "kind": "period_line", "ref": ref, "line": line, "quote": quote,
+                            "label": "付款条件" if planned else "期间条款", "payrow": row, "text_sha256": saved["text_sha256"]}
+    return list(sources.values())
 
 
 def verify_text(sources, read_text):

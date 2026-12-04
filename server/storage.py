@@ -75,6 +75,7 @@ from reinspection_wait import verify as verify_reinspection_wait
 from contract_changes import verify_sources as verify_addendum_sources
 from delegation import verify_sources as verify_delegation_sources
 from peer_review import different_reviewers, review_record, valid_findings, verify_review
+import peer_payment_returns
 from payment_reference import FORMAT as PAYMENT_REFERENCE_FORMAT, SUPPORTED as REFERENCE_FORMATS
 from supplements import compare_return, mail_note_from_log, observations, observations_from_log, point_replies, reply_hash, return_target, verify_target
 from work_progress import checkpoints, install as install_progress, payment_event, set_activity
@@ -274,6 +275,8 @@ class Store:
                     FOREIGN KEY(case_id,resolved_rev) REFERENCES signoffs(case_id,rev));
             """)
             db.execute("BEGIN IMMEDIATE")
+            if "return_items_hash" not in {row["name"] for row in db.execute("PRAGMA table_info(case_referrals)")}:
+                db.execute("ALTER TABLE case_referrals ADD COLUMN return_items_hash TEXT")
             if "layer" not in {row["name"] for row in db.execute("PRAGMA table_info(pages)")}:
                 db.execute("ALTER TABLE pages ADD COLUMN layer TEXT")
             if "profile" not in {row["name"] for row in db.execute("PRAGMA table_info(cases)")}:
@@ -803,11 +806,15 @@ class Store:
             validate_invoice_approval(report,checksum,signoff,checked.encode() if checked is not None else None)
         except (KeyError,TypeError,ValueError) as exc:
             raise CaseError("签收时的同票检查回执与所据底稿或人工意见不符。",409) from exc
-        pin = db.execute("""SELECT rev,report_hash,signoff_hash,resolved_rev FROM case_referrals
+        pin = db.execute("""SELECT rev,report_hash,signoff_hash,resolved_rev,return_items_hash FROM case_referrals
                           WHERE case_id=? AND (rev=? OR resolved_rev=?)""", (case_id,revision,revision)).fetchone()
         if pin and pin["rev"] == revision and source_hashes(content,signoff) != (pin["report_hash"],pin["signoff_hash"]):
             raise CaseError("原底稿或转交意见与提交复核时的摘要不符。",409)
+        if "peer_review" in report and (not pin or pin["resolved_rev"]!=revision):
+            raise CaseError("复核签收版缺少相应的转交记录。",409)
         if pin and pin["resolved_rev"] == revision:
+            if pin["return_items_hash"]:
+                signoff["return_items_sha256"]=pin["return_items_hash"]
             original, first = Store.signed_version(db,case_id,pin["rev"])
             try:
                 verify_review(report,original,first,signoff)
@@ -1574,16 +1581,24 @@ class Store:
                 detail["events"].append(entry)
             detail["revisions"] = [dict(row) for row in db.execute("SELECT rev,created,hash FROM reports WHERE case_id=? ORDER BY rev DESC", (case_id,))]
             detail["decisions"] = []
-            for row in db.execute("SELECT rev,decision,reviewer,actor,note,time,invoice_check_hash,review_log_hash FROM signoffs WHERE case_id=? ORDER BY rev",(case_id,)):
+            for row in db.execute("""SELECT s.rev,s.decision,s.reviewer,s.actor,s.note,s.time,s.invoice_check_hash,s.review_log_hash,f.return_items_hash
+                                    FROM signoffs s LEFT JOIN case_referrals f ON f.case_id=s.case_id AND f.resolved_rev=s.rev
+                                    WHERE s.case_id=? ORDER BY s.rev""",(case_id,)):
                 decision = dict(row)
+                return_hash=decision.pop("return_items_hash")
                 if not decision["invoice_check_hash"] or owner is not None:
                     del decision["invoice_check_hash"]
                 if not decision["review_log_hash"] or owner is not None:
                     del decision["review_log_hash"]
-                if row["decision"]=="return" and row["review_log_hash"]:
-                    _,signed=self.signed_version(db,case_id,row["rev"])
+                if row["decision"]=="return" and (row["review_log_hash"] or return_hash):
+                    raw,signed=self.signed_version(db,case_id,row["rev"])
                     if "return_target" in signed:
                         decision["return_target"]=signed["return_target"]
+                    if return_hash:
+                        if owner is None:
+                            decision["return_items_sha256"]=signed["return_items_sha256"]
+                        if with_return_questions:
+                            decision["return_items"]=json.loads(raw)["peer_review"]["return_items"]
                 detail["decisions"].append(decision)
             if with_actions:
                 detail["attestations"] = [source_row(row) for row in db.execute("""SELECT seq,rev,fact,decision,reviewer,actor,note,time,source_check
@@ -1771,7 +1786,7 @@ class Store:
         db.execute("""UPDATE cases SET status='in_review',stage='in_review',message='已提交复核，等待另一位审计人员签收'
                       WHERE id=? AND rev=? AND status='closed'""", key)
 
-    def resolve_referral(self, case_id, revision, report_hash, signoff_hash, reviewer, note, decision, findings, actor=None):
+    def resolve_referral(self, case_id, revision, report_hash, signoff_hash, reviewer, note, decision, findings, actor=None, *, return_findings=None):
         payment_sources = self.approval_sources(case_id,revision,actor,peer=True,decision=decision)
         with self.connect(True) as db:
             authorize_case_write(db, case_id, actor)
@@ -1790,6 +1805,14 @@ class Store:
             report = json.loads(source)
             if decision not in ("approve", "return") or not valid_findings(report, findings):
                 raise CaseError("请选择复核决定和原底稿中相应的审计发现。", 400)
+            if return_findings and decision!="return":
+                raise CaseError("只有整单退回时才能给提单人指定补件事项。",400)
+            try:
+                items=peer_payment_returns.select(report,findings,return_findings)
+            except ValueError as error:
+                raise CaseError(str(error),400) from error
+            if items:
+                second["return_items_sha256"]=peer_payment_returns.digest(report_hash,items)
             if referral["resolved_rev"] is not None:
                 raw, actual = self.signed_version(db, case_id, next_rev)
                 previous = json.loads(raw)
@@ -1797,22 +1820,26 @@ class Store:
                     verify_review(previous, source, first, actual)
                 except (ValueError, KeyError, TypeError) as exc:
                     raise CaseError("已签收的复核版与原底稿不一致。", 409) from exc
-                submitted = {k:v for k,v in actual.items() if k not in ("invoice_check_hash","review_log_hash")}
-                if submitted == {**second, "time":actual["time"]} and previous["peer_review"]["findings"] == findings:
+                same=all(actual.get(k)==second.get(k) for k in ("reviewer","actor","decision","note","return_items_sha256"))
+                if same and previous["peer_review"]["findings"] == findings:
                     return next_rev
                 raise CaseError(f"复核已由 {actual['reviewer']} 完成，请查看 R{next_rev}。", 409)
             if referral["latest"] != revision or referral["status"] != "in_review":
                 raise CaseError("此版本已不在待复核队列。", 409)
             second,checked = self.prepare_signoff(db,second,revision,peer=True,payment_sources=payment_sources)
+            if items:
+                citations=[s for item in items for s in item["sources"]]
+                payment_review_sources.verify_files(db,self.files/case_id,case_id,report["graph"],citations)
             try:
-                report["peer_review"] = review_record(source, first, second, findings)
+                report["peer_review"] = review_record(source, first, second, findings,items)
             except (ValueError, KeyError, TypeError) as exc:
                 raise CaseError("原版签收或复核依据不完整，无法生成复核签收版。", 409) from exc
             content = encode(report)
             now = second["time"]
             db.execute("INSERT INTO reports VALUES(?,?,?,?,?)", (case_id, next_rev, now, hashlib.sha256(content.encode()).hexdigest(), content))
             self.save_signoff(db,second,checked)
-            db.execute("UPDATE case_referrals SET resolved_rev=? WHERE case_id=? AND rev=?", (next_rev, case_id, revision))
+            db.execute("UPDATE case_referrals SET resolved_rev=?,return_items_hash=? WHERE case_id=? AND rev=?",
+                       (next_rev,second.get("return_items_sha256"),case_id,revision))
             self.index_report(db, case_id, next_rev, report)
             db.execute("""UPDATE cases SET rev=?,status='closed',stage='closed',message='复核签收版已归档',updated=? WHERE id=?""",
                        (next_rev, now, case_id))

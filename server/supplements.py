@@ -5,6 +5,8 @@ import json
 
 import payment_batch
 import payment_expenses
+import peer_payment_returns
+from payment_review_sources import Originals
 from payment_identity import literal
 
 
@@ -215,6 +217,41 @@ def compare_target(current,previous,target):
             "detail":finding["detail"],"sources":reported_lines(current,finding)}
 
 
+def compare_peer_items(current,previous,items):
+    def index(report):
+        recipients=(report["graph"].get("payment_request") or {}).get("recipients",[])
+        by_key,by_identity={},{}
+        for row in expense_rows(report):
+            account=recipients[int(row["expense"].split("/")[2])-1].get("account","")
+            identity=tuple(literal(value) for value in (row["payer"],row["payee"],account,row["reference"],
+                row["description"],row["invoice_id"],row.get("service_start",""),row.get("service_end","")))
+            if not (row["invoice_id"] or row["reference"] and (account or row.get("service_start") and row.get("service_end"))):
+                continue
+            by_key[row["expense"]]=identity
+            by_identity.setdefault(identity,[]).append(row["expense"])
+        return by_key,by_identity
+    old_keys,before=index(previous)
+    _,after=index(current)
+    originals=Originals(current)
+    found={(ref,f["rule"]):f for f in current["findings"] if f["rule"] in peer_payment_returns.MATERIALS
+           for ref in f["evidence"] if ref.startswith("payment/expense/")}
+    result=[]
+    for item in items:
+        key=old_keys.get(item["expense"])
+        old,new=before.get(key,()),after.get(key,())
+        change={"returned":item,"state":"ambiguous" if len(old)>1 or len(new)>1 else "unmatched"}
+        if len(old)==len(new)==1:
+            expense=new[0]
+            check=found.get((expense,item["rule"]))
+            change.update(expense=expense,state="matched" if check else "unchecked")
+            if check:
+                payrow=expense.split("/")[2]
+                change.update(finding=check["id"],status=check["status"],
+                              sources=peer_payment_returns.sources_for(originals,check,expense,payrow))
+        result.append(change)
+    return result
+
+
 def compare_return(current, previous, signoff, report_hash, retained, note, replies=None):
     parent = previous["case_id"]
     if (parent == current["case_id"] or signoff["case_id"] != parent or signoff["decision"] != "return"
@@ -246,6 +283,11 @@ def compare_return(current, previous, signoff, report_hash, retained, note, repl
     target=signoff.get("return_target")
     answers=point_replies(target,replies if replies is not None else [],new_docs.values())
     followup={}
+    peer=previous.get("peer_review",{})
+    if items:=peer.get("return_items"):
+        if signoff.get("return_items_sha256")!=peer_payment_returns.digest(peer["source_hash"],items):
+            raise ValueError("前案发给提单人的补件清单与复核签收摘要不符。")
+        followup["peer_return_followup"]={"source_rev":peer["source_rev"],"items":compare_peer_items(current,previous,items)}
     if target:
         if target.get("kind")=="mail_lines":
             followup["mail_followup"]=target
