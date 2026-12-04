@@ -664,7 +664,9 @@ dialog.wide-dialog { width:min(1360px,96vw); padding:0; max-height:94svh; }
   #page-content .viewer-original,#page-content .viewer-facts { position:static; max-height:none; overflow:auto; scrollbar-gutter:stable; }
 }
 @media(max-width:760px) {
+  #page-dialog[open] { height:94svh; overflow-y:auto; scrollbar-gutter:stable; }
   #page-dialog .dialog-head { position:sticky; top:0; z-index:2; }
+  #page-dialog .dialog-head [data-close] { min-width:44px; min-height:44px; }
   #page-dialog .dialog-head h2 { font-size:1.02rem; }
   .viewer-nav { display:flex; position:sticky; top:64px; z-index:1; gap:6px; padding:4px 12px; background:#fff; border-bottom:1px solid var(--line); }
   .viewer-nav button { min-height:36px; padding:4px 15px; font-size:.85rem; }

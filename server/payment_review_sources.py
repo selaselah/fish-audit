@@ -173,7 +173,8 @@ class Originals:
             raise CaseError("所引验收资料与本费用的记录不一致。",409)
         meta=expected["fee_acceptance"]
         labels={"subject":"验收项目","result":"验收结论","stage":"验收范围","signer":"签认栏","date":"验收日期",
-                "number":"验收单号","note":"保留事项","title":"资料标题","contract_id":"合同编号","buyer":"采购方","seller":"供应方"}
+                "number":"验收单号","note":"保留事项","title":"资料标题","contract_id":"合同编号","buyer":"采购方","seller":"供应方",
+                "table_header":"验收表头","table_issue":"表头 · 版式待核","table_opinion":"整体验收意见"}
         candidates=[]
         for ref in (*meta["lines"],*meta["bindings"]):
             page,line=self.receipt_lines[ref]
@@ -181,7 +182,7 @@ class Originals:
             if page["unit"] not in meta["receipts"]:
                 raise CaseError("所引验收单与本费用不一致。",409)
             section="binding" if ref in meta["bindings"] else field
-            label=labels[field]
+            label="本项验收明细" if "table" in line else labels[field]
             if field=="signer":
                 label="签认栏 · 已核图" if line["confirmed"] else "签认栏 · 待核图"
             candidates.append((page,line,section,label))
@@ -200,6 +201,7 @@ class Originals:
                 result.append({**base,"kind":kind,"section":section,"label":label,
                                "ref":prefix+"/"+delivery_scope.line_key(page,line),"expense":fee["key"],"payrow":row,
                                "description":fee["description"],"line":line["line"],"quote":line["quote"],
+                               **({"table":line["table"]} if kind=="fee_acceptance_line" and "table" in line else {}),
                                "rects":line["rects"],"text_sha256":node["text_sha256"]})
         return result
 

@@ -2,14 +2,53 @@
 const PaymentDeliveryScope=(()=>{
   const states={included:'已列入',excluded:'明确排除',conflict:'条款冲突',unclear:'范围待核',unlisted:'未列明',unresolved:'待补证'};
   const keys=['rev','payrow','expense','expense_rule','walktab','walkdoc','walkpage','walkline','walkraw'];
-  function evidence(ctx,owner,finding,s) {
+  function sourceLink(ctx,owner,finding,s,fromReceipt=false) {
     const params=new URLSearchParams({rev:ctx.bundle.rev,payrow:owner.group.row,expense:owner.fee.key,expense_rule:finding.id,
       walktab:'report',walkdoc:s.doc,walkpage:s.page,walkline:s.line,walkraw:s.ref});
-    const link=Team.paperLink('第 '+s.page+' 页 · '+s.line+' 行',ctx.id,'text-button',params);
+    const link=Team.paperLink('第 '+s.page+' 页 · '+s.line+' 行',ctx.id,'text-button',params,fromReceipt?target=>{
+      const route=Team.route(),match=locate(state.bundle,params),activeRow=PaymentRows.scope()?.key;
+      if(!match || state.detail?.id!==ctx.id || state.bundle.sha256!==ctx.bundle.sha256 ||
+        route.page!=='case/'+ctx.id || route.id!==(Team.current?.id || null) || activeRow && activeRow!==owner.group.row) return false;
+      const before=location.href,previous=state.openedCitation,source=match.source;
+      history.replaceState(history.state,'',target);
+      state.openedCitation=target;
+      OriginalReader.open(source.doc,source.page,{lineHint:source.rawLine,rawRef:source.ref,printedSource:source});
+      $('#page-dialog').addEventListener('close',()=>{
+        if(location.hash!==target || state.bundle?.sha256!==ctx.bundle.sha256) return;
+        history.replaceState(history.state,'',before);state.openedCitation=previous;
+        if(link.isConnected) link.focus({preventScroll:true});
+      },{once:true});
+      return true;
+    }:undefined);
     link.dataset.scopeSource=s.ref;link.setAttribute('aria-haspopup','dialog');
     link.setAttribute('aria-label',s.name+' · '+s.label+' · 第 '+s.page+' 页第 '+s.line+' 行');
-    return box('delivery-scope-source',box('delivery-scope-location',el('span',s.label),link),
+    return link;
+  }
+  function evidence(ctx,owner,finding,s,fromReceipt=false) {
+    return box('delivery-scope-source',box('delivery-scope-location',el('span',s.label),sourceLink(ctx,owner,finding,s,fromReceipt)),
       el('blockquote',s.quote),el('small',s.name));
+  }
+  function receiptTable(ctx,owner,finding,s) {
+    const record=el('dl','','receipt-table-values');
+    record.append(el('dt','表内结论'),el('dd',s.table.result));
+    if(s.table.quantity) record.append(el('dt','表内数量'),el('dd',s.table.quantity));
+    if(s.table.note!==undefined) record.append(el('dt','本行备注'),el('dd',s.table.note));
+    const source=box('delivery-scope-source',record,box('delivery-scope-location',el('small',s.name),sourceLink(ctx,owner,finding,s)));
+    source.dataset.receiptRow=s.ref;
+    return source;
+  }
+  function contractForReceipt(ctx,owner,meta) {
+    if(!meta.contract) return null;
+    const check=owner.fee.checks.map(id=>ctx.findings.get(id)).find(f=>f?.rule==='F13' &&
+      f.delivery_scope?.expense===owner.fee.key && f.delivery_scope.contract===meta.contract);
+    if(!check) return null;
+    const clauses=(ctx.bundle.delivery_sources?.[check.id] || []).filter(s=>s.section==='clause' &&
+      s.expense===owner.fee.key && s.payrow===owner.group.row);
+    if(!clauses.length) return null;
+    const fold=lazyFold('合同交付范围 · '+(states[check.delivery_scope.state] || '待核对'),
+      ()=>clauses.map(s=>evidence(ctx,owner,check,s,true)));
+    fold.dataset.receiptContract=check.id;
+    return fold;
   }
   function comparison(ctx,finding) {
     const owner=PaymentInspection.findingExpense(ctx.bundle,finding),meta=finding.delivery_scope;
@@ -54,16 +93,24 @@ const PaymentDeliveryScope=(()=>{
     const owner=PaymentInspection.findingExpense(ctx.bundle,finding),meta=finding.fee_acceptance;
     if(!owner || meta?.expense!==owner.fee.key) return [];
     const sources=ctx.bundle.acceptance_sources?.[finding.id] || [];
-    const states={accepted:'终验已核实',failed:'记载不合格',partial:'验收有限定',confirmation:'签认待复核',delivery:'已记载交付',
+    const states={accepted:'终验已核实',failed:'记载不合格',partial:'验收有限定',pending:'待补验收记录',table_unclear:'表格待核图',opinion:'整单意见待核',confirmation:'签认待复核',delivery:'已记载交付',
       conflict:'记录待对照',absent:'待补验收单',ambiguous:'同名费用待区分',identity:'合同归属待核',unclear:'验收待核'};
     const pane=el('section','','delivery-scope-card');pane.dataset.receiptFinding=finding.id;
     pane.setAttribute('aria-label','本项费用的验收原件');
     const status=el('span',states[meta.state] || '待核对','delivery-scope-state');status.dataset.status=finding.status;
     pane.append(box('delivery-scope-head',el('strong',owner.fee.description),status));
     const main=sources.filter(s=>!['binding','number'].includes(s.section));
-    for(const s of main.slice(0,7)) pane.append(evidence(ctx,owner,finding,s));
-    const more=main.slice(7);
-    if(more.length) pane.append(lazyFold('更多验收原行 · '+more.length,()=>more.map(s=>evidence(ctx,owner,finding,s))));
+    const rows=main.filter(s=>s.table);
+    const shown=rows.length?main.filter(s=>['subject','result','note','stage','table_opinion'].includes(s.section)):main.slice(0,7);
+    for(const s of shown) pane.append(s.table?receiptTable(ctx,owner,finding,s):evidence(ctx,owner,finding,s));
+    const contract=contractForReceipt(ctx,owner,meta);
+    if(contract) pane.append(contract);
+    if(rows.length) {
+      const header=main.filter(s=>['table_header','table_issue'].includes(s.section));
+      pane.append(lazyFold('表头与行原文',()=>[...header,...rows].map(s=>evidence(ctx,owner,finding,s))));
+    }
+    const more=main.filter(s=>!shown.includes(s) && !['table_header','table_issue'].includes(s.section));
+    if(more.length) pane.append(lazyFold(rows.length?'验收日期与签认':'更多验收原行 · '+more.length,()=>more.map(s=>evidence(ctx,owner,finding,s))));
     const ids=sources.filter(s=>['binding','number'].includes(s.section));
     if(ids.length) pane.append(lazyFold('核对验收单号和双方 · '+meta.receipts.length+' 份',()=>ids.map(s=>evidence(ctx,owner,finding,s))));
     if(meta.contract && ctx.bundle.report.graph.payment_fee_acceptance?.pages.length) {
@@ -76,7 +123,8 @@ const PaymentDeliveryScope=(()=>{
         const quoted=main.filter(s=>['subject','result','note','stage'].includes(s.section)).slice(0,3);
         const locations=quoted.map(s=>'《'+s.name+'》第 '+s.page+' 页第 '+s.line+' 行'+(s.quote.length<=100?'「'+s.quote+'」':''));
         const request={failed:'请补交本项目整改和复验结果。',partial:'请补交剩余项目的交付、整改及最终验收记录。',
-          confirmation:'请补交注明实际验收日期和签认人的正式验收单。',delivery:'请补充本项服务的验收标准、验收结论和签认原件。',conflict:'请说明适用的验收版本，并补交对应原件。'};
+          pending:'请补交本项目的验收或复验记录，并说明本行整改事项的处理结果。',opinion:'请说明整体验收意见对本项交付的影响，并提供确认记录。',
+          table_unclear:'请提供能同时看清表头和本项目各栏的验收原件。',confirmation:'请补交注明实际验收日期和签认人的正式验收单。',delivery:'请补充本项服务的验收标准、验收结论和签认原件。',conflict:'请说明适用的验收版本，并补交对应原件。'};
         draftSupplement([owner.group.name+'「'+owner.fee.description+'」。',...locations,request[meta.state] ||
           '请补交注明本项费用、合同号、验收结论、日期和签认人的验收单。'].join(' '),finding);
       },'text-button');

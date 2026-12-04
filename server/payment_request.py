@@ -261,7 +261,7 @@ def attach(graph,request,read_text=None,*,version=None,category_policy=None,read
     if payment_delivery_scope.requested(request) and (version is None or version>=payment_delivery_scope.SINCE):
         graph[payment_delivery_scope.KEY]=payment_delivery_scope.sources(graph,read_text,read_layout)
     if payment_fee_acceptance.requested(request) and (version is None or version>=payment_fee_acceptance.SINCE):
-        graph[payment_fee_acceptance.KEY]=payment_fee_acceptance.sources(graph,read_text,read_layout)
+        graph[payment_fee_acceptance.KEY]=payment_fee_acceptance.sources(graph,read_text,read_layout,version)
     if payment_expense_period.requested(request):
         graph[payment_expense_period.KEY]=payment_expense_period.sources(graph,read_text)
     if payment_planned_date.requested(request) and (version is None or version>=payment_planned_date.SINCE):
@@ -274,6 +274,8 @@ def verify(graph,request,version="",*,signing=False,findings=None,read_text=None
     payment_categories.verify(graph,findings,version)
     payment_delivery_scope.verify(graph,findings,version,read_text)
     payment_fee_acceptance.verify(graph,findings,version,read_text)
+    if signing:
+        payment_fee_acceptance.check_legacy_approval(graph,findings)
     payment_planned_date.verify(graph,findings,version,read_text)
     if request!=graph.get("payment_request"):
         raise ValueError("签收所据付款申请与提单原记录不一致。")

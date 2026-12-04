@@ -105,8 +105,11 @@ function returnedExpense(caseId,rev,target,editable=false) {
     panel.append(point);
   }
   for(const s of target.sources) {
-    const details=el('details','','return-source'),summary=el('summary',s.name+' · 第 '+s.page+' 页第 '+s.line+' 行');
-    details.append(summary,el('blockquote',s.quote));
+    const label={subject:'本项验收明细',table_header:'对应表头',table_issue:'待核表头',table_opinion:'整体验收意见'}[s.section];
+    const details=el('details','','return-source'),summary=el('summary',(label || s.name)+' · 第 '+s.page+' 页第 '+s.line+' 行');
+    details.append(summary);
+    if(label) details.append(el('small',s.name));
+    details.append(el('blockquote',s.quote));
     details.addEventListener('toggle',()=>{
       if(!details.open || details.querySelector('figure')) return;
       const figure=el('figure','','return-source-image'),img=el('img');img.alt=s.name+'，第 '+s.page+' 页，标记第 '+s.line+' 行。';

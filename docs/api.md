@@ -1273,6 +1273,8 @@ V0 表示尚未发布。已发布版本保留所属企业、发布人、时间�
 | --- | --- |
 | `issue / failed` | 本费用对应的项目明确记载不合格、未通过或拒收 |
 | `risk / partial`、`risk / conflict` | 部分验收、保留事项、版本或逐项结论冲突 |
+| `missing / pending` | 项目行明列待验收、未验收或待复验 |
+| `risk / table_unclear`、`risk / opinion` | 已找到项目，但表格版式或整体验收意见需要核图 |
 | `missing / delivery`、`missing / confirmation` | 已完成、已交付、已签收，或印有合格但签认、日期或终验条件待核 |
 | `missing` 的其他状态 | 原件、费用身份、项目归属或可读性仍待核实 |
 | `ok / accepted` | 逐项合格、明确终验范围和日期、签认栏已经核图，且本合同及验收单对应的 H02 履约检查也已通过 |
@@ -1282,6 +1284,8 @@ V0 表示尚未发布。已发布版本保留所属企业、发布人、时间�
 财务可向 `POST …/cases/<id>/signoff` 提交 `decision=return`、人工意见及 `return_target`。必填的 `basis`、`expense`、`finding` 分别是底稿摘要、费用键、本项尚需补件的 F13 或 F14 检查。服务端从该版原件选出最多三处引文并随决定封存。F14 另可用 `entry` 或 `entries` 指定财务已经保存的验收选区。受理 API、工作台和证据包使用同一签收摘要。整单退回仍按原请求格式提交。
 
 员工在自己的退回单据上能看到签收时指定的费用、金额和原件位置。`GET …/cases/<id>/documents/<doc>/pages/<page>?return_rev=<rev>&return_line=<line>` 核对单据权限、签收版次、指定原行及页图摘要后返回原页。补交后的底稿用 `supplement.expense_followup` 对照前案。付款方、收款人、合同号、费用名称、票号和已填服务期间均须对应。无票号时须有完整服务起止日。两边各有唯一对应费用且有新检查时返回 `matched`；其余情况分别返回 `unmatched`、`ambiguous` 或 `unchecked`。财务可从旧、新引用回访两张原页。证据包在 `supplement/review/entries.json` 留存前案签收时的处理记录，与单据和底稿一起校验。
+
+从 `2026.12.04.09` 起，`graph.payment_fee_acceptance.format` 为 `payment-fee-acceptance/2`。表格的 `subject` 来源附 `table`，包含 `subject`、`result`、对应表头行号 `header` 及原件上存在的 `quantity`、`note`。同一费用的 `table_header` 来源提供完整表头引文和坐标。签收退回的 `return_target.sources[].section` 可为 `subject`（项目行）、`table_header`、`table_issue` 或 `table_opinion`。既有签收按出具时的版式复算。财务准备通过旧底稿时，若原件中另有旧版漏读的待复验、未通过或验收限制，需先重新出具。
 
 ### 验收表与扫描件的财务核图
 

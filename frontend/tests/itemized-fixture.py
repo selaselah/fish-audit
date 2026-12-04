@@ -30,11 +30,15 @@ service_period="--service-period" in sys.argv
 fee_category="--fee-category" in sys.argv
 invoice_number="--invoice-number-review" in sys.argv
 delivery_scope="--delivery-scope" in sys.argv
-fee_acceptance="--fee-acceptance" in sys.argv
+acceptance_table="--acceptance-table" in sys.argv
+fee_acceptance=acceptance_table or "--fee-acceptance" in sys.argv
 receipt_marks="--receipt-marks" in sys.argv
 run_progress="--run-progress" in sys.argv
 if receipt_marks:
     from receipt_marks_fixture import configure,browser_intake
+    configure(documents)
+elif acceptance_table:
+    from acceptance_table_fixture import configure,browser_intake
     configure(documents)
 elif fee_acceptance:
     from fee_acceptance_fixture import configure,browser_intake

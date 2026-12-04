@@ -39,9 +39,11 @@ def reported_lines(report, finding):
     result=[]
     for ref in meta["lines"]:
         page,line=lines[ref]
-        if acceptance and line["kind"] not in {"subject","stage","result","note"} or not line["rects"]:
+        if acceptance and line["kind"] not in {"subject","stage","result","note","table_header","table_issue","table_opinion"} or not line["rects"]:
             continue
+        table_source=acceptance and ("table" in line or line["kind"] in {"table_header","table_issue","table_opinion"})
         result.append({"doc":page["doc"],"name":docs[page["doc"]]["name"],"page":page["page"],"line":line["line"],
+                       **({"section":line["kind"]} if table_source else {}),
                        "quote":line["quote"],"rects":line["rects"],"source_sha256":page["source_sha256"],"page_sha256":page["page_sha256"]})
         if len(result)==3:
             break

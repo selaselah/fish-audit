@@ -13,6 +13,8 @@ from protocol import canonical
 KEY = 'payment_fee_acceptance'
 FORMAT = 'payment-fee-acceptance/1'
 SINCE = '2026.12.04.06'
+TABLE_FORMAT = 'payment-fee-acceptance/2'
+TABLE_SINCE = '2026.12.04.09'
 RULE = ('本项费用的验收记载', '将本项费用与同一合同、采购方及供应方的验收项目核对。分别查验项目结论、验收阶段、日期与签认原件。')
 TITLE = re.compile(r'[\w·（）() -]{0,32}(?:验收单|验收报告|验收记录|验收确认单|验收确认书|复验单|复验报告)')
 PARTS = {'subject': {'验收项目','验收标的','采购标的','项目名称','标的名称','服务项目','货物名称'},
@@ -27,6 +29,10 @@ FINAL = {'全部','全部交付','全部交付终验','全部交付最终验收'
 PASS = {'通过','合格','验收通过','验收合格','终验合格','最终验收合格'}
 FAIL = {'不合格','验收不合格','未通过','验收未通过','拒收','最终验收不合格','终验不合格'}
 ITEM_RESULT = re.compile(r'([^|]+?)\s*\|\s*(?:验收结果|验收结论)\s*:\s*([^|]+)')
+PENDING = {'待复验','待补验','待验收','未验收','尚未验收','复验中'}
+WHOLE_TABLE = re.compile(r'整单|全单|全表|全部项目|所有项目|以上各项|各项均|整体验收')
+TABLE_LABELS = {**KIND,'备注':'note','数量':'quantity','验收数量':'quantity','交付数量':'quantity','交付项目':'subject'}
+COUNT = re.compile(r'([0-9]{1,9}(?:\.[0-9]{1,4})?)\s*(?:个|项|台|件|套|次|场|批|人|份|组|套件|小时)?')
 
 
 def part(quote):
@@ -49,7 +55,82 @@ def part(quote):
     return 'other',text
 
 
-def sources(graph, read_text, read_layout=None):
+def table_cells(line):
+    text = literal(line['quote'])
+    if '|' in text:
+        if text.startswith('|') and text.endswith('|'):
+            text = text[1:-1]
+        return 'pipe', [cell.strip() for cell in text.split('|')]
+    return 'position', text.split()
+
+
+def measured_row(line, mode, cells):
+    rects = line['rects']
+    if not rectangles(rects) or max(r[1] for r in rects)>=min(r[3] for r in rects):
+        return False
+    if mode=='pipe':
+        return True
+    return len(rects)==len(cells) and all(a[2]<b[0] for a,b in zip(rects,rects[1:]))
+
+
+def read_tables(lines):
+    """Bind consecutive original rows to their printed headings. A broken table requires review."""
+    header = previous = None
+    for line in lines:
+        if line['kind']=='version':
+            if header and header is previous:
+                header['kind'] = 'table_issue'
+            header = None
+            continue
+        mode,cells = table_cells(line)
+        label,sep,value = literal(line['quote']).partition(':')
+        if mode!='pipe' and sep and label.strip()=='验收意见':
+            line.update(kind='table_opinion',value=value.strip())
+        fields = [TABLE_LABELS.get(cell) for cell in cells]
+        if 'subject' in fields and 'result' in fields:
+            if header is previous and header:
+                header['kind'] = 'table_issue'
+            header = previous = line
+            columns,layout = fields,mode
+            supported = len(set(fields))==len(fields) and set(fields)<={'subject','result','note','quantity'}
+            line['kind'] = 'table_header' if supported and measured_row(line,mode,cells) else 'table_issue'
+            continue
+        if not header:
+            continue
+        # An independently labelled field ends the table, including an explicit whole-receipt reservation.
+        if mode!='pipe' and sep and (label.strip() in KIND or line['kind'] in {'buyer','seller','contract_id','number','table_opinion'}):
+            if header is previous:
+                header['kind'] = 'table_issue'
+            header = None
+            continue
+        if header['kind']=='table_issue':
+            line['kind'] = 'table_unresolved'
+            continue
+        if mode=='position' and 'quantity' in columns and len(cells)==len(columns)+1:
+            i=columns.index('quantity')
+            if re.fullmatch(r'[0-9]+(?:\.[0-9]+)?',cells[i]) and COUNT.fullmatch(cells[i]+' '+cells[i+1]):
+                cells[i:i+2]=[' '.join(cells[i:i+2])]
+        ordered = (measured_row(line,mode,cells) and
+                   0 < min(r[1] for r in line['rects']) - max(r[3] for r in previous['rects']) <= .12)
+        if (mode!=layout or len(cells)!=len(columns) or not all(cells) or not ordered or
+                mode=='position' and any(abs(r[0]-h[0])>.025 for r,h in zip(line['rects'],header['rects']))):
+            header['kind'] = 'table_issue'
+            line['kind'] = 'table_unresolved'
+            continue
+        item = dict(zip(columns,cells))
+        count=COUNT.fullmatch(item['quantity']) if 'quantity' in item else None
+        if ('quantity' in item and (not count or not re.search('[1-9]',count[1])) or
+                item['subject'] in {'合计','总计','全部','汇总'} or WHOLE_TABLE.search(' '.join(item.values()))):
+            header['kind'],line['kind'] = 'table_issue','table_unresolved'
+            continue
+        line.update(kind='subject', table={**item,'header':header['line']})
+        previous = line
+    if header is previous and header:
+        header['kind'] = 'table_issue'
+
+
+def sources(graph, read_text, read_layout=None, version=None):
+    tables = version is None or version>=TABLE_SINCE
     units = {n['id'] for n in graph['nodes'] if n['type']=='document_section'}
     kinds = defaultdict(set)
     for kind, ids in graph['documents_by_kind'].items():
@@ -91,11 +172,13 @@ def sources(graph, read_text, read_layout=None):
             if field=='signer':
                 line['confirmed']=confirmed.get((doc,number,n,quote),[])
             lines.append(line)
+        if tables and native:
+            read_tables(lines)
         complete=(native and node.get('clause_text_only') is True and node['id'] not in gaps and
                   (docs[doc]['ext'] not in {'.doc','.docx'} or doc in word_ok))
         pages.append({'unit':unit,'doc':doc,'page':number,'native':native,'complete':complete,'kinds':sorted(kinds[unit]),
                       'source_sha256':docs[doc]['sha256'],'page_sha256':node['sha256'],'text_sha256':node.get('text_sha256'),'lines':lines})
-    return {'format':FORMAT,'pages':pages}
+    return {'format':TABLE_FORMAT if tables else FORMAT,'pages':pages}
 
 
 def printed_receipt(material):
@@ -109,7 +192,7 @@ def printed_receipt(material):
         return False
     headers={'合成演练资料 仅供系统测试 无交易效力','仅供演示','测试样本'}
     for _,line in material.lines:
-        if not rectangles(line['rects']) or line['kind']=='version':
+        if not rectangles(line['rects']) or line['kind'] in {'version','table_issue'}:
             return False
         if line['kind']=='other' and not (line['line']<title['line'] and literal(line['quote']) in headers):
             return False
@@ -121,6 +204,10 @@ def printed_receipt(material):
 def project_rows(material):
     rows=[]
     for page,line in material.by_kind['subject']:
+        if 'table' in line:
+            item=line['table']
+            rows.append((item['subject'],item['result'],page,line))
+            continue
         match=ITEM_RESULT.fullmatch(line['value'])
         project,outcome=(match[1].strip(),match[2].strip()) if match else (line['value'],None)
         rows.append((project,outcome,page,line))
@@ -132,11 +219,20 @@ def assess(material, project, contract, performance):
     rows=project_rows(material)
     selected=[r for r in rows if r[0]==project]
     fields=['number','date','signer','stage','note']
+    if material.by_kind['table_opinion']:
+        fields.append('table_opinion')
     refs=[line_key(p,r) for _,_,p,r in selected]
+    for _,_,p,r in selected:
+        if 'table' in r:
+            ref=line_key(p,{'line':r['table']['header']})
+            if ref not in refs:
+                refs.append(ref)
     standalone=bool(len(rows)==1 and selected and selected[0][1] is None)
     if standalone or material.by_kind['result']:
         fields.append('result')
     refs.extend(line_key(p,line) for k in fields for p,line in material.by_kind[k])
+    if material.by_kind['table_issue']:
+        return 'risk','table_unclear','表格有缺列、错位或跨行内容，请在原件核对本项目的结论和备注。',refs
     if len(selected)!=1 or not rectangles(selected[0][3]['rects']):
         return 'missing','unclear','验收项目原行重复或位置待核，请确认这条费用的验收记录。',refs
     outcome=selected[0][1]
@@ -149,12 +245,19 @@ def assess(material, project, contract, performance):
     if outcome in FAIL:
         return 'issue','failed','验收单逐项记载未通过，请核实整改及复验结果。',refs
     stages=material.values('stage'); notes=material.values('note')-CLEAN
+    item=selected[0][3].get('table',{})
+    if item.get('result') in PENDING:
+        return 'missing','pending','本项表内记载“'+outcome+'”，请补充该项目的验收或复验记录。',refs
+    if item.get('note') and item['note'] not in CLEAN:
+        notes.add(item['note'])
     if outcome in PARTIAL or stages & PARTIAL or notes:
         return 'risk','partial','验收记载存在部分验收、保留意见或待整改事项，请核对本项实际交付。',refs
     if outcome in {'已完成','已交付','已签收'}:
         return 'missing','delivery','项目栏记载“'+outcome+'”，请核实本项验收标准、结论和签认。',refs
     if outcome not in PASS:
         return 'missing','unclear','本项尚缺单独、明确的验收结论。',refs
+    if material.values('table_opinion')-CLEAN:
+        return 'risk','opinion','项目栏记载合格，原件另列整体验收意见，请核对是否影响本项付款。',refs
     dates=material.values('date'); signed=material.by_kind['signer']
     if len(dates)!=1 or not literal_day(next(iter(dates))) or not signed or not all(s['confirmed'] for _,s in signed):
         return 'missing','confirmation','项目栏记载合格，验收日期或签认仍需核对原件。',refs
@@ -200,7 +303,7 @@ def issued(graph,performance):
                 rows=project_rows(m)
                 if any(label==name for label,_,_,_ in rows):
                     matches.append(m)
-                elif not rows or any(not rectangles(r['rects']) or '|' in label for label,_,_,r in rows):
+                elif not rows or props['table_issue'] or any(not rectangles(r['rects']) or '|' in label for label,_,_,r in rows):
                     uncertain=True
             evidence=[parent,expense,*(link['evidence'] if link else [])]; scope=[contract] if contract else []
             status,state,detail='missing','absent','尚无能逐项对应的验收原件，请补充本费用的验收单或交付记录。'
@@ -235,17 +338,42 @@ def reissued(graph):
     return issued(graph,performance)
 
 
+def check_legacy_approval(graph, findings):
+    """A newly signed approval must account for an adverse row the issued parser could not see."""
+    ledger=graph.get(KEY,{})
+    if ledger.get('format')!=FORMAT:
+        return
+    old={f['fee_acceptance']['expense']:f for f in findings or () if f['rule']=='F14'}
+    if not old:
+        return
+    pages=[]
+    for page in ledger['pages']:
+        lines=[dict(line) for line in page['lines']]
+        read_tables(lines)
+        pages.append({**page,'lines':lines})
+    if not any(line['kind'] in {'table_header','table_issue','table_opinion'} for p in pages for line in p['lines']):
+        return
+    updated=reissued({**graph,KEY:{'format':TABLE_FORMAT,'pages':pages}})
+    for f in updated:
+        meta=f['fee_acceptance']
+        prior=old.get(meta['expense'])
+        if prior and (prior['status']=='ok' and f['status']!='ok' or meta['state']!=prior['fee_acceptance']['state']
+                      and meta['state'] in {'failed','partial','pending','conflict','table_unclear','opinion'}):
+            raise ValueError('旧版底稿有尚未逐项核对的表格验收结论，请重新执行付款审核后签收。')
+
+
 def verify(graph,findings,version,read_text=None):
     enabled=requested(graph.get('payment_request')) and (version or SINCE)>=SINCE
     if (KEY in graph)!=enabled:
         raise ValueError('逐项验收原件与付款申请或规则版本不符。')
     if enabled:
         ledger=graph[KEY]
-        if ledger.get('format')!=FORMAT:
+        method=version or (TABLE_SINCE if ledger.get('format')==TABLE_FORMAT else SINCE)
+        if ledger.get('format')!=(TABLE_FORMAT if method>=TABLE_SINCE else FORMAT):
             raise ValueError('逐项验收的原件格式不符。')
         if read_text:
             layouts={(p['doc'],p['page']):{'lines':{str(r['line']):r['rects'] for r in p['lines']}} for p in ledger['pages']}
-            if ledger!=sources(graph,read_text,lambda d,n:layouts.get((d,n))):
+            if ledger!=sources(graph,read_text,lambda d,n:layouts.get((d,n)),method):
                 raise ValueError('逐项验收的引文与本版原件不符。')
     if findings is not None:
         keys=('rule','status','detail','scope','evidence','fee_acceptance')

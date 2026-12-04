@@ -190,7 +190,7 @@ class Worker:
             with store.connect() as db:
                 category_policy = payment_categories.published(db, case["workspace"])
             layouts={(p["doc"],p["number"]):p["layer"] for p in pages}
-            payment_request.attach(graph,case["payment_request"],lambda doc,n:texts[doc,n],category_policy=category_policy,
+            payment_request.attach(graph,case["payment_request"],lambda doc,n:texts[doc,n],version=VERSION["version"],category_policy=category_policy,
                                    read_layout=lambda doc,n:layouts[doc,n])
         keys = {edge["to"] for edge in invoice_number_edges(graph)}
         attach_prior_invoices(graph, store.prior_invoices(case_id, sorted(keys)))
