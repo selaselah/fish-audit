@@ -21,6 +21,9 @@ import payment_planned_date
 
 PROFILE = "cn-payment-request/v1"
 REQUEST = "payment/request"
+ATTACHMENT_USES_SINCE = "2026.12.05.01"
+ATTACHMENT_KINDS = {"contract": "合同", "invoice": "发票", "acceptance": "验收资料", "roster": "具名清单",
+                    "voucher": "汇总凭证", "authorization": "收款授权", "combined": "组合资料", "other": "其他凭证"}
 SCOPE_FORMAT = "payment-recipient-contract/1"
 SCOPE_SINCE = "2026.11.29.16"
 ACCOUNT_FORMAT = "payment-declared-accounts/1"
@@ -144,9 +147,55 @@ def normalize_lines(lines):
     return result
 
 
+def attachment_uses(values, request):
+    from config import MAX_FILES
+    if not isinstance(values, list) or len(values) > MAX_FILES:
+        raise ValueError("材料用途须对应本次提交的原件。")
+    counts = ([len(line["allocations"]) for line in request["expense_lines"]] if "expense_lines" in request
+              else [1 for row in request["recipients"] for _ in row.get("expenses", ())])
+    by_doc = {}
+    for use in values:
+        if (not isinstance(use, dict) or set(use) != {"doc", "sha256", "kind", "targets"}
+                or not isinstance(use["doc"], str) or not re.fullmatch(r"d[0-9]{2,8}", use["doc"])
+                or not isinstance(use["sha256"], str) or not re.fullmatch(r"[a-f0-9]{64}", use["sha256"])
+                or not isinstance(use["kind"], str) or use["kind"] not in ATTACHMENT_KINDS
+                or not isinstance(use["targets"], list) or len(use["targets"]) > 100 or use["doc"] in by_doc):
+            raise ValueError("请为每份原件选择一种申报用途和有效的归属。")
+        positions = set()
+        for target in use["targets"]:
+            if not isinstance(target, dict) or set(target) not in ({"expense"}, {"expense", "allocation"}):
+                raise ValueError("附件归属须指向本单的费用或收款分配。")
+            line, part = target["expense"], target.get("allocation", 0)
+            if (type(line) is not int or not 1 <= line <= len(counts) or type(part) is not int
+                    or "allocation" in target and not 1 <= part <= counts[line-1] or (line, part) in positions):
+                raise ValueError("附件引用了重复或不存在的费用或收款分配。")
+            positions.add((line, part))
+        if any(part and (line, 0) in positions for line, part in positions):
+            raise ValueError("同一条费用请选择整条费用或其中的收款分配。")
+        targets = [{"expense": line, **({"allocation": part} if part else {})} for line, part in sorted(positions)]
+        by_doc[use["doc"]] = {**use, "targets": targets}
+    return [by_doc[doc] for doc in sorted(by_doc)]
+
+
+def check_attachment_uses(request, documents):
+    if request and request.get("attachment_uses"):
+        digests = {d["id"]: d["sha256"] for d in documents}
+        if any(digests.get(u["doc"]) != u["sha256"] for u in request["attachment_uses"]):
+            raise ValueError("申报用途所指的附件与本次提交的原件摘要不符。")
+
+
+def retained_attachment_uses(previous, current, retained):
+    if not previous or previous["payer"] != current["payer"] or not previous.get("attachment_uses"):
+        return []
+    remap = {r["parent_doc"]: r["doc"] for r in retained}
+    same = (previous.get("expense_lines") == current.get("expense_lines") and previous["recipients"] == current["recipients"])
+    return [{**u, "doc": remap[u["doc"]]} for u in previous["attachment_uses"]
+            if u["doc"] in remap and (same or not u["targets"])]
+
+
 def normalize(raw):
     if (not isinstance(raw,dict) or not {"payer","currency","total"}<=raw.keys()
-            or not raw.keys() & {"recipients","expense_lines"} or raw.keys()-{"payer","currency","total","recipients","expense_lines","payment_type","scope","application"}):
+            or not raw.keys() & {"recipients","expense_lines"} or raw.keys()-{"payer","currency","total","recipients","expense_lines","payment_type","scope","application","attachment_uses"}):
         raise ValueError("一笔付款申请须填写一个付款主体、币种、总额和收款明细。")
     if raw["currency"]!="CNY":
         raise ValueError("当前支持人民币付款申请。")
@@ -185,6 +234,10 @@ def normalize(raw):
     if lines is not None:
         request["expense_lines"]=lines
         request["payment_type"]=kind
+    if "attachment_uses" in raw:
+        uses = attachment_uses(raw["attachment_uses"], request)
+        if uses:
+            request["attachment_uses"] = uses
     details=application_details(raw.get("application",{}))
     if details:
         request["application"]=details
@@ -301,6 +354,7 @@ def contract_links(graph, request, identities):
 
 
 def attach(graph,request,read_text=None,*,version=None,category_policy=None,read_layout=None):
+    check_attachment_uses(request, graph.get("documents", ()))
     graph["payment_request"]=request
     graph["payment_request_sha256"]=checksum(request)
     nodes,edges=entries(request)
@@ -348,8 +402,11 @@ def verify(graph,request,version="",*,signing=False,findings=None,read_text=None
         return
     if version and version<payment_batch.SINCE and "expense_lines" in request:
         raise ValueError("所选规则版本无法核对费用行的收款分配。")
+    if version and version < ATTACHMENT_USES_SINCE and "attachment_uses" in request:
+        raise ValueError("所选底稿版本未支持付款附件用途申报。")
     if normalize(request)!=request or checksum(request)!=graph.get("payment_request_sha256") or entries(request)!=(nodes,edges):
         raise ValueError("付款申请、收款行或其摘要与所据记录不一致。")
+    check_attachment_uses(request, graph.get("documents", ()))
     if findings is not None:
         actual=[(f["rule"],f["status"],f["detail"],f["evidence"],f["scope"]) for f in findings if f["rule"]=="F16"]
         if actual!=list(payment_batch.checks(request)):

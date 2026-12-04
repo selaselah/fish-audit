@@ -1,4 +1,29 @@
 #batch-entry,#recipient-entry { border:0; padding:0; margin:0; min-width:0; }
+#attachment-use-editor { margin:10px 0; border-block:1px solid var(--line); }
+#attachment-use-editor > summary { padding:10px 2px; color:var(--accent); font-weight:600; cursor:pointer; }
+#attachment-use-count { margin-left:6px; color:var(--muted); font-weight:400; }
+.attachment-use-fields { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1.4fr); gap:8px; padding:0 2px 10px; }
+.attachment-use-fields label,.attachment-use-fields select { min-width:0; width:100%; }
+#attachment-use-targets { grid-column:1/-1; max-height:15rem; overflow:auto; padding:5px 9px; background:var(--soft); border-radius:5px; }
+#attachment-use-targets label { display:flex; align-items:center; gap:8px; min-height:32px; margin:0; font-weight:450; }
+#attachment-use-targets input[type=checkbox] { width:1rem; flex:none; }
+.attachment-declaration { margin:5px 0; padding:5px 8px; border-left:2px solid var(--field-line); font-size:.8rem; }
+.attachment-declaration summary { cursor:pointer; }
+.attachment-declaration small { display:block; color:var(--muted); overflow-wrap:anywhere; }
+.attachment-declaration ul { padding-left:18px; }
+.declared-review-files { padding:5px 0; font-size:.85rem; }
+.declared-review-files summary { color:var(--secondary); cursor:pointer; }
+.declared-review-file { display:flex; align-items:center; gap:8px; padding-inline:8px; }
+.declared-review-file small { flex:none; color:var(--muted); }
+.declared-review-file button { text-align:start; overflow-wrap:anywhere; }
+@media(max-width:650px) {
+ .attachment-use-fields { grid-template-columns:minmax(0,.84fr) minmax(0,1.16fr); }
+ .attachment-use-fields > label:first-child { grid-column:1/-1; }
+ #attachment-use-targets label { min-height:44px; }
+}
+@media(max-width:380px) {
+ .attachment-use-fields { grid-template-columns:minmax(0,1fr); }
+}
 #payment-entry-mode { width:auto; max-width:100%; }
 .batch-entry-choice { display:flex; align-items:center; gap:12px; }
 #payment-entry-type { font-weight:650; color:var(--accent); }

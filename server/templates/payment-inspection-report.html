@@ -49,7 +49,8 @@
     <dl class="report-digests"><dt>底稿 SHA-256</dt><dd>{{ report.sha256 }}</dd>
       {% if report.signoff %}<dt>财务签收 SHA-256</dt><dd>{{ report.signoff.sha256 }}</dd>
         {% if report.signoff.journal_hash %}<dt>逐项处理记录 · R{{ report.signoff.source_rev }} · {{ report.signoff.count }} 条</dt><dd>{{ report.signoff.journal_hash }}</dd>{% endif %}{% endif %}
-      {% for doc in report.docs %}<dt>{{ doc.name }}{% if doc.mail_source %} · {{ doc.mail_source.name }} 第 {{ doc.mail_source.part }} 项{% endif %}</dt><dd>{{ doc.sha256 }}</dd>{% endfor %}</dl></section>
+      {% for doc in report.docs %}<dt>{{ doc.name }}{% if doc.mail_source %} · {{ doc.mail_source.name }} 第 {{ doc.mail_source.part }} 项{% endif %}</dt><dd>{{ doc.sha256 }}</dd>
+        {% if doc.declared_use %}<dt>提单人申报用途</dt><dd>{{ doc.declared_use }}</dd>{% endif %}{% endfor %}</dl></section>
 </article>
 </main>
 </body></html>

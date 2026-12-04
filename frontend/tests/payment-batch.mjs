@@ -21,6 +21,13 @@ export async function checkBatchAllocations(ctx,fixture) {
     const {nodeId}=await call('DOM.querySelector',{nodeId:dom.nodeId,selector:'#upload-files'});
     await call('DOM.setFileInputFiles',{nodeId,files:paths});
   }
+  async function designate(index,kind,target) {
+    if(!await evaluate(q('#attachment-use-editor')+'.open')) await click('#attachment-use-editor > summary');
+    await wait(q('#attachment-use-file')+'.options.length>'+index,'附件用途中的原件选项');
+    const value=await evaluate(q('#attachment-use-file')+'.options['+index+'].value');
+    await fill('#attachment-use-file',value);await fill('#attachment-use-kind',kind);
+    await fill('#attachment-use-scope','specific');await click('#attachment-use-targets '+target);
+  }
   assert.ok(!['8000','8010'].includes(new URL(root).port));
   await size(ctx,1440);
   await signedIn('employee');
@@ -35,7 +42,28 @@ export async function checkBatchAllocations(ctx,fixture) {
     for(const [key,value] of Object.entries(part)) await fill('.batch-member:nth-child('+(i+1)+') [data-batch-field='+key+']',value);
     assert.equal(await evaluate(q('#payment-entry-type')+'.textContent'),i?'批量付款':'通用付款');
   }
-  await upload(files.slice(0,2));await click('#submit-files');
+  await upload([...files.slice(0,2),fixture.roster]);
+  await designate(0,'invoice','[data-use-allocation="1"]');
+  await designate(1,'invoice','[data-use-allocation="2"]');
+  await fill('.batch-member:nth-child(2) [data-batch-field=name]','待核实的收款人');
+  await click('#submit-files');
+  await wait(q('#upload-error')+'.textContent.includes("选择当前费用或收款分配")','a renamed payee cannot inherit the invoice');
+  await fill('.batch-member:nth-child(2) [data-batch-field=name]',line.allocations[1].name);
+  await click('[data-add-allocation]');
+  await designate(2,'roster','[data-use-allocation="3"]');
+  await click('.batch-member:nth-child(3) [data-remove-allocation]');
+  await click('#submit-files');
+  await wait(q('#attachment-use-targets button')+'?.textContent.includes("移除的关联") && '+q('#upload-error')+'.textContent.includes("选择当前费用或收款分配")','removed allocation needs a new designation');
+  await click('#attachment-use-targets button');
+  await click('#attachment-use-targets [data-use-allocation="1"]');await click('#attachment-use-targets [data-use-allocation="2"]');
+  assert.equal(await evaluate('document.querySelectorAll("#attachment-use-targets input:checked").length'),2);
+  await click('#attachment-use-targets [data-use-expense="1"]:not([data-use-allocation])');
+  assert.equal(await evaluate('document.querySelectorAll("#attachment-use-targets input:checked").length'),1);
+  assert.equal(await evaluate(q('#upload-error')+'.textContent'),'');
+  await inspect(ctx,1440,'#attachment-use-editor','payment-attachment-declaration');
+  await size(ctx,390);await inspect(ctx,390,'#attachment-use-editor','payment-attachment-declaration');
+  await size(ctx,1440);
+  await click('#submit-files');
   await wait('!!state.detail?.id && state.detail.can_review===false','employee submitted');
   const id=await evaluate('state.detail.id');
   await signedIn('auditor');await call('Page.navigate',{url:workpaper(id)+'?run=1'});
@@ -52,8 +80,14 @@ export async function checkBatchAllocations(ctx,fixture) {
   const issue=await evaluate('state.bundle.report.findings.find(f=>f.rule==="F09" && f.status==="issue").id');
   await click('.batch-sheet [data-split-key="'+member+'"] td:last-child button');
   await wait(q(scope)+'?.value==='+js(member)+' && '+q('.batch-member-focus')+'?.textContent.includes("300.00")','second allocation and its difference');
-  assert.deepEqual(await evaluate('[...document.querySelectorAll("#payment-original [data-payment-file]")].map(b=>b.dataset.paymentFile)'),['d02']);
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("#payment-original [data-payment-file]")].map(b=>b.dataset.paymentFile)'),['d02','d03']);
   assert.equal(await evaluate('document.querySelectorAll(".batch-member-focus .expense-status").length'),0);
+  await click('#chat-inspection .declared-review-files > summary');await click('#chat-inspection [data-declared-doc="d03"]');
+  await wait(q('#payment-original')+'.dataset.reviewPage==="d03/p1" && '+q('.file-declared-use')+'?.innerText.includes("具名清单") && '+
+    q('.citation-summary')+' && !'+q('.citation-summary')+'.innerText.includes("正在核对")','declared roster is readable in the allocation');
+  assert.equal(await evaluate('document.querySelectorAll(".page-citations [data-citation-finding^=F09]").length'),0);
+  await inspect(ctx,1440,'#payment-original','declared-roster-review','start');
+  await click('#payment-original [data-payment-file="d02"]');
   await checkBatchOriginal(ctx,line,member,issue);
   await call('Page.reload',{ignoreCache:true});await wait(q(scope)+'?.value==='+js(member),'refresh keeps the allocation');
   const row='#chat-inspection [data-chat-finding="'+issue+'"]';
@@ -73,13 +107,17 @@ export async function checkBatchAllocations(ctx,fixture) {
   await click('#reimbursements [data-returned-payment="'+id+'"]');
   await wait('state.detail?.can_review===false && '+q('#supplement-family .return-target')+'?.textContent.includes('+js(line.allocations[1].name)+')','employee receives the exact issue');
   await click('#supplement-family .panel-head button');await click('#retain-files input[value=d02]');
-  await upload(files.slice(2));await fill('#supplement-note','补交乙方本次服务发票。');await click('#submit-files');
+  await upload(files.slice(2));await designate(2,'invoice','[data-use-allocation="2"]');
+  await fill('#supplement-note','补交乙方本次服务发票。');await click('#submit-files');
   await wait('state.detail?.supplement_of?.id==='+js(id),'new employee submission retains its parent');
   const child=await evaluate('state.detail.id');
   await signedIn('auditor');await call('Page.navigate',{url:workpaper(child)});
   await wait('state.bundle?.report?.supplement?.expense_followup?.state==="matched"','finance compares versions',30000);
   const changes=await evaluate('state.bundle.report.supplement.expense_followup');
+  const uses=await evaluate('state.bundle.report.graph.payment_request.attachment_uses');
+  assert.deepEqual(uses.map(u=>[u.doc,u.kind,u.targets]),[['d01','invoice',[{expense:1,allocation:1}]],
+    ['d02','roster',[{expense:1}]],['d03','invoice',[{expense:1,allocation:2}]]]);
   assert.equal(changes.status,'ok');assert.ok(changes.sources[0].quote.includes('2000.00'));
   assert.deepEqual(await evaluate('state.bundle.expense_review.approval_holds'),[]);
-  console.log('PASS · 费用下两笔分配、执行进度、仅引用乙方原票、整单退回补件及财务复查 · '+(workspace?'企业':'本机'));
+  console.log('PASS · 费用下两笔分配、逐份标注、原件页引用、问题分配整单退回、沿用原件与财务复查 · '+(workspace?'企业':'本机'));
 }

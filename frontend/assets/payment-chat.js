@@ -478,6 +478,10 @@ const PaymentChat = (() => {
       }
     }
     const content=box('quality-content');
+    if(payment && !source && bundle.report.graph.payment_request.attachment_uses?.length) {
+      const declared=PaymentAttachmentUses.reviewFiles(bundle,PaymentRows.documentScope());
+      if(declared) content.append(declared);
+    }
     const returned=bundle?.report?.supplement?.expense_followup;
     if(bundle?.report?.supplement?.mail_followup && !fee && !rowScope && !source) content.append(PaymentMailLines.followup(bundle.report,bundle.rev));
     if(returned && (!fee && !rowScope || fee && returned.current?.expense===fee.fee.key)) content.append(expenseFollowup(bundle.report,bundle.rev));

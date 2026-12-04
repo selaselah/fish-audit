@@ -39,7 +39,7 @@ run_progress="--run-progress" in sys.argv
 batch_allocations="--batch-allocations" in sys.argv
 if batch_allocations:
     sys.path.insert(0,str(root/"server"/"tests"))
-    from test_payment_batch import application,invoice,PARTIES,NUMBERS,sha
+    from test_payment_batch import application,invoice,original,PARTIES,NUMBERS,sha
     directory=Path(sys.argv[1]).parent
     split_files,split_readings=[],{}
     for i,(party,number,amount) in enumerate(zip((*PARTIES,PARTIES[1]),(*NUMBERS,NUMBERS[1]),("3000.00","1700.00","2000.00")),1):
@@ -49,6 +49,12 @@ if batch_allocations:
             pdf.write_bytes(raw)
         split_files.append(str(pdf))
         split_readings[sha(pdf.read_bytes())]=reading
+    roster=directory/"合成具名分配清单.pdf"
+    field={"field":"other","value":"FK-TEST-01","quote":"清单编号：FK-TEST-01","region":"top"}
+    if "--serve" not in sys.argv:
+        roster.write_bytes(original([field,{"quote":"收款人 | 本次金额（元）"},
+                                     {"quote":PARTIES[0]+" | 3000.00"},{"quote":PARTIES[1]+" | 2000.00"}], False))
+    split_readings[sha(roster.read_bytes())]={"facts":[field],"quality":"readable"}
 if receipt_marks:
     from receipt_marks_fixture import configure,browser_intake
     configure(documents)
@@ -157,7 +163,7 @@ if team:
     client,_,review_headers=members["auditor"]
     headers.update(employee_headers)
 if batch_allocations:
-    print(json.dumps({"workspace":workspace,"request":application(),"files":split_files}))
+    print(json.dumps({"workspace":workspace,"request":application(),"files":split_files,"roster":str(roster)}))
     raise SystemExit
 if invoice_number:
     if not team:

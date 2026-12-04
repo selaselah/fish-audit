@@ -2430,6 +2430,7 @@ function fileProblem(file) {
   return '';
 }
 function renderIntakeLimits() {
+  PaymentAttachmentForm.refresh();
   const retained=[...$('#retain-files').querySelectorAll('input:checked')];
   PaymentReturnPoints.refreshFiles(retained,pendingFiles);
   const retainedIds=new Set(retained.map(f=>f.value));
@@ -2541,7 +2542,7 @@ $('#upload-form').addEventListener('submit', async event => {
   data.append('title', $('#upload-title').value);
   const payment=!$('#payment-entry').disabled;
   data.append('profile', payment?PaymentApplication.profile:$('#upload-profile').value);
-  if (payment) data.append('payment_request',JSON.stringify(PaymentApplication.read()));
+  const instruction=payment?PaymentApplication.read():null;
   if (!Team.current && $('#upload-submitter').value.trim()) data.append('submitter_name',$('#upload-submitter').value.trim());
   if ($('#upload-department').value.trim()) data.append('submitter_department',$('#upload-department').value.trim());
   const button = $('#submit-files'); button.disabled = true; button.textContent = '正在提交…';
@@ -2554,6 +2555,12 @@ $('#upload-form').addEventListener('submit', async event => {
     if(!current()) return;
     const problem = renderIntakeLimits();
     if (problem) throw new Error(problem);
+    if(instruction) {
+      const uses=await PaymentAttachmentForm.read();
+      if(!current()) return;
+      if(uses.length || parent) instruction.attachment_uses=uses;
+      data.append('payment_request',JSON.stringify(instruction));
+    }
     const url=parent?Team.cases()+'/'+parent.id+'/supplements':Desk.tenantPath('payment-requests');
     const key=state.key ||= crypto.randomUUID();
     for (const file of files) data.append('files', file);
@@ -2573,6 +2580,7 @@ $('#upload-form').addEventListener('submit', async event => {
 for (const button of document.querySelectorAll('[data-close]')) button.addEventListener('click', () => button.closest('dialog').close());
 Desk.bind();
 ContractReviews.bind();
+PaymentAttachmentForm.bind();
 PaymentApplication.bind();
 PaymentReviewLog.bind();
 new ResizeObserver(([header])=>{

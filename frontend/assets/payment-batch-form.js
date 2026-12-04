@@ -56,6 +56,7 @@ const PaymentBatchForm=(()=>{
     return [...host().children].map(line=>({...values(lineInputs(line)),...values(line.querySelector('.expense-period-fields')),allocations:splits(line).map(values)}));
   }
   function refresh() {
+    if($('#attachment-use-editor').open) PaymentAttachmentForm.refresh();
     const lines=[...host().children];
     const count=lines.reduce((n,line)=>n+splits(line).length,0);
     let declared=0n,paid=0n;

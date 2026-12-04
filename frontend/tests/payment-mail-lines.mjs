@@ -42,9 +42,25 @@ export async function checkMailLines(ctx,fixture) {
     if(pins) assert.ok(replay.includes('财务签收摘要均匹配'));
     assert.ok(replay.includes('规则复算一致') && replay.includes(id+' R1'));
   }
-  const id=await submitPayment(ctx,{...fixture,localEmployee:!wid});
+  async function designateMailPart() {
+    await wait('!'+q('#attachment-use-editor')+'.hidden','ready to designate the email attachments');
+    await click('#attachment-use-editor > summary');
+    const picker=q('#attachment-use-file');
+    await wait(picker+'.options.length===3','the uploaded invoice and two physical MIME attachments');
+    const names=await evaluate('[...'+picker+'.options].map(o=>o.textContent)');
+    assert.ok(names[1].includes('付款依据.pdf') && names[1].includes('第 3 项'));
+    assert.ok(names[2].includes('付款依据.pdf') && names[2].includes('第 4 项'));
+    await fill('#attachment-use-file',await evaluate(picker+'.options[2].value'));
+    await fill('#attachment-use-kind','acceptance');await fill('#attachment-use-scope','specific');
+    await click('#attachment-use-targets [data-use-expense="2"]:not([data-use-allocation])');
+  }
+  const id=await submitPayment(ctx,{...fixture,localEmployee:!wid,beforeSubmit:designateMailPart});
   await call('Page.navigate',{url:paper(id)+'?rev=1&quality_tab=rules'});
   await wait('state.bundle?.rev===1 && state.detail?.id==='+js(id),'issued finance workpaper',90000);
+  const [use]=await evaluate('state.bundle.report.graph.payment_request.attachment_uses');
+  const originalPart=await evaluate('state.bundle.report.graph.documents.find(d=>d.id==="d03")');
+  assert.equal(originalPart.mail_source.part,'4');
+  assert.deepEqual(use,{doc:'d03',sha256:originalPart.sha256,kind:'acceptance',targets:[{expense:2}]});
   await fill('#chat-inspection [aria-label="按质检结论筛选"]','risk');
   const finding=await evaluate('state.bundle.report.findings.find(f=>f.rule==="F15")');
   const card='#chat-inspection [data-chat-finding="'+finding.id+'"]',cite=card+' [data-cite-mail]';

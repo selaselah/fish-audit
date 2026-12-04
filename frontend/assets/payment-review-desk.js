@@ -36,22 +36,31 @@ const PaymentReviewDesk = (() => {
       reader.focus({preventScroll:true});reader.scrollIntoView({block:'nearest'});
     },{workbench:true,receiptEntry:receipt?.entry,submission}):null;
     if (fields) info.append(fields.root);
-    const docs=(graph?.documents || detail.documents).filter(d=>!scope || scope.pages.has(d.id) || observed?.doc===d.id || mark?.doc===d.id || submittedDoc===d.id);
+    const request=graph?.payment_request || detail.payment_request;
+    const allDocs=graph?.documents || detail.documents, declared=new Map();
+    const lines=request?.attachment_uses?.length?PaymentBatchDesk.lines(request,bundle):[];
+    for(const doc of allDocs) {
+      const use=PaymentAttachmentUses.material(request,doc);
+      if(use) declared.set(doc.id,use);
+    }
+    const applicable=doc=>PaymentAttachmentUses.applies(declared.get(doc),lines,scope);
+    const docs=allDocs.filter(d=>!scope || scope.pages.has(d.id) || applicable(d.id) || observed?.doc===d.id || mark?.doc===d.id || submittedDoc===d.id);
     const ordinary=(doc,page)=>!scope || scope.pages.get(doc)?.has(page);
     const options=new Map(), files=new Map();
     const nav=el('nav','','payment-file-list');nav.setAttribute('aria-label','付款附件列表');
     const groups=new Map();
     for (const doc of docs) {
-      const pages=OriginalReader.pageNumbers(doc,graph).filter(page=>ordinary(doc.id,page) || observed?.ref===doc.id+'/p'+page || markedPage===doc.id+'/p'+page || submittedDoc===doc.id);
+      const pages=OriginalReader.pageNumbers(doc,graph).filter(page=>ordinary(doc.id,page) || applicable(doc.id) || observed?.ref===doc.id+'/p'+page || markedPage===doc.id+'/p'+page || submittedDoc===doc.id);
       const first=pages.length?doc.id+'/p'+pages[0]:'';
       const button=AttachmentPreview.fileButton(doc,pages,graph,()=>{
         if (button.getAttribute('aria-pressed')!=='true') selectPage(first,null,true);
-        else if (bundle && panel.dataset.reviewPage && ordinary(doc.id,options.get(panel.dataset.reviewPage)?.page)) {
+        else if (bundle && panel.dataset.reviewPage && (ordinary(doc.id,options.get(panel.dataset.reviewPage)?.page) || applicable(doc.id))) {
           PaymentRows.pinTab(state.tab,panel.dataset.reviewFact || panel.dataset.reviewPage);
           dispatchEvent(new Event('payment-original-change'));
         }
       });
       button.dataset.paymentFile=doc.id;
+      if(declared.has(doc.id)) button.querySelector('.archive-name small').prepend('申报'+PaymentAttachmentUses.kinds[declared.get(doc.id).kind]+' · ');
       if (first) button.dataset.firstPage=first;
       button.setAttribute('aria-pressed','false');button.setAttribute('aria-controls','payment-original-preview');
       let host=nav;
@@ -69,7 +78,8 @@ const PaymentReviewDesk = (() => {
       for (const page of pages) options.set(doc.id+'/p'+page,{doc,page});
     }
     const extra=observed && !ordinary(observed.doc,observed.page);
-    const heading=box('review-pane-heading',el('h2',extra?'本行附件及执行原页':scope?'本行附件':'付款附件'),el('small',docs.length+' 份'));
+    const scopeLabel=scope?.member?'本笔分配附件':scope?.expenseLine?'本条费用附件':scope?'本收款行附件':'付款附件';
+    const heading=box('review-pane-heading',el('h2',scopeLabel+(extra?'及执行原页':'')),el('small',docs.length+' 份'));
     const position=el('output');position.id='payment-original-page';position.setAttribute('aria-label','当前原件页码');
     const zoom=action('',()=>{
       const current=options.get(panel.dataset.reviewPage);
@@ -83,6 +93,9 @@ const PaymentReviewDesk = (() => {
     viewport.setAttribute('role','region');viewport.setAttribute('aria-label','付款原页，可连续滚动阅读');
     const frame=box('payment-original-frame',viewport),message=el('p','','original-status');message.setAttribute('role','status');
     const preview=box('payment-file-preview',frame,toolbar,message);preview.id='payment-original-preview';
+    const declaration=box('file-declared-use');declaration.hidden=true;
+    if(fields) fields.root.querySelector('.document-detail').before(declaration);
+    else preview.append(declaration);
     const rail=box('payment-file-rail',heading,nav);
     const layout=PaymentAttachmentLayout.layout(rail,preview,desk?info:null);
     panel.replaceChildren(layout);
@@ -113,6 +126,8 @@ const PaymentReviewDesk = (() => {
       if (!options.has(ref) || fact && (ref!==fact.doc+'/p'+fact.page || scope && !scope.refs.has(fact.id))) return;
       const {doc,page}=options.get(ref), file=files.get(doc.id);
       if (selectedFile!==file) {
+        const use=declared.get(doc.id);declaration.hidden=!use;
+        declaration.replaceChildren(...(use?[PaymentAttachmentUses.description(use,lines,desk)]:[]));
         selectedFile?.button.setAttribute('aria-pressed','false');file.button.setAttribute('aria-pressed','true');selectedFile=file;
         const listRect=nav.getBoundingClientRect(),fileRect=file.button.getBoundingClientRect();
         if (fileRect.top<listRect.top) nav.scrollTop+=fileRect.top-listRect.top;
@@ -144,7 +159,7 @@ const PaymentReviewDesk = (() => {
         if (!fromScroll) stream.show(ref,rects);
         else stream.highlight(rects);
       }
-      if (pin && bundle && ordinary(doc.id,page)) {
+      if (pin && bundle && (ordinary(doc.id,page) || applicable(doc.id))) {
         PaymentRows.pinTab(state.tab,fact?.id || ref);
         if (state.tab==='evidence' && !fromScroll) renderCase(true);
         dispatchEvent(new Event('payment-original-change'));
@@ -227,6 +242,15 @@ const PaymentReviewDesk = (() => {
   function followCitation(fact,source) {
     followInspection(fact,source);fields?.showCitations();
   }
+  function openDeclared(bundle,doc) {
+    if(state.bundle?.sha256!==bundle.sha256 || state.tab!=='report') return;
+    const page=OriginalReader.pageNumbers(doc,bundle.report.graph)[0];
+    if(!page) return;
+    PaymentChat.closeInspectionDrawer();
+    selectPage?.(doc.id+'/p'+page,null,true);fields?.showCitations();
+    const selected=$('#payment-original [data-payment-file="'+CSS.escape(doc.id)+'"]');
+    selected?.focus({preventScroll:true});selected?.scrollIntoView({block:'nearest'});
+  }
   function containsExpense(scope,row,expense) {
     const line=PaymentRows.line();
     return (!scope?.key || scope.key===row) && (!scope?.member || scope.member===expense) &&
@@ -261,5 +285,5 @@ const PaymentReviewDesk = (() => {
     }
     activeExpense=next;fields?.setExpense(fee);
   }
-  return {render,clear,followInspection,followCitation,setExpense,previewReceipt,previewSubmitted};
+  return {render,clear,followInspection,followCitation,openDeclared,setExpense,previewReceipt,previewSubmitted};
 })();

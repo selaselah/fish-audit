@@ -1,4 +1,5 @@
 function resetIntake() {
+  PaymentAttachmentForm.reset();
   state.intakeParent = null;
   state.key = null;
   $('#upload-form').reset();
@@ -50,6 +51,7 @@ function prepareIntake(parent=null) {
         label.append(check,el('span',doc.name+(doc.mail_source?' · '+PaymentMail.locationLabel(doc.mail_source):'')));
         $('#retain-files').append(label);
       }
+      PaymentAttachmentForm.restore(parent.payment_request);
       profileChanged(); renderIntakeLimits();
     }
   }

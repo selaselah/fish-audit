@@ -115,6 +115,8 @@
   <script src="/assets/payment-delivery-scope.js" defer></script>
   <link rel="stylesheet" href="/assets/payment-expenses.css">
   <script src="/assets/payment-batch-form.js" defer></script>
+  <script src="/assets/payment-attachment-uses.js" defer></script>
+  <script src="/assets/payment-attachment-form.js" defer></script>
   <script src="/assets/payment-batch-desk.js" defer></script>
   <link rel="stylesheet" href="/assets/payment-batch.css">
   <script src="/assets/payment-application.js" defer></script>
@@ -461,6 +463,15 @@
       <label class="upload-zone"><i class="ui-glyph ic-paperclip" aria-hidden="true"></i><span><strong>选择文件</strong><span id="drop-hint" hidden>或拖入这里</span></span><small id="payment-file-types">PDF、Word、图片或 EML 邮件</small><input id="upload-files" type="file" aria-labelledby="upload-file-label" multiple accept=".eml,.pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.tif,.tiff,.heic,.heif" required></label>
       <div class="intake-capacity" id="intake-capacity" hidden><output id="intake-count"></output><span id="intake-size"></span><progress max="12" value="0" aria-label="整案文件份数"></progress></div>
       <ul id="chosen-files" aria-label="已选资料" aria-live="polite"></ul>
+      <details id="attachment-use-editor" hidden>
+        <summary>标注附件用途 <small id="attachment-use-count">选填</small></summary>
+        <div class="attachment-use-fields">
+          <label>选择附件<select id="attachment-use-file"></select></label>
+          <label>申报用途<select id="attachment-use-kind"><option value="">未标注</option></select></label>
+          <label hidden>用于<select id="attachment-use-scope"><option value="payment">整张付款单</option><option value="specific">指定费用或收款分配</option></select></label>
+          <div id="attachment-use-targets" role="group" aria-label="适用费用和收款分配" hidden></div>
+        </div>
+      </details>
       <p id="upload-error" role="alert"></p>
       <div class="intake-footer"><span>提交后，资料页图及证据内容将发送至 OpenAI。</span><button class="primary" id="submit-files">提交并开始审核</button></div>
     </form>

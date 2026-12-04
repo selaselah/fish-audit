@@ -31,6 +31,7 @@ const PaymentApplication = {
       $('#payment-entry-type').textContent=PaymentBatchForm.kind(PaymentBatchForm.read().flatMap(f=>f.allocations));
       return;
     }
+    if($('#attachment-use-editor').open) PaymentAttachmentForm.refresh();
     const rows=[...$('#payment-rows').children];
     $('#payment-entry-type').textContent=PaymentBatchForm.kind(rows.map(row=>({name:row.querySelector('[data-field=name]').value})));
     let sum=0n,complete=true;

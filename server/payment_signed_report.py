@@ -113,12 +113,17 @@ def returned_lines(db,store,bundle,target,paper):
         if selected!=target["sources"]:
             raise CaseError("退回的邮件原行与签收时的核实记录不符。",409)
         return [source_link(paper,bundle["rev"],finding["id"],s) for s in selected]
-    prefix="fee-acceptance" if finding["rule"]=="F14" else "delivery-scope"
+    prefix = {"F08": "expense-item", "F09": "expense-item", "F13": "delivery-scope", "F14": "fee-acceptance"}.get(finding["rule"])
+    if not prefix:
+        raise CaseError("退回费用所引的检查没有已归档的原行。", 409)
     choices=originals.Originals(report).choices(finding)
     selected=[]
     for archived in target["sources"]:
         ref=f'{prefix}/{archived["doc"]}/p{archived["page"]}/l{archived["line"]}'
         entry=choices.get((target["expense"],ref))
+        if entry and entry["kind"] == "expense_line":
+            # Invoice returns seal the printed row and its page; this format has no selection rectangle.
+            entry = {"rects": [], **entry}
         if not entry or any(entry.get(key)!=value for key,value in archived.items()):
             raise CaseError("退回费用所引原行与签收时留存的原件不一致。",409)
         selected.append(entry)

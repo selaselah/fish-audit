@@ -45,7 +45,7 @@ export async function login(ctx,role,wid) {
   await ctx.evaluate('Team.load()');
 }
 
-export async function submitPayment(ctx,{workspace,files,request,title,localEmployee=false}) {
+export async function submitPayment(ctx,{workspace,files,request,title,localEmployee=false,beforeSubmit}) {
   const {call,evaluate,wait,root}=ctx,{click,fill}=controls(ctx);
   await size(ctx,1440);
   if(workspace) {
@@ -107,6 +107,7 @@ export async function submitPayment(ctx,{workspace,files,request,title,localEmpl
   const {root:dom}=await call('DOM.getDocument');
   const {nodeId}=await call('DOM.querySelector',{nodeId:dom.nodeId,selector:'#upload-files'});
   await call('DOM.setFileInputFiles',{nodeId,files});
+  if(beforeSubmit) await beforeSubmit();
   assert.equal(await evaluate(q('#upload-form')+'.checkValidity()'),true,'valid form including the one-sided fee');
   await click('#submit-files');
   await wait('Team.route().page.startsWith("case/") || '+q('#upload-error')+'?.textContent','submitted browser payment');

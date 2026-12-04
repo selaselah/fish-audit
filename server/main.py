@@ -89,13 +89,15 @@ def upload(store, workspace, user, parent=None):
                 intake[key] = value
     profile = request.form.get("profile", PROFILE)
     inherited, supplement = [], None
+    prior_instruction, uses_supplied = None, False
     if "point_replies" in request.form and (not parent or len(request.form.getlist("point_replies"))!=1):
         raise CaseError("逐项回复须由已退回的单据提交。",400)
     if parent:
         revision = request.form.get("rev", "")
         if not re.fullmatch(r"[1-9][0-9]{0,8}", revision):
             raise CaseError("请选择有效的退回底稿版本。", 400)
-        profile, previous = store.supplement_input(parent, int(revision), workspace, user and user["id"])
+        profile, previous, prior_instruction = store.supplement_input(
+            parent, int(revision), workspace, user and user["id"], with_request=True)
         if request.form.get("profile", profile) != profile:
             raise CaseError("补件须沿用前案的审计范围。", 400)
         keep_ids = request.form.getlist("retain")
@@ -121,7 +123,9 @@ def upload(store, workspace, user, parent=None):
         try:
             if len(request.form.getlist("payment_request"))!=1:
                 raise ValueError("请提交一笔完整的付款申请。")
-            instruction=payment_request.normalize(json.loads(request.form["payment_request"],object_pairs_hook=payment_object))
+            raw=json.loads(request.form["payment_request"],object_pairs_hook=payment_object)
+            uses_supplied=isinstance(raw,dict) and "attachment_uses" in raw
+            instruction=payment_request.normalize(raw)
         except (ValueError, RecursionError) as error:
             raise CaseError(str(error) if not isinstance(error,(json.JSONDecodeError,RecursionError)) else "付款申请格式无效。", 400) from error
         if parent and profile!=payment_request.PROFILE:
@@ -165,6 +169,14 @@ def upload(store, workspace, user, parent=None):
                         raise CaseError("前案原件与签收时保存的摘要不符。", 409)
                     supplement["retained"].append({"parent_doc": previous["id"], "doc": doc["id"]})
         docs = intake_files.docs
+        if instruction and supplement and not uses_supplied:
+            uses=payment_request.retained_attachment_uses(prior_instruction, instruction, supplement["retained"])
+            if uses:
+                instruction["attachment_uses"]=uses
+        try:
+            payment_request.check_attachment_uses(instruction, docs)
+        except ValueError as error:
+            raise CaseError(str(error), 400) from error
         if intake_files.saved:
             mail_files.manifest(docs, lambda sha:mail_files.read_saved(folder,sha))
         identity = [title, docs] if profile == PROFILE else [title, docs, profile]

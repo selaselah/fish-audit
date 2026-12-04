@@ -20,6 +20,7 @@ import payment_service_period
 import payment_planned_date
 import payment_signed_report
 from payment_review_sources import FINDING, Originals
+from payment_request import ATTACHMENT_KINDS
 
 
 STATUS={"ok":"相符","issue":"问题","risk":"风险","missing":"待补证"}
@@ -176,13 +177,27 @@ def issue(bundle, paper):
                 "url":link(field_history=f["id"],history_basis=bundle["sha256"])}
                for f in report["graph"]["facts"] if f.get("amendment")]
     issued_at=datetime.fromisoformat(bundle["created"]).astimezone(ZoneInfo("Asia/Shanghai"))
+    docs = {k: dict(v) for k, v in originals.docs.items()}
+    for use in request_data.get("attachment_uses", ()):
+        doc = docs[use["doc"]]
+        if doc["sha256"] != use["sha256"]:
+            raise CaseError("申报用途与该版付款附件摘要不一致。", 409)
+        locations = []
+        for target in use["targets"]:
+            line = hierarchy["expense_lines"][target["expense"]-1]
+            where = f'费用 {line["number"]} · {line["description"]}'
+            if "allocation" in target:
+                part = line["allocations"][target["allocation"]-1]
+                where += f' / {part["name"]} · {part["amount"]} 元'
+            locations.append(where)
+        doc["declared_use"] = ATTACHMENT_KINDS[use["kind"]] + " · " + "、".join(locations or ["整张付款单"])
     return {"rev":rev,"sha256":bundle["sha256"],"created":bundle["created"],"issued_at":issued_at.strftime("%Y-%m-%d %H:%M:%S 北京时间"),"payer":request_data["payer"],
             "total":format(Decimal(request_data["total"]),",f"),"currency":request_data["currency"],"groups":groups,"checks":checks,
             "expense_lines":line_reports,"fee_heading":"费用与收款分配" if line_reports else "收款与费用",
             "type_label":"批量付款" if hierarchy["payment_type"]=="batch" else "通用付款",
             "verdict":VERDICT.get(result.get("verdict"),"本版未留存建议"),
             "human":{True:"需人工校验",False:"无专项待核项"}.get(result.get("human_required"),"人工校验要求待核"),
-            "version":report.get("policy",{}).get("version"),"docs":list(originals.docs.values()),"corrected":corrected,
+            "version":report.get("policy",{}).get("version"),"docs":list(docs.values()),"corrected":corrected,
             "counts":[(label,result.get("counts",{}).get(key,"未留存")) for key,label in STATUS.items()]}
 
 
@@ -310,6 +325,8 @@ def markdown(model):
         source=d.get("mail_source")
         origin=f' · {literal(source["name"])} 第 {source["part"]} 项' if source else ""
         output.extend([f'- {literal(d["name"])}{origin} · `{d["sha256"]}`',""])
+        if d.get("declared_use"):
+            output.extend(["  提单人申报用途 · "+literal(d["declared_use"]),""])
     return "\n".join(output)
 
 

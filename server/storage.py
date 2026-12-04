@@ -1511,7 +1511,7 @@ class Store:
             raise CaseError("请从已签收为「退回补件」的底稿版本发起补件。", 409)
         return case
 
-    def supplement_input(self, parent, rev, workspace, actor):
+    def supplement_input(self, parent, rev, workspace, actor, *, with_request=False):
         with self.connect() as db:
             db.execute("BEGIN")
             role = authorize_write(db, workspace, actor)
@@ -1519,7 +1519,9 @@ class Store:
             data = db.execute("SELECT content FROM reports WHERE case_id=? AND rev=?", (parent, rev)).fetchone()[0].encode()
             if hashlib.sha256(data).hexdigest() != source["hash"]:
                 raise CaseError("前案底稿与签收版本的摘要不符。", 409)
-            return source["profile"], json.loads(data)["graph"]["documents"]
+            graph = json.loads(data)["graph"]
+            inputs = (source["profile"], graph["documents"])
+            return (*inputs, graph.get("payment_request")) if with_request else inputs
 
     @staticmethod
     def checked_replies(row,child,parent):

@@ -198,7 +198,8 @@ def journal(store, case_id):
             pins = payment_categories.pins(db,case_id)
         if pins:
             result["expense_category_pins"] = pins
-        if pins or any("mail_source" in d for d in case["documents"]) or any(m.requested(case["payment_request"]) for m in (payment_service_period,payment_planned_date,payment_delivery_scope,payment_fee_acceptance)):
+        if (pins or case["payment_request"].get("attachment_uses") or any("mail_source" in d for d in case["documents"])
+                or any(m.requested(case["payment_request"]) for m in (payment_service_period,payment_planned_date,payment_delivery_scope,payment_fee_acceptance))):
             result["documents"] = case["documents"]
     if case["supplement_of"]:
         result["supplement_of"] = case["supplement_of"]
@@ -328,7 +329,8 @@ def write_returned_source(store, report, write):
         write("supplement/review/entries.json",encode(log).encode(),seal)
     pages = {(p["doc"],p["number"]):p for p in store.pages(prior)}
     history = None
-    if has_contract_dates(previous) or "payment_mail" in previous["graph"]:
+    if (has_contract_dates(previous) or "payment_mail" in previous["graph"]
+            or (previous["graph"].get("payment_request") or {}).get("attachment_uses")):
         history = journal(store,prior)
         if has_contract_dates(previous):
             check_export_period(store,previous,history,supplement["rev"],pages)

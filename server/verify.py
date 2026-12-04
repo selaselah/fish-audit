@@ -305,6 +305,11 @@ def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,
     def page_text(doc, page):
         return bundle.read(f"{page_dir}/{doc}/{page}.txt").decode()
     graph=report["graph"]
+    declared = (graph.get("payment_request") or {}).get("attachment_uses")
+    submitted_uses = ((journal or {}).get("payment_request") or {}).get("attachment_uses")
+    if declared or submitted_uses:
+        require(declared == submitted_uses, "提单人申报的附件用途与本版记录不符")
+        require((journal or {}).get("documents") == graph["documents"], "附件用途缺少提单原件清单或与该版不符")
     verify_mail(bundle, hashes, report, (journal or {}).get("documents", []), folder)
     if journal is not None:
         payment_categories.verify_pin(report,journal.get("workspace"),journal.get("expense_category_pins",[]),revision)
