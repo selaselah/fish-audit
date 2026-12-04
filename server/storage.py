@@ -77,7 +77,7 @@ from delegation import verify_sources as verify_delegation_sources
 from peer_review import different_reviewers, review_record, valid_findings, verify_review
 from payment_reference import FORMAT as PAYMENT_REFERENCE_FORMAT, SUPPORTED as REFERENCE_FORMATS
 from supplements import compare_return, observations, observations_from_log, point_replies, reply_hash, return_target, verify_target
-from work_progress import checkpoints, install as install_progress, set_activity
+from work_progress import checkpoints, install as install_progress, payment_event, set_activity
 from workbench import prepare_index, project
 import payment_request as payment_instructions
 import payment_review_log
@@ -149,6 +149,9 @@ def source_hashes(content, signoff):
 
 
 def event(db, case_id, stage, message):
+    if stage in {"queued","prepare","extract","graph","controls","expert","failed","ready"}:
+        payment_event(db,case_id,stamp(),stage,message)
+        return
     db.execute("INSERT INTO events(case_id,time,stage,message) VALUES(?,?,?,?)",
                (case_id, stamp(), stage, message))
 
@@ -485,9 +488,15 @@ class Store:
                        (message, "任务中断", stamp(), case_id))
             event(db, case_id, "failed", message)
 
-    def retry(self, case_id, actor=None):
+    def retry(self, case_id, actor=None, *, revision=None, failure=None):
         with self.connect(True) as db:
             workspace = authorize_case_write(db, case_id, actor)
+            if revision is not None:
+                interrupted=db.execute("""SELECT 1 FROM cases WHERE id=? AND status='failed' AND rev=?
+                    AND (SELECT max(seq) FROM events WHERE case_id=cases.id AND stage='failed')=?""",
+                    (case_id,revision,failure)).fetchone()
+                if not interrupted:
+                    raise CaseError("这次中断记录已更新，请查看当前质检进度。",409)
             admit(db, workspace, self.limits)
             if db.execute("""UPDATE cases SET status='queued',stage='queued',progress=0,error=NULL,
                           message='等待重试',updated=? WHERE id=? AND status='failed'""",
@@ -1512,7 +1521,8 @@ class Store:
             return compare_return(current, json.loads(data), signoff, row["parent_hash"],
                                   json.loads(row["retained"]),row["note"],self.checked_replies(row,row["child"],row["parent"]))
 
-    def detail(self, case_id, owner=None, *, with_progress=False, with_actions=False, with_return_questions=False):
+    def detail(self, case_id, owner=None, *, with_progress=False, with_actions=False, with_return_questions=False,
+               with_run_events=False):
         with self.connect() as db:
             db.execute("BEGIN")
             case = db.execute("""SELECT id,title,profile,workspace,submitter,submitter_name,submitter_department,payment_request,
@@ -1528,7 +1538,13 @@ class Store:
                 detail["page_progress"] = checkpoints(db, case, detail["documents"])
                 if case["status"] in {"queued","running"} and self.waiting_for_write.is_set():
                     detail["waiting_for_database"] = True
-            detail["events"] = [dict(row) for row in db.execute("SELECT seq,time,stage,message FROM events WHERE case_id=? ORDER BY seq", (case_id,))]
+            detail["events"] = []
+            for event_row in db.execute("SELECT seq,time,stage,message,run_snapshot FROM events WHERE case_id=? ORDER BY seq",(case_id,)):
+                entry = dict(event_row)
+                snapshot = entry.pop("run_snapshot")
+                if with_run_events and owner is None and snapshot:
+                    entry["run"] = json.loads(snapshot)
+                detail["events"].append(entry)
             detail["revisions"] = [dict(row) for row in db.execute("SELECT rev,created,hash FROM reports WHERE case_id=? ORDER BY rev DESC", (case_id,))]
             detail["decisions"] = []
             for row in db.execute("SELECT rev,decision,reviewer,actor,note,time,invoice_check_hash,review_log_hash FROM signoffs WHERE case_id=? ORDER BY rev",(case_id,)):

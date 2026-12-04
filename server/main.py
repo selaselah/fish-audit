@@ -174,9 +174,11 @@ def upload(store, workspace, user, parent=None):
             shutil.rmtree(folder, ignore_errors=True)
 
 
-def json_body():
+def json_body(*, optional=False):
     if request.content_length and request.content_length > 64 * 1024:
         raise CaseError("请求过大。", 413)
+    if optional and not request.get_data(cache=True):
+        return {}
     data = request.get_json()
     if not isinstance(data, dict):
         raise CaseError("请求必须为 JSON 对象。", 400)
@@ -258,6 +260,30 @@ def create_app(store, worker):
 
     def verify_revision_source(case_id, node_id, checksum):
         revisions = request.args.getlist("rev")
+        if "run_event" in request.args:
+            if g.role not in FINANCE:
+                raise CaseError("质检执行记录需要财务审核身份。",403)
+            sequence=request.args.get("run_event")
+            if (set(request.args)!={"run_event"} or len(request.args.getlist("run_event"))!=1
+                    or not re.fullmatch(r"[1-9][0-9]{0,15}",sequence)):
+                raise CaseError("请选择一条付款质检执行记录。",400)
+            with store.connect() as db:
+                row=db.execute("""SELECT e.run_snapshot,d.sha256 FROM events e JOIN docs d
+                    ON d.case_id=e.case_id AND d.id=json_extract(e.run_snapshot,'$.doc')
+                    WHERE e.case_id=? AND e.seq=?""",(case_id,sequence)).fetchone()
+            snapshot=json.loads(row["run_snapshot"]) if row else {}
+            doc=snapshot.get("doc")
+            if node_id==doc:
+                expected=snapshot.get("document_sha256")
+            elif doc and node_id==f"{doc}/p{snapshot['page']}":
+                expected=snapshot.get("page_sha256")
+            else:
+                expected=None
+            if not expected:
+                raise CaseError("这条执行记录没有留存所选原件或页图的摘要。",404)
+            if expected!=checksum or row["sha256"]!=snapshot["document_sha256"]:
+                raise CaseError("当前原件或页图的摘要与质检执行时不符。",409)
+            return
         if request.args.keys() & {"return_rev","return_line","return_mark"}:
             if (set(request.args) not in ({"return_rev","return_line"},{"return_rev","return_mark"},{"return_rev","return_mark","download"},{"return_rev","return_mark","crop"}) or
                     request.args.get("download","1")!="1" or request.args.get("crop","1")!="1" or
@@ -334,6 +360,17 @@ def create_app(store, worker):
         if (not re.fullmatch(r"[a-f0-9]{32}", case_id) or (wid and not re.fullmatch(r"[a-f0-9]{32}", wid))
                 or (wid is None and app.config["AUDIT_MODE"] != "local")):
             raise CaseError("未找到该底稿入口。",404)
+        route = ("w/"+wid+"/" if wid else "")+"case/"+case_id
+        if request.args.keys() & {"run","run_fee","run_event"}:
+            row=request.args.get("payrow")
+            fee=EXPENSE_ID.fullmatch(request.args.get("run_fee",""))
+            if (set(request.args)-{"run","payrow","run_fee","run_event"} or any(len(request.args.getlist(k))!=1 for k in request.args)
+                    or not re.fullmatch(r"[1-9][0-9]{0,8}",request.args.get("run",""))
+                    or "run_event" in request.args and not re.fullmatch(r"[1-9][0-9]{0,15}",request.args["run_event"])
+                    or row is not None and not re.fullmatch(r"(?:[1-9][0-9]?|100)",row)
+                    or "run_fee" in request.args and (not fee or fee[1]!=row)):
+                raise CaseError("请选择同一次付款质检及其收款行、费用。",400)
+            return redirect("/app#"+route+"?"+urlencode(request.args.to_dict()))
         args = {}
         if "rev" in request.args:
             version = request.args["rev"]
@@ -521,7 +558,6 @@ def create_app(store, worker):
             if args.get("view") not in ("payment-acceptance","signer-timing","payment-proof") or not re.fullmatch(r"H05-[1-9][0-9]{0,7}", receipt):
                 raise CaseError("请选择本版的回单核对记录。",400)
             args["receipt"] = receipt
-        route = ("w/"+wid+"/" if wid else "")+"case/"+case_id
         return redirect("/app#"+route+("?" + urlencode(args) if args else ""))
 
     @app.get("/assets/<filename>")
@@ -700,7 +736,8 @@ def create_app(store, worker):
 
     @business.get("/cases/<case_id>")
     def detail(case_id):
-        data = store.detail(case_id, g.actor["id"] if g.role == "employee" else None, with_progress=True,with_return_questions=True)
+        data = store.detail(case_id, g.actor["id"] if g.role == "employee" else None, with_progress=True,
+                            with_return_questions=True, with_run_events=g.role!="employee")
         if g.role == "employee":
             data["revisions"] = []
             data.pop("referrals", None)
@@ -969,7 +1006,11 @@ def create_app(store, worker):
 
     @business.post("/cases/<case_id>/retry")
     def retry(case_id):
-        store.retry(case_id, g.actor and g.actor["id"])
+        data=json_body(optional=True)
+        if data and (set(data)!={"rev","failure"} or type(data["rev"]) is not int or not 0<=data["rev"]<10**9
+                     or type(data["failure"]) is not int or not 0<data["failure"]<2**53):
+            raise CaseError("请选择本次中断记录及其出具版次。",400)
+        store.retry(case_id, g.actor and g.actor["id"], revision=data.get("rev"), failure=data.get("failure"))
         worker.wakeup.set()
         return jsonify(id=case_id), 202
 

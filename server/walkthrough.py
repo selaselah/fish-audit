@@ -99,6 +99,7 @@ def check_context(value):
         patterns.update(payment_transcript.LINK_FIELDS)
         patterns.update(case_id=r"[a-f0-9]{32}", tab=r"report|evidence|graph|activity|reviewlog", doc=r"d[0-9]{2,8}", payrow=payment_rows.ROW_KEY,
                         expense=EXPENSE_ID, expense_rule=EXPENSE_RULE,quality_tab=r"attention|rules|guidance",quality_fee=EXPENSE_ID,
+                        run=r"[1-9][0-9]{0,8}",run_event=r"[1-9][0-9]{0,15}",run_fee=EXPENSE_ID,
                         receipt_mark=r"[1-9][0-9]{0,15}",receipt_finding=r"F14-[1-9][0-9]{0,7}",receipt_fee=EXPENSE_ID,receipt_basis=r"[a-f0-9]{64}",
                         quality_report=r"[a-f0-9]{64}",report_section=r"report-(?:outcome|fees|rules|originals)",
                         report_signoff=r"[a-f0-9]{64}",report_check=payment_review_sources.FINDING,
@@ -138,7 +139,13 @@ def check_context(value):
                 or {"dialog","page_point","raw_ref"}.intersection(result)
                 or (result.get("doc"),result.get("page"))!=(ref[1],int(ref[2])) or "line" in result and not ref[3]):
             raise CaseError("请选择本版附件预览中的原页或字段。",400)
-    if "payrow" in result and not result.get("rev"):
+    if {"run","run_event","run_fee"}.intersection(result):
+        if (not {"case_id","run","run_event"}<=result.keys() or
+                set(result)-{"screen","case_id","run","run_event","payrow","run_fee","target"} or
+                "payrow" in result and not re.fullmatch(r"(?:[1-9][0-9]?|100)",result["payrow"]) or
+                "run_fee" in result and result["run_fee"].split("/")[2]!=result.get("payrow")):
+            raise CaseError("请选择这次付款质检的执行记录与对应费用。",400)
+    if "payrow" in result and not result.get("rev") and "run" not in result:
         raise CaseError("请选择付款行所在的底稿版本。",400)
     if payment_invoice_review.LINK_FIELDS.keys() & result.keys():
         if set(result)-{"target"}!={"screen","case_id","rev",*payment_invoice_review.LINK_FIELDS}:
@@ -586,6 +593,21 @@ def save_note(store, workspace, author, role, data, *, local_employee_owner=None
     if "case_id" in context:
         owner=author if role=="employee" else local_employee_owner
         store.require_case(context["case_id"],workspace,owner)
+        if "run" in context:
+            if owner is not None or role not in ("auditor","admin"):
+                raise CaseError("质检执行记录需要财务审核身份。",403)
+            with store.connect() as db:
+                row=db.execute("""SELECT c.payment_request FROM events e JOIN cases c ON c.id=e.case_id
+                    WHERE c.workspace=? AND c.id=? AND e.seq=? AND json_extract(e.run_snapshot,'$.target')=?""",
+                    (workspace,context["case_id"],context["run_event"],int(context["run"]))).fetchone()
+            if not row or not row["payment_request"]:
+                raise CaseError("找不到这次付款的质检执行记录。",404)
+            if "payrow" in context:
+                recipients=json.loads(row["payment_request"])["recipients"]
+                number=int(context["payrow"])
+                if number>len(recipients) or ("run_fee" in context and
+                        int(context["run_fee"].split("/")[-1])>len(recipients[number-1].get("expenses",[]))):
+                    raise CaseError("这笔付款没有所选收款行或费用。",404)
         if "rev" in context and owner is not None:
             raise CaseError("查看底稿版本需要审计权限。", 403)
         if "receipt_mark" in context:
@@ -656,7 +678,7 @@ def save_note(store, workspace, author, role, data, *, local_employee_owner=None
                 raise CaseError("该版资料底稿可从原件与引文查看附件。",409)
             if not page[0] or page[0]!=page[1] or point and page[0]!=point["page_sha256"]:
                 raise CaseError("原图标记与这版底稿的页图摘要不符。", 409)
-        if row_key:=context.get("payrow"):
+        if (row_key:=context.get("payrow")) and "run" not in context:
             paper=store.report(context["case_id"],context["rev"])["report"]
             rows=payment_rows.locations(paper)
             row=next((row for row in rows if row["key"]==row_key),None)

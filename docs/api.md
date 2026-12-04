@@ -819,6 +819,17 @@ curl -F 'title=本月采购验收' -F 'files=@合同.docx' -F 'files=@发票.pdf
 
 ## 逐页进度与资料预览
 
+财务读取正式付款申请 `GET /api/cases/{id}` 时，新增的工作进度事件包含 `events[].run`。同一数据库事务记录目标版次 `target`、阶段 `stage`、百分比 `percent`，以及该步对应的 `doc`、`page`、`operation`。原件登记摘要为 `document_sha256`，已有页图时记录 `page_sha256`。属于整笔计算的步骤允许原件及页码为空。早期事件沿用原有字段。员工入口仅提供本人任务的进度。
+
+| 用途 | 入口及行为 |
+| --- | --- |
+| 跟进费用 | `/workpaper/{id}?run=2&payrow=1&run_fee=payment/expense/1/2` 定位目标 R2 第一个收款人的第二条费用。R2 出具后转到正式版的规则栏目。付款行与费用可以省略 |
+| 固定执行记录 | 追加 `run_event={seq}` 可回看当时的整笔执行记录。走查意见的 `context` 同时保存 `case_id`、`run`、`run_event` 与可选的 `payrow`、`run_fee`。服务端核对成员权限、案号、版次、事件及费用归属 |
+| 对照当时原件 | 原件、页图和缩略图支持 `?run_event={seq}`。只接受该记录实际指向的原件或页码。无留存摘要时返回 404，当前原件登记摘要或页图与当时不符时返回 409。完整下载会验证文件字节 |
+| 重试一次中断 | `POST /api/cases/{id}/retry` 接受 JSON `{"rev":1,"failure":42}`，其中 `rev` 为已出具版次，首版质检填 0，`failure` 是本次中断的事件序号。队列变化或发生新的中断时返回 409。空请求和 `{}` 兼容已有客户端 |
+
+企业工作区使用 `/w/{workspace}/workpaper/{id}` 与 `/api/w/{workspace}/cases/{id}`。执行记录入口与已出具底稿的 `rev` 参数互斥。费用定位只影响财务查看的范围，事件中的阶段和进度始终对应整笔付款。
+
 `GET /api/ready` 是公开的就绪探测接口。任务线程运行且数据库可读时，响应为 `{"status":"ready","mode":"local"}` 或企业模式 `saas`。未就绪时返回 HTTP 503，`component` 为 `worker`、`database` 或 `database_write`。后者表明任务线程遇到数据库写锁，正在原事务开始或提交的位置等待。前台操作遇到持续写入占用时会返回 503，调用方可在解除占用后重试。在排队或处理中的任务详情内，`waiting_for_database: true` 用于显示这个等待状态。
 
 任务详情的 `page_progress.counts` 分别给出已分页 `prepared`、已提取 `read`、已有视觉复检记录 `checked` 的页数。三项分别计数，已复检页也计入已提取页。`documents` 以原件编号列出页码及最近保存的状态，`invalid` 表示提取记录需要检查。`activity` 提供当前处理或中断位置的原件、页码及步骤，队列中、已完成及整案处理阶段可为空。完成视觉复检的页仍可能有待人工确认的字段。

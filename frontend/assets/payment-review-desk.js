@@ -17,11 +17,12 @@ const PaymentReviewDesk = (() => {
   function originals(detail,bundle,scope) {
     const panel=$('#payment-original'), graph=bundle?.report.graph;
     const desk=state.tab==='report' && !!bundle;
+    const observed=PaymentRun.pagePoint(detail);
     const receipt=desk && selectedReceipt?.basis===bundle.sha256 && (!scope || scope.key===selectedReceipt.row)?selectedReceipt:null;
     const mark=receipt?.entry?.visual,submission=receipt?.submission;
     const submittedDoc=submission?.reply.attachment.doc;
     const markedPage=mark && mark.doc+'/p'+mark.page;
-    const key=JSON.stringify([detail.id,bundle?.sha256,scope?.key,desk,receipt?.entry?.seq,submission?.point.seq,canReviewCurrentPaper(),bundle?null:detail.documents.map(d=>[d.id,d.pages,d.sha256])]);
+    const key=JSON.stringify([detail.id,bundle?.rev,bundle?.sha256,scope?.key,desk,observed?.seq,receipt?.entry?.seq,submission?.point.seq,canReviewCurrentPaper(),bundle?null:detail.documents.map(d=>[d.id,d.pages,d.sha256])]);
     if (key===sourceKey) return;
     sourceKey=key;stream?.dispose();stream=null;transcript?.dispose();transcript=null;selectPage=null;delete panel.dataset.reviewPage;delete panel.dataset.reviewFact;
     const info=$('#payment-information');info.hidden=!desk;info.replaceChildren();
@@ -32,12 +33,12 @@ const PaymentReviewDesk = (() => {
       reader.focus({preventScroll:true});reader.scrollIntoView({block:'nearest'});
     },{workbench:true,receiptEntry:receipt?.entry,submission}):null;
     if (fields) info.append(fields.root);
-    const docs=(graph?.documents || detail.documents).filter(d=>!scope || scope.pages.has(d.id) || mark?.doc===d.id || submittedDoc===d.id);
+    const docs=(graph?.documents || detail.documents).filter(d=>!scope || scope.pages.has(d.id) || observed?.doc===d.id || mark?.doc===d.id || submittedDoc===d.id);
     const ordinary=(doc,page)=>!scope || scope.pages.get(doc)?.has(page);
     const options=new Map(), files=new Map();
     const nav=el('nav','','payment-file-list');nav.setAttribute('aria-label','付款附件列表');
     for (const doc of docs) {
-      const pages=OriginalReader.pageNumbers(doc,graph).filter(page=>ordinary(doc.id,page) || markedPage===doc.id+'/p'+page || submittedDoc===doc.id);
+      const pages=OriginalReader.pageNumbers(doc,graph).filter(page=>ordinary(doc.id,page) || observed?.ref===doc.id+'/p'+page || markedPage===doc.id+'/p'+page || submittedDoc===doc.id);
       const first=pages.length?doc.id+'/p'+pages[0]:'';
       const button=AttachmentPreview.fileButton(doc,pages,graph,()=>{
         if (button.getAttribute('aria-pressed')!=='true') selectPage(first,null,true);
@@ -52,7 +53,8 @@ const PaymentReviewDesk = (() => {
       nav.append(button);files.set(doc.id,{button,pages});
       for (const page of pages) options.set(doc.id+'/p'+page,{doc,page});
     }
-    const heading=box('review-pane-heading',el('h2',scope?'本行附件':'付款附件'),el('small',docs.length+' 份'));
+    const extra=observed && !ordinary(observed.doc,observed.page);
+    const heading=box('review-pane-heading',el('h2',extra?'本行附件及执行原页':scope?'本行附件':'付款附件'),el('small',docs.length+' 份'));
     const position=el('output');position.id='payment-original-page';position.setAttribute('aria-label','当前原件页码');
     const zoom=action('',()=>{
       const current=options.get(panel.dataset.reviewPage);
@@ -111,13 +113,15 @@ const PaymentReviewDesk = (() => {
       panel.dataset.reviewPage=ref;zoom.setAttribute('aria-label','放大原页 · '+doc.name+' 第 '+page+' 页');
       const visual=ref===markedPage && !fact && !invoice;
       const nominated=doc.id===submittedDoc && !fact && !invoice;
-      message.hidden=!fact && !invoice && !visual && !nominated;
+      const reading=ref===observed?.ref && !fact && !invoice;
+      message.hidden=!fact && !invoice && !visual && !nominated && !reading;
       message.textContent=fact?[fact.label || fact.field,line?.number?'原文第 '+line.number+' 行':'第 '+page+' 页',statusName(fact.status)].join(' · '):invoice?.option || '';
       if(visual) {
         const back=PaymentReceiptMarks.link(receipt.entry,detail.id,bundle.rev,bundle.sha256);
         back.textContent='财务核图 · '+PaymentReceiptMarks.names[mark.purpose];message.append(back);
       }
       if(nominated) message.textContent='员工补件 · '+PaymentReceiptMarks.names[submission.point.visual.purpose];
+      if(reading) message.textContent='整笔质检读取页'+(extra?' · 本行质检未引用此页':'');
       const rects=line?.rects || invoice?.rects || (visual?[mark.region.map(v=>v/10000)]:[]);
       selectedRects=rects;
       transcript?.setPage(doc,page,PaymentTranscript.keyFor(fact,invoice?.rawLine),file.pages);
@@ -131,8 +135,9 @@ const PaymentReviewDesk = (() => {
         dispatchEvent(new Event('payment-original-change'));
       }
     }
-    stream=PaymentPageStream.create(viewport,ref=>{if (panel.dataset.reviewPage!==ref) select(ref,null,true,true);});
+    stream=PaymentPageStream.create(viewport,ref=>{if (panel.dataset.reviewPage!==ref) select(ref,null,true,true);},observed);
     selectPage=select;
+    if(observed && options.has(observed.ref)) {selectPage(observed.ref);return;}
     if(markedPage && options.has(markedPage)) {selectPage(markedPage);return;}
     if(submittedDoc && files.get(submittedDoc)?.pages.length) {
       selectPage(submittedDoc+'/p'+files.get(submittedDoc).pages[0]);return;

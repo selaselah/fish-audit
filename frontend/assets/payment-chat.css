@@ -97,6 +97,38 @@ body:has(#case:not([hidden]) .combined) .header-inner { padding-inline:0; }
 .chat-progress progress { display:block; width:100%; height:6px; margin:12px 0 8px; accent-color:var(--accent); }
 .chat-progress progress[hidden] { display:none; }
 .chat-progress p { margin:6px 0 0; color:var(--secondary); font-size:.84rem; }
+.payment-run {display:grid;gap:9px;min-width:0;margin-bottom:12px;padding:12px 13px;border:1px solid #cdd9ec;border-radius:8px;background:var(--surface);overflow-wrap:anywhere}
+.run-header,.run-actions {display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+.run-header h3 {flex:1;min-width:6em;font-size:.95rem}
+.run-edition {padding:2px 6px;border-radius:4px;background:#eaf0fc;color:#284a83;font-size:.76rem;font-weight:650}
+.run-percent {font-size:.84rem;font-variant-numeric:tabular-nums}
+.payment-run progress {margin:0;width:100%;height:5px}
+.payment-run p {margin:0}
+.payment-run .run-caption,.run-saved {color:#4f6079;font-size:.77rem}
+.run-stages {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:0;padding:0;list-style:none}
+.run-stages li {padding:4px 0 0;border-top:2px solid #d7dfeb;text-align:center;color:#616d7e;font-size:.74rem}
+.run-stages [data-state=done] {border-color:#7995c5;color:#43556f}
+.run-stages [data-state=active] {border-color:#315bb8;color:#25499a;font-weight:700}
+.payment-run[data-status=failed] {border-color:#d9b29b}
+.run-stages [data-state=failed] {border-color:#a95c2d;color:#844019;font-weight:700}
+.payment-run .run-error {padding:6px 9px;border-left:2px solid #ad683a;background:#fcf4ee;color:#723a20}
+.run-actions {border-top:1px solid var(--line);padding-top:5px}
+.run-actions button,.run-actions a {min-height:32px;font-size:.8rem}
+.run-observation {display:grid;gap:6px;min-width:0;margin-bottom:12px;padding:12px 13px;border:1px solid #c9d2e1;border-left:3px solid #6b7fa4;background:var(--surface);border-radius:8px;overflow-wrap:anywhere}
+.run-observation p {margin:0}
+.run-observation time,.run-observation small,.run-history time {color:#526079;font-size:.76rem}
+.run-observation time {margin-left:auto}
+.run-history {margin-top:6px;font-size:.8rem}
+.run-history summary {cursor:pointer;color:#35455b}
+.run-history ol {list-style:none;margin:4px 0 0;padding:0}
+.run-history li {display:flex;justify-content:space-between;align-items:center;gap:8px}
+.run-history a,.run-observation a {padding:4px 0}
+@media(min-width:1001px) {
+  #case:has(#chat-inspection:not([hidden]) .payment-run) #progress-panel {display:none}
+}
+.run-alternate {margin-inline-start:auto}
+.run-scope .quality-scope {margin:0}
+@media(max-width:620px) {.run-actions button,.run-actions a {display:inline-flex;align-items:center;min-height:44px}}
 .chat-result-card .payment-ai-result { margin:10px 0; display:flex; align-items:center; flex-wrap:wrap; gap:3px 7px; }
 .chat-verdict-scope { font-size:.76rem; color:var(--secondary); }
 .chat-whole { margin-inline-start:auto; padding:2px 0; min-height:30px; font-size:.77rem; }

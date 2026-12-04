@@ -1589,9 +1589,10 @@ function renderCase(forcePanel = false) {
   }
   if (data.error) {
     progress.append(el('p', data.error));
-    if (data.can_review !== false) progress.append(action('从检查点重试', async () => {
-      try { await post(base() + '/retry', {}); await refresh(); } catch (error) { alertText(error); }
-    }));
+    if (data.can_review !== false) {
+      const retry=action('从检查点重试',()=>PaymentRun.retry(data,retry));
+      progress.append(retry);
+    }
   }
   const bundle = state.bundle;
   $('#process-record').hidden=true;
@@ -1764,8 +1765,9 @@ async function refresh() {
       const data = await api(Team.cases() + '/' + match[1]);
       if (epoch !== state.epoch) return;
       const requested = Number(route.params.get('rev'));
+      const run=PaymentRun.read(data,route.params);
       const pendingInvoice=PaymentInvoiceReview.pendingFor(data);
-      const rev = data.can_review === false ? 0 : pendingInvoice ? data.rev :
+      const rev = data.can_review === false ? 0 : run ? (run.target<=data.rev?run.target:0) : pendingInvoice ? data.rev :
         (state.pinned || (Number.isSafeInteger(requested) && requested>0 ? requested : data.rev));
       let bundle = state.bundle;
       const approved = data.decisions?.find(d=>d.rev===rev)?.invoice_check_hash;
@@ -1773,6 +1775,7 @@ async function refresh() {
         bundle = await api(Team.cases() + '/' + data.id + '/reports/' + rev);
       if (epoch !== state.epoch) return;
       state.detail = data; state.bundle = rev ? bundle : null;
+      if(run && rev && !run.event) route.params=PaymentRun.promote(data,run);
       const reviewOriginal=route.params.has('review_finding') || route.params.has('review_ref');
       const periodOriginal=route.params.has('period_finding'), invoiceOriginal=PaymentInvoiceReview.hasRoute(route.params);
       const scopeOriginal=/^(?:delivery-scope|fee-acceptance)\//u.test(route.params.get('walkraw') || '') || /^F1[34]-/u.test(route.params.get('expense_rule') || '');
@@ -1994,7 +1997,7 @@ async function refresh() {
         }
       }
       if (['queued','running'].includes(data.status)) interval = 1600;
-      if (data.status === 'in_review') interval = 6000;
+      if (data.status === 'in_review' || data.status==='failed' && data.payment_request && data.can_review) interval = 6000;
     } else if (view === 'rules') {
       const canReadRules=Team.current ? Team.current.role!=='employee' : session.mode==='local';
       const [data, custom]=await Promise.all([

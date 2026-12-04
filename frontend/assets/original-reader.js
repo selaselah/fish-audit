@@ -51,7 +51,9 @@ const OriginalReader = (() => {
     const selections = new Map();
     const readingMode={text:!!anchor?.transcript};
     const pinned = revision ? '?rev='+revision : '';
-    const url = (page, thumbnail=false)=>root+'/documents/'+item.id+'/pages/'+page+(thumbnail?'/thumbnail':'')+pinned;
+    const observed=PaymentRun.pagePoint(state.detail);
+    const url = (page, thumbnail=false)=>root+'/documents/'+item.id+'/pages/'+page+(thumbnail?'/thumbnail':'')+
+      (observed?.doc===item.id && observed.page===page?'?run_event='+observed.seq:pinned);
     const editable = canReviewCurrentPaper();
     const current = ()=>state.detail && base()===root && state.bundle?.rev===revision && canReviewCurrentPaper()===editable;
     const revisionLabel = document.querySelector('#reader-revision');

@@ -9,6 +9,8 @@ PAGE_STATE = """CASE WHEN extraction IS NULL THEN 'prepared'
 
 
 def install(db):
+    if "run_snapshot" not in {row["name"] for row in db.execute("PRAGMA table_info(events)")}:
+        db.execute("ALTER TABLE events ADD COLUMN run_snapshot TEXT")
     db.execute(f"CREATE INDEX IF NOT EXISTS page_checkpoint_states ON pages(case_id,doc,number,({PAGE_STATE}))")
     db.execute("""CREATE TABLE IF NOT EXISTS expert_checkpoints(
         case_id TEXT PRIMARY KEY REFERENCES cases(id), base_rev INTEGER NOT NULL,
@@ -17,6 +19,19 @@ def install(db):
         case_id TEXT PRIMARY KEY, doc TEXT NOT NULL, page INTEGER CHECK(page IS NULL OR page>0),
         operation TEXT NOT NULL CHECK(operation IN ('prepare','read','check','integrity')),
         FOREIGN KEY(case_id,doc) REFERENCES docs(case_id,id))""")
+
+
+def payment_event(db, case_id, when, stage, message):
+    """Capture the target edition and worker position in the same commit as the event."""
+    db.execute("""INSERT INTO events(case_id,time,stage,message,run_snapshot)
+        SELECT c.id,?,?,?, CASE WHEN c.payment_request IS NOT NULL THEN json_object(
+            'target',c.rev + CASE WHEN ?='ready' THEN 0 ELSE 1 END,
+            'stage',c.stage,'percent',c.progress,'doc',a.doc,'page',a.page,'operation',a.operation,
+            'document_sha256',d.sha256,'page_sha256',p.sha256) END
+        FROM cases c LEFT JOIN case_activity a ON a.case_id=c.id AND c.status IN ('running','failed')
+        LEFT JOIN docs d ON d.case_id=c.id AND d.id=a.doc
+        LEFT JOIN pages p ON p.case_id=c.id AND p.doc=a.doc AND p.number=a.page
+        WHERE c.id=?""", (when,stage,message,stage,case_id))
 
 
 def set_activity(db, case_id, activity):

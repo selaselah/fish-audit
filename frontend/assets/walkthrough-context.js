@@ -58,6 +58,8 @@ export function captureContext(owner, element, pagePoint) {
     const mark=PaymentReceiptMarks.feedback();if(mark) return mark;
   }
   if(context.screen==='case' && !pagePoint) {
+    const run=PaymentRun.feedback(owner,element);
+    if(run) return run;
     const transcript=PaymentTranscript.feedback(owner,element);
     if(transcript) return transcript;
     const original=PaymentInvoiceReview.walkthrough(owner,element);
@@ -536,6 +538,7 @@ export function returnUrl(c, workspace) {
     const destination=c.screen==='desk' && employeeDesk?'my-payments':c.screen;
     return base+destination+(filters.size?'?'+filters:'');
   }
+  if(c.run && c.run_event) return base+'case/'+c.case_id+'?'+PaymentRun.parameters(c.run,c.payrow,c.run_fee,c.run_event);
   const query = new URLSearchParams(knownParams(new URLSearchParams(c.params), [...caseKeys,'preview']));
   if (c.rev) query.set('rev', c.rev);
   if (c.rev && c.payrow) query.set('payrow',c.payrow);

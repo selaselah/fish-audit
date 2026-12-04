@@ -183,12 +183,13 @@ const PaymentInspection = (() => {
     }
     return panel;
   }
-  function scopePicker(bundle,row,key,choose) {
+  function scopePicker(bundle,row,key,choose,request=bundle?.report.graph.payment_request) {
     const select=el('select');select.setAttribute('aria-label','质检范围');
     select.add(new Option('整笔付款',''));
-    const groups=bundle.expense_review?.groups || [];
-    for(const link of bundle.payment_rows || []) {
-      const group=groups.find(g=>g.row===link.key),recipient=bundle.report.graph.payment_request.recipients[Number(link.key)-1];
+    const groups=bundle?bundle.expense_review?.groups || []:PaymentExpenses.groups(request,null);
+    const rows=bundle?bundle.payment_rows || []:groups.map(g=>({key:g.row}));
+    for(const link of rows) {
+      const group=groups.find(g=>g.row===link.key),recipient=request.recipients[Number(link.key)-1];
       const options=el('optgroup');options.label='收款行 '+link.key+' · '+(group?.name || recipient?.name || '收款人');
       options.append(new Option(options.label,link.key));
       for(const fee of group?.lines || []) options.append(new Option('收款行 '+link.key+' / 费用 '+fee.number+' · '+fee.description,fee.key));
@@ -263,8 +264,14 @@ const PaymentInspection = (() => {
     const token=params.toString();
     if(ctx.qualityLocation===token) return;
     const previous=ctx.qualityLocation;ctx.qualityLocation=token;
+    if(params.has('run_event')) {
+      const run=PaymentRun.read(state.detail,params);
+      params=PaymentRun.issued(run.target,run.row,run.feeKey);
+      params.set('quality_tab','rules');
+    }
     if(!params.has('quality_fee') && !params.has('quality_tab')) {
-      if(previous && new URLSearchParams(previous).has('quality_tab') && !['walkraw','fact','preview','review_ref','period_finding'].some(k=>params.has(k)))
+      const prior=new URLSearchParams(previous);
+      if((prior.has('quality_tab') || prior.has('run_event')) && !['walkraw','fact','preview','review_ref','period_finding'].some(k=>params.has(k)))
         Object.assign(ctx.queue,{section:null,expense:null,invalid:false,filter:'',status:'',limit:12});
       return;
     }

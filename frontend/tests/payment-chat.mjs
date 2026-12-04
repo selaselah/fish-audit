@@ -176,8 +176,9 @@ export async function checkPaymentChatProgress(ctx) {
   const {nodeId}=await call('DOM.querySelector',{nodeId:dom.nodeId,selector:'#upload-files'});
   await call('DOM.setFileInputFiles',{nodeId,files:['合成演练1.pdf','合成演练2.pdf'].map(name=>join(dir,name))});
   await input.click(q('#submit-files'));
-  await wait(q('#progress-panel progress')+'?.getClientRects().length && state.detail.progress>0','server-backed progress inside the payment progress panel',120000);
-  assert.ok(await evaluate(q('#chat-question')+'.disabled && !'+q('.chat-result-card')+' && '+q('#progress-panel progress')+'.value===state.detail.progress && '+q('#progress-panel p')+'.textContent===state.detail.message'));
+  const meter=q('#chat-inspection .payment-run progress');
+  await wait(meter+'?.getClientRects().length && state.detail.progress>0','server-backed progress inside the finance sidebar',120000);
+  assert.ok(await evaluate(q('#chat-question')+'.disabled && !'+q('.chat-result-card')+' && '+meter+'.value===state.detail.progress'));
   await wait(q('#chat-scope')+'?.textContent.endsWith("R1") && !'+q('#chat-question')+'.disabled','issued revision is ready for explicit questions',240000);
   assert.ok(await evaluate(q('#chat-inspection .inspection-card')+'?.getClientRects().length && !'+q('#chat-turns .chat-result-card')));
   console.log('PASS · 提单流程、资料处理进度和 R1 助手状态');

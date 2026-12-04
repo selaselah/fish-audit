@@ -135,6 +135,9 @@ const PaymentExpenses = (() => {
         else if (line.checks.length) {
           const jump=action('',()=>PaymentChat.openExpense(line.key),'expense-jump');
           jump.append(statusPill(line),glyph('chevron-right'));jump.setAttribute('aria-label','查看'+line.description+'的行级结论');last.append(jump);
+        } else if(!bundle && state.detail?.can_review && PaymentRun.active(state.detail)) {
+          const jump=action('',()=>PaymentChat.followExpense(g.row,line.key),'expense-jump');
+          jump.append(statusPill(line),glyph('chevron-right'));jump.setAttribute('aria-label','跟进'+g.name+'的'+line.description+'质检');last.append(jump);
         } else last.append(statusPill(line));
       }
       if (!g.lines.length) {
@@ -287,5 +290,5 @@ const PaymentExpenses = (() => {
     if (!rowKey && !feeKey) {const common=shared(ctx,'整单共用检查',review.common);if (common) tree.append(common);}
     return tree;
   }
-  return {editor,remove,refresh,read,sheet,hierarchy,isExpenseRule,ruleSources,locate,fromRoute};
+  return {editor,remove,refresh,read,groups,sheet,hierarchy,isExpenseRule,ruleSources,locate,fromRoute};
 })();

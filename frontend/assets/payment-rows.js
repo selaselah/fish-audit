@@ -216,7 +216,12 @@ const PaymentRows = (() => {
 
   function render(detail,bundle) {
     const panel=$('#payment-sheet');
-    const requested=bundle ? Team.route().params.get('payrow') || '' : current?.caseId===detail.id ? current.localKey || '' : '';
+    const params=Team.route().params;
+    let requested=params.get('payrow') || '';
+    if(!bundle && !params.has('run')) {
+      const temporary=current?.caseId===detail.id && !(detail.can_review && PaymentRun.active(detail));
+      requested=temporary?current.localKey || '':'';
+    }
     if (current?.caseId===detail.id && current.bundle===bundle) {
       current.show(requested);return;
     }
@@ -393,7 +398,9 @@ const PaymentRows = (() => {
     }
     function change(key) {
       if (!['evidence','reviewlog'].includes(state.tab)) state.tab='report';
-      pin(detail.id,bundle?.rev,key,state.tab);
+      if(!bundle && detail.can_review && PaymentRun.active(detail)) {
+        history.replaceState(history.state,'',Team.hash('case/'+detail.id+'?'+PaymentRun.parameters(detail.rev+1,key)));
+      } else pin(detail.id,bundle?.rev,key,state.tab);
       if (!bundle) current.localKey=key;
       show(key);
       renderCase();

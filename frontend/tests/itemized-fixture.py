@@ -32,6 +32,7 @@ invoice_number="--invoice-number-review" in sys.argv
 delivery_scope="--delivery-scope" in sys.argv
 fee_acceptance="--fee-acceptance" in sys.argv
 receipt_marks="--receipt-marks" in sys.argv
+run_progress="--run-progress" in sys.argv
 if receipt_marks:
     from receipt_marks_fixture import configure,browser_intake
     configure(documents)
@@ -70,7 +71,11 @@ def extract(page):
         {"index":str(n),"support":"clear"} for n in range(1,len(facts)+1)]}}}
 
 folder=Path(sys.argv[1])
-store=Store(folder)
+if run_progress:
+    from payment_run_fixture import RunStore
+    store=RunStore(folder)
+else:
+    store=Store(folder)
 def audit(graph,findings):
     if "--serve" in sys.argv and (corrections or invoice_number and any(f.get("amendment") for f in graph["facts"])):
         deadline=time.monotonic()+30
@@ -82,12 +87,12 @@ worker=Worker(store,extract,audit)
 app=create_app(store,worker)
 if "--serve" in sys.argv:
     from waitress import serve
-    assert (corrections or service_period or planned_date or fee_category or invoice_number or delivery_scope or fee_acceptance or receipt_marks) and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
+    assert (corrections or service_period or planned_date or fee_category or invoice_number or delivery_scope or fee_acceptance or receipt_marks or run_progress) and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
     worker.start()
     serve(app,host="127.0.0.1",port=int(os.environ["PORT"]))
     raise SystemExit
 req,path=generate(folder.parent/"invoice")
-if "--inspection" in sys.argv or corrections:
+if "--inspection" in sys.argv or corrections or run_progress:
     req["recipients"].append({"name":"南桥演练维保公司","amount":"180.00","reference":"NT-WB-082","account":"0001800000002002",
                               "expenses":[{"description":"安装费","amount":"180.00"}]})
     req["total"]="5380.00"
@@ -150,6 +155,9 @@ if not team:
 post=submitter.post(prefix+"/payment-requests",headers=headers,data=form)
 assert post.status_code==202,post.json
 cid=post.json["id"]
+if run_progress:
+    print(json.dumps({"case":cid,"workspace":workspace,"request":req,"title":TITLE}))
+    raise SystemExit
 worker.run(store.claim())
 report_url="/cases/"+cid+"/reports/1"
 result=client.get(prefix+report_url).json
