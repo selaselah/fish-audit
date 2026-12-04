@@ -50,7 +50,7 @@ export async function checkReturnPoints(ctx,fixture) {
     }.toString()+')('+js(region)+')');
     await wait(q(dlg+' .receipt-mark-paper')+'?.dataset.region==='+js(region.join(',')),'exact hand-marked area');
   }
-  const id=await submitPayment(ctx,fixture),card=await openFee(id);
+  const id=await submitPayment(ctx,{...fixture,localEmployee:!wid}),card=await openFee(id);
   await click(card+' [data-receipt-reader]');
   const quantity=await printed('历史项目空间迁移','请提交 12 个迁移项目的实际交付清单。');
   await click('[data-mark-next]');const date=await printed('验收日期','核过验收日期，本次无需员工另行说明。');
@@ -66,12 +66,21 @@ export async function checkReturnPoints(ctx,fixture) {
   await inspect(ctx,1440,'.return-mark-picker','return-multiple-regions');
   await click('#submit-review');await wait('state.detail?.decisions.some(d=>d.return_target?.observations?.length===2)','signed request for two original regions');
   await login('employee');
-  if(wid) {
-    await call('Page.navigate',{url:root+'/app#w/'+wid+'/reimbursements'});
-    await click('#reimbursements .claim-secondary-link');await click('#case-list a[href="'+prefix+'/workpaper/'+id+'"]');
-  } else await call('Page.navigate',{url:paper(id)});
+  const home=root+'/app#'+(wid?'w/'+wid+'/':'')+'reimbursements';
+  const notice='#reimbursements [data-returned-payment="'+id+'"]';
+  await call('Page.navigate',{url:home});
+  await wait(q(notice)+'?.textContent.includes("请分别补充迁移交付清单")','actual signed request on the employee home');
+  await size(ctx,390);await inspect(ctx,390,notice,'employee-payment-return-inbox');await size(ctx,1440);
+  await click(notice);
   await wait(q('#supplement-family [data-requested-point="'+signer+'"]')+'?.getClientRects().length','employee sees both finance requests');
-  const employeeApi='/api'+prefix+'/cases/'+id+'/documents/d03/pages/1?return_rev=1&return_mark=';
+  assert.equal(await evaluate('state.detail.can_review'),false);
+  const note=await evaluate('Promise.all([import("/assets/walkthrough-context.js"),import("/assets/walkthrough-store.js")]).then(async ([view,store])=>{const context=view.captureContext(null,'+q('#supplement-family [data-requested-point="'+signer+'"]')+');const book=await store.notebook();const saved=await book.save({id:crypto.randomUUID().replaceAll("-",""),text:"演练核对员工退回页面。",context});return view.returnUrl(saved.context,book.workspace);})');
+  assert.ok(note.includes(wid?'#w/'+wid+'/case/'+id:'#employee/case/'+id),'walkthrough returns to the same employee portal and case');
+  await call('Page.navigate',{url:new URL(note,root).href});
+  await wait('state.detail?.id==='+js(id)+' && state.detail.can_review===false','revisit as the employee');
+  const employeeBase=wid?'/api'+prefix:'/api/employee';
+  assert.equal(await evaluate('fetch('+js(employeeBase+'/cases/'+id+'/reports/1')+').then(r=>r.status)'),403);
+  const employeeApi=employeeBase+'/cases/'+id+'/documents/d03/pages/1?return_rev=1&return_mark=';
   assert.equal(await evaluate('fetch('+js(employeeApi+date)+').then(r=>r.status)'),404);
   for(const seq of [quantity,signer]) assert.equal(await evaluate('fetch('+js(employeeApi+seq+'&crop=1')+').then(r=>r.headers.get("content-type"))'),'image/png');
   await click('#supplement-family .panel-head button');await click('#retain-files input[value="d03"]');
@@ -100,6 +109,9 @@ export async function checkReturnPoints(ctx,fixture) {
   assert.equal(await evaluate(q('#upload-error')+'.textContent'),'');const child=await evaluate('Team.route().page.slice(5)');
   await click('#supplement-family .sent-point-replies > summary');
   await wait(q('[data-submitted-point="'+signer+'"]')+'?.textContent.includes('+js(reply2)+') && '+q('[data-submitted-point="'+quantity+'"]')+'?.textContent.includes("项目与数量")','employee can revisit both submitted replies under their original requests');
+  await call('Page.navigate',{url:home});
+  await wait(q('#reimbursements .claim-secondary-link')+'?.getClientRects().length','employee home after submitting the supplement');
+  assert.equal(await evaluate('!!'+q(notice)),false);
   await login('auditor');await openFee(child);
   const change=await evaluate('state.bundle.report.supplement');
   assert.deepEqual(change.point_replies.map(r=>[r.entry,r.note,r.attachment.doc]),[[quantity,reply1,'d03'],[signer,reply2,'d02']]);

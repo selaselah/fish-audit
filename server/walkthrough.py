@@ -76,8 +76,9 @@ def check_context(value):
             raise CaseError("请选择费用行所在的提交版本、原页与页图摘要。",400)
     if screen in {"desk", "apply"}:
         patterns["intake"] = r"contract|purchase|travel|payment"
-    if screen == "desk":
+    if screen in {"desk","apply","case"}:
         patterns["my_payments"] = r"1"
+    if screen == "desk":
         patterns["object"] = r"legacy|payment"
         patterns["queue"] = r"processing|pending_review|returned|approved"
         patterns.update(sort=r"title|status|verdict|updated|created",dir=r"asc|desc",time=r"updated|created",
@@ -513,7 +514,7 @@ def append_reply(store, workspace, author, ident, data, *, agent_status=None, se
         return note_row(note, replies), 201
 
 
-def save_note(store, workspace, author, role, data, *, local_claim_owner=None):
+def save_note(store, workspace, author, role, data, *, local_employee_owner=None):
     ident, text = data.get("id"), data.get("text")
     if not isinstance(ident, str) or not re.fullmatch(r"[a-f0-9]{32}", ident):
         raise CaseError("走查记录编号无效。", 400)
@@ -526,7 +527,7 @@ def save_note(store, workspace, author, role, data, *, local_claim_owner=None):
         if workspace!="local" and (role!="employee" if mine else role not in ("auditor","admin")):
             raise CaseError("无权记录这个报销入口的意见。",403)
         if "claim_id" in context:
-            owner = local_claim_owner if workspace=="local" else author
+            owner = local_employee_owner if workspace=="local" else author
             with store.connect() as db:
                 where = "workspace=? AND id=?" + (" AND owner=?" if mine else "")
                 args = (workspace,context["claim_id"],owner) if mine else (workspace,context["claim_id"])
@@ -573,8 +574,9 @@ def save_note(store, workspace, author, role, data, *, local_claim_owner=None):
         with store.connect() as db:
             owned_contract(db,workspace,context["contract_id"],author if role=="employee" else None)
     if "case_id" in context:
-        store.require_case(context["case_id"], workspace, author if role == "employee" else None)
-        if "rev" in context and role == "employee":
+        owner=author if role=="employee" else local_employee_owner
+        store.require_case(context["case_id"],workspace,owner)
+        if "rev" in context and owner is not None:
             raise CaseError("查看底稿版本需要审计权限。", 403)
         if "receipt_mark" in context:
             paper=store.report(context["case_id"],context["rev"])

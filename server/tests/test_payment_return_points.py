@@ -68,6 +68,52 @@ class ReturnPointsTests(unittest.TestCase):
         self.assertEqual(len(child['documents']),MAX_FILES)
         self.assertEqual(child['supplement_of']['point_replies'],[reply])
 
+    def test_local_employee_payment_portal_uses_the_reimbursement_owner(self):
+        self.accepted_return()
+        employee=self.client.application.test_client()
+        colleague=self.client.application.test_client()
+        ledger='/api/employee/cases'
+        request=json.dumps(self.bundle['report']['graph']['payment_request'])
+        key=uuid4().hex
+        source=self.store.documents(self.cid)[0]
+        content=(self.store.files/self.cid/source['id']/('original'+source['ext'])).read_bytes()
+
+        def submit(browser,name='林悦'):
+            return browser.post('/api/employee/payment-requests',data={'title':'交付申请','submitter_name':name,
+                'submitter_department':'采购部','payment_request':request,'files':(io.BytesIO(content),source['name'])},
+                headers={'Idempotency-Key':key})
+
+        first=submit(employee);second=submit(colleague)
+        self.assertEqual((first.status_code,second.status_code),(202,202))
+        own,other=first.json['id'],second.json['id']
+        self.assertNotEqual(own,other)
+        self.assertEqual(submit(employee).json['id'],own)
+        self.assertEqual(submit(employee,'另一位').status_code,400)
+        self.assertFalse(employee.get(ledger+'/'+own).json['can_review'])
+        self.assertEqual(employee.get(ledger+'/'+other).status_code,404)
+        self.assertEqual(employee.get(ledger+'/'+self.cid).status_code,404)
+        self.assertEqual(employee.get(ledger+'/'+own+'/reports/1').status_code,403)
+        self.assertEqual({c['id'] for c in employee.get(ledger).json['cases']},{own})
+        with self.store.connect(True) as db:
+            db.execute("UPDATE cases SET submitter=(SELECT submitter FROM cases WHERE id=?) WHERE id=?",(own,self.cid))
+        home='/api/reimbursements/mine'
+        pending=employee.get(home).json['payment_returns']
+        self.assertEqual([(p['id'],p['rev']) for p in pending['items']],[(self.cid,1)])
+        self.assertEqual(colleague.get(home).json['payment_returns']['total'],0)
+        self.assertNotIn('payment_returns',self.client.get('/api/reimbursements/review').json)
+        feedback={'id':uuid4().hex,'text':'核对员工退回位置。','context':{'screen':'case','case_id':self.cid,'my_payments':'1'}}
+        self.assertEqual(colleague.post('/api/walkthrough',json=feedback).status_code,404)
+        self.assertEqual(employee.post('/api/walkthrough',json=feedback).status_code,201)
+        self.assertEqual(employee.get(home+'?return_page=0').status_code,400)
+        uri=ledger+'/'+self.cid+'/supplements'
+        form={'title':'按退回意见补件','rev':'1','retain':['d01','d02','d03'],'submitter_department':'采购部','payment_request':request}
+        self.assertEqual(colleague.post(uri,data=form,content_type='multipart/form-data').status_code,404)
+        child=employee.post(uri,data=form,content_type='multipart/form-data')
+        self.assertEqual(child.status_code,202,child.json)
+        self.assertEqual(employee.get(home).json['payment_returns']['total'],0)
+        self.assertEqual(employee.get(ledger+'/'+child.json['id']).json['supplement_of']['id'],self.cid)
+        self.assertEqual(colleague.get(ledger+'/'+child.json['id']).status_code,404)
+
     def test_signed_selection_is_ordered_and_excludes_uncited_neighbour_on_same_page(self):
         page=self.questions()
         other={"doc":page["doc"],"page":page["page"],"expense":self.service["fee_acceptance"]["expense"],

@@ -11,14 +11,31 @@ const Team = {
     const [raw, query] = location.hash.slice(1).split("?");
     const params = new URLSearchParams(query);
     const match = /^w\/([a-f0-9]{32})(?:\/(.*))?$/.exec(raw);
-    return match ? {id:match[1], page:match[2] || 'desk',params} : {id:null,page:raw || 'desk',params};
+    if(match) return {id:match[1],page:match[2] || 'desk',params};
+    if(raw.startsWith('employee/')) {
+      const employee=/^employee\/(my-payments|apply|case\/[a-f0-9]{32})$/.exec(raw);
+      return {id:null,page:employee?.[1] || 'my-payments',params,employee:true};
+    }
+    return {id:null,page:raw || 'desk',params,employee:raw==='my-payments'};
   },
-  hash(page) { return '#' + (this.current ? 'w/' + this.current.id + '/' : '') + page; },
+  localPaymentEmployee() { return this.session?.mode==='local' && !this.current && !!this.route().employee; },
+  paymentEmployee() { return this.current?.role==='employee' || this.localPaymentEmployee(); },
+  paymentActor() {
+    if(this.current) return this.current.id+'/'+(this.session?.user?.id || '');
+    return 'local/'+(this.localPaymentEmployee()?'employee':this.session?.local_review_role || 'auditor');
+  },
+  hash(page) {
+    if(this.current) return '#w/'+this.current.id+'/'+page;
+    const view=page.split('?')[0];
+    const mine=this.session?.mode==='local' && (view==='my-payments' ||
+      (this.localPaymentEmployee() || this.route().page==='reimbursements') && (view==='apply' || /^case\/[a-f0-9]{32}$/.test(view)));
+    return '#'+(mine?'employee/':'')+page;
+  },
   workspaceEntry() { return /^#(desk|contracts|reimbursements|reimbursement-review)$/.exec(location.hash)?.[1]; },
   paperLink(label, caseId, className, params, openInPlace) {
     const suffix = params ? '?'+params : '';
-    const path = (this.current ? '/w/'+this.current.id : '')+'/workpaper/'+caseId+suffix;
     const target = this.hash('case/'+caseId+suffix);
+    const path = target.startsWith('#employee/') ? '/app'+target : (this.current ? '/w/'+this.current.id : '')+'/workpaper/'+caseId+suffix;
     const anchor = link(label,path,className);
     anchor.addEventListener('click',event=>{
       if (anchor.target && anchor.target !== '_self') return;
@@ -31,7 +48,10 @@ const Team = {
     });
     return anchor;
   },
-  apiPath(path) { return (this.current ? '/api/w/' + this.current.id : '/api') + path; },
+  apiPath(path) {
+    const local=this.localPaymentEmployee() && /^\/(cases|inbox|payment-requests)(\/|\?|$)/.test(path);
+    return (this.current ? '/api/w/'+this.current.id : local?'/api/employee':'/api')+path;
+  },
   cases() { return this.apiPath('/cases'); },
   async load() { this.session = await api('/api/session'); return this.session; },
   announceAccountChange() {
@@ -42,25 +62,25 @@ const Team = {
   syncNav(view,paymentView) {
     const signed = this.session.user;
     const guest = !signed && this.session.mode === 'saas';
-    const titles={desk:this.current?.role==='employee'?'我的付款申请':'财务审核工作台',case:'付款审核',contracts:'合同审核',contract:'合同审核详情',
+    const employee=this.paymentEmployee();
+    const titles={desk:employee?'我的付款申请':'财务审核工作台',case:employee?'我的付款申请':'付款审核',contracts:'合同审核',contract:'合同审核详情',
       apply:'新建付款申请',library:'证据检索',rules:'规则',team:'企业成员',account:'企业工作区',
       reimbursements:this.route().page.startsWith('reimbursement-review')?'报销审核':'我的报销'};
     document.title=titles[view] || '审核工作台';
     $('#workspace-home').href = this.current ? '/?workspace='+this.current.id+'#workspaces' : '/#workspaces';
-    $('#nav-apply').hidden = this.current?.role !== 'employee' || ['contract','contracts'].includes(view);
+    $('#nav-apply').hidden = !employee || ['contract','contracts'].includes(view);
     $('#nav-apply').href = this.hash('apply');
     const reviewingClaims=view==='reimbursements' && this.route().page.startsWith('reimbursement-review');
-    const employee=this.current?.role==='employee';
     $('#payment-subnav').hidden = employee || (!reviewingClaims && (!paymentView || !['desk','library','rules'].includes(view)));
     const claimQueue=$('#nav-reimbursement-review');
     claimQueue.href=this.hash('reimbursement-review');
-    claimQueue.hidden=guest || this.current && !['auditor','admin'].includes(this.current.role);
+    claimQueue.hidden=guest || employee || this.current && !['auditor','admin'].includes(this.current.role);
     if (reviewingClaims) claimQueue.setAttribute('aria-current','page'); else claimQueue.removeAttribute('aria-current');
     $('#desk-banner').hidden = view!=='desk';
     $('#desk-banner h1').textContent=titles.desk;
     $('#case-actions').hidden = view!=='case';
     $('#desk-debug').hidden = this.session.mode!=='local' || !!this.current;
-    const localRole= view==='reimbursements' && !reviewingClaims ? 'employee' : ['contracts','contract'].includes(view)?'legal':this.session.local_review_role || 'auditor';
+    const localRole= employee || view==='reimbursements' && !reviewingClaims ? 'employee' : ['contracts','contract'].includes(view)?'legal':this.session.local_review_role || 'auditor';
     const shownRole=this.current?.role || localRole;
     const badge=$('#company-persona');
     badge.hidden=guest || ['account','team'].includes(view);
@@ -83,7 +103,7 @@ const Team = {
     $('#quick-query').placeholder=view==='case'?'查找本版审核发现、原件或操作':'查找工作区操作';
     $('#nav-team').hidden = this.current?.role !== 'admin';
     $('#workspace-nav').hidden = $('#nav-team').hidden && $('#nav-apply').hidden;
-    $('#nav-library').hidden = this.current?.role === 'employee' || (!signed && this.session.mode === 'saas');
+    $('#nav-library').hidden = employee || (!signed && this.session.mode === 'saas');
     $('#nav-library').href = this.hash('library');
     const name = this.current?.name || '本机工作区';
     $('#workspace-name').textContent=this.current?.name || '';

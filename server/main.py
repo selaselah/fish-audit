@@ -130,7 +130,7 @@ def upload(store, workspace, user, parent=None):
     key = request.headers.get("Idempotency-Key") or uuid.uuid4().hex
     if not re.fullmatch(r"[a-zA-Z0-9_-]{12,100}", key):
         raise CaseError("提交编号无效。", 400)
-    if workspace != "local":
+    if user:
         key = f"{workspace}:{user['id']}:{key}"
     case_id = uuid.uuid4().hex
     folder = store.files / case_id
@@ -202,6 +202,11 @@ def create_app(store, worker):
             if app.config["AUDIT_MODE"] != "local":
                 raise CaseError("请从企业工作区访问任务。", 404)
             g.workspace, g.role, g.actor = "local", local_finance_role(), None
+            if request.blueprint == "employee_cases":
+                if action not in {"cases","ledger","submit","detail","original","page_image"}:
+                    raise CaseError("员工付款入口仅可提交和查看本人的资料。",403)
+                owner,name,g.role=actor_for({"employee"},"employee")
+                g.actor={"id":owner,"name":name}
         else:
             if not g.user:
                 raise CaseError("请先登录企业工作区。", 401)
@@ -229,9 +234,10 @@ def create_app(store, worker):
             body = json_body()
             ctx = body.get("context")
             owner = None
-            if g.workspace=="local" and isinstance(ctx,dict) and ctx.get("screen")=="reimbursements" and ctx.get("portal")=="mine":
+            if g.workspace=="local" and isinstance(ctx,dict) and (ctx.get("my_payments")=="1" or
+                    ctx.get("screen")=="reimbursements" and ctx.get("portal")=="mine"):
                 owner = actor_for({"employee"},"employee")[0]
-            note, status = save_note(store, g.workspace, author, g.role, body, local_claim_owner=owner)
+            note, status = save_note(store, g.workspace, author, g.role, body, local_employee_owner=owner)
             return jsonify(note=note), status
         return jsonify(notes=list_notes(store, g.workspace, author))
 
@@ -993,6 +999,8 @@ def create_app(store, worker):
         return jsonify(id=case_id, fact=fact_id), 202
 
     app.register_blueprint(business, url_prefix="/api", name="local_cases")
+    if app.config["AUDIT_MODE"] == "local":
+        app.register_blueprint(business, url_prefix="/api/employee", name="employee_cases")
     app.register_blueprint(business, url_prefix="/api/w/<wid>", name="team_cases")
     return app
 

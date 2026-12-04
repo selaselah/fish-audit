@@ -157,6 +157,7 @@ function capturePosition(owner, element, pagePoint) {
     const route = Team.route();
     const screen = ['case','desk','apply','library','rules','team','account','contracts','contract','reimbursements'].find(id => !document.getElementById(id).hidden) || 'desk';
     context = {screen};
+    if(route.employee && ['desk','case','apply'].includes(screen)) context.my_payments='1';
     if (screen==='reimbursements') {
       const claim=Reimbursements.route(route.page);
       context.portal=claim.portal;
@@ -496,7 +497,7 @@ export function returnUrl(c, workspace) {
     return '/' + (search ? '?'+search : '') + (c.section && c.section !== 'main' ? '#'+c.section : '');
   }
   if (c.screen==='desk' && c.dialog==='upload-dialog' && ['contract','purchase','travel','payment'].includes(c.intake)) route.set('new',c.intake);
-  const base = '/app'+(route.size?'?'+route:'')+'#' + (workspace ? 'w/'+workspace+'/' : '');
+  const base = '/app'+(route.size?'?'+route:'')+'#' + (workspace ? 'w/'+workspace+'/' : c.my_payments==='1'?'employee/':'');
   if (c.screen==='contract') return base+'contract/'+c.contract_id;
   if (c.screen==='reimbursements') {
     const path=c.portal==='review'?'reimbursement-review':'reimbursements';

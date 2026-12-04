@@ -2450,7 +2450,8 @@ function profileChanged() {
 $('#upload-profile').addEventListener('change', profileChanged);
 $('#upload-form').addEventListener('submit', async event => {
   event.preventDefault();
-  const workspace=Team.current?.id;
+  const actor=Team.paymentActor(),route=location.hash;
+  const current=()=>actor===Team.paymentActor() && route===location.hash;
   const files = [...$('#upload-files').files]; const data = new FormData();
   data.append('title', $('#upload-title').value);
   const payment=!$('#payment-entry').disabled;
@@ -2466,6 +2467,8 @@ $('#upload-form').addEventListener('submit', async event => {
     if (!(files.length+retained.length)) throw new Error('请选择沿用原件或添加资料。');
     const problem = renderIntakeLimits();
     if (problem) throw new Error(problem);
+    const url=parent?Team.cases()+'/'+parent.id+'/supplements':Desk.tenantPath('payment-requests');
+    const key=state.key ||= crypto.randomUUID();
     for (const file of files) data.append('files', file);
     if (parent) {
       data.append('rev',String(parent.rev)); data.append('note',$('#supplement-note').value);
@@ -2473,12 +2476,11 @@ $('#upload-form').addEventListener('submit', async event => {
       const replies=await PaymentReturnPoints.replies(retained,pendingFiles);
       if(replies.length) data.append('point_replies',JSON.stringify(replies));
     }
-    state.key ||= crypto.randomUUID();
-    const url = parent?Team.cases()+'/'+parent.id+'/supplements':Desk.tenantPath('payment-requests');
-    const {id} = await api(url, {method:'POST', headers:{'Idempotency-Key':state.key}, body:data});
-    if (workspace !== Team.current?.id) return;
+    if(!current()) return;
+    const {id} = await api(url, {method:'POST', headers:{'Idempotency-Key':key}, body:data});
+    if(!current()) return;
     $('#upload-dialog').close(); resetIntake(); location.hash = Team.hash('case/' + id);
-  } catch (error) { $('#upload-error').textContent = error.message; }
+  } catch (error) { if(current()) $('#upload-error').textContent = error.message; }
   finally { form.inert=false;button.disabled = false; button.textContent = '提交并开始审核'; }
 });
 for (const button of document.querySelectorAll('[data-close]')) button.addEventListener('click', () => button.closest('dialog').close());

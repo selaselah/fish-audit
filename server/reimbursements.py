@@ -76,6 +76,19 @@ def principal(portal):
     raise CaseError("找不到该报销入口。", 404)
 
 
+def returned_payments(db,workspace,owner,requested):
+    source=""" FROM cases c JOIN signoffs s ON s.case_id=c.id AND s.rev=c.rev
+               WHERE c.workspace=? AND c.submitter=? AND c.payment_request IS NOT NULL
+               AND c.status='closed' AND s.decision='return'
+               AND NOT EXISTS (SELECT 1 FROM case_supplements f WHERE f.parent=c.id AND f.parent_rev=c.rev)"""
+    args=(workspace,owner)
+    total=db.execute("SELECT count(*)"+source,args).fetchone()[0]
+    page=page_info(total,requested,3)
+    rows=db.execute("SELECT c.id,c.title,c.rev,s.note,s.time"+source+" ORDER BY s.time DESC,c.id LIMIT ? OFFSET ?",
+                    (*args,page["page_size"],(page["page"]-1)*page["page_size"]))
+    return {"items":[dict(r) for r in rows],**page}
+
+
 def lookup(db, claim, portal, who):
     sql = SUMMARY + " WHERE c.workspace=? AND c.id=?"
     args = [g.workspace, claim]
@@ -207,7 +220,11 @@ def register_reimbursements(business, store, json_body):
             page = page_info(total,page_number(request.args),15)
             rows = db.execute(source+" ORDER BY c.updated DESC,c.id LIMIT ? OFFSET ?",
                               [*args,page["page_size"],(page["page"]-1)*page["page_size"]])
-            return jsonify(claims=[dict(r) for r in rows],counts=counts,actor={"name":name,"role":role},**page)
+            response=dict(claims=[dict(r) for r in rows],counts=counts,actor={"name":name,"role":role},**page)
+            if portal=="mine" and status=="all" and not query and page["page"]==1:
+                requested=page_number({"page":request.args.get("return_page","1")})
+                response["payment_returns"]=returned_payments(db,g.workspace,who,requested)
+            return jsonify(response)
 
     @business.get("/reimbursements/<portal>/<claim>")
     def reimbursement_detail(portal,claim):

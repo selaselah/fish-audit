@@ -85,7 +85,7 @@ const Desk = {
   laneLabels:{reject:'建议不通过',review:'需要人工校验',pass:'建议通过',pending:'尚无建议'},
   order:'updated', direction:'desc', routeKey:null,
   columnOrders:{title:['名称正序','名称倒序'],status:['处理中优先','已通过优先'],verdict:['建议不通过优先','建议通过优先'],time:['从早到晚','从晚到早']},
-  tenantPath(resource) { return (Team.current ? '/api/w/'+Team.current.id : '/api')+'/'+resource; },
+  tenantPath(resource) { return Team.apiPath('/'+resource); },
   reset() {
     this.page = 1; this.libraryPage = 1; this.search = ''; this.status = 'verified'; this.fingerprint = '';
     this.verdict=''; this.lane=''; this.queryKey=''; this.routeKey=null;this.peekRoute='';
@@ -361,7 +361,7 @@ const Desk = {
   async load(epoch) {
     const route=Team.route().params;
     this.syncColumns(route);
-    const view=Team.current?.role==='employee' ? 'list' : this.view;
+    const view=Team.paymentEmployee() ? 'list' : this.view;
     const params = new URLSearchParams({q:$('#case-search').value.trim(),title:$('#desk-title').value.trim(),profile:$('#desk-profile').value,
       sort:this.order,dir:this.direction,time:$('#desk-sort').value,...this.dateRange,page:String(this.page),
       status:state.filter,object:$('#desk-object').value,verdict:this.verdict,view});
@@ -393,7 +393,7 @@ const Desk = {
     const active = document.querySelector('[data-filter="'+state.filter+'"] span');
     $('#queue-title').textContent = state.filter === 'all' ? (view==='board'?'AI 审核建议':'任务台账') : active.textContent;
     $('#queue-count').textContent = data.total.toLocaleString('zh-CN')+' 项';
-    $('#desk-display').hidden=Team.current?.role==='employee';
+    $('#desk-display').hidden=Team.paymentEmployee();
     $('#desk-density-label').hidden=view!=='board';
     for (const b of $('#desk-views').children) b.setAttribute('aria-pressed',String(b.dataset.deskView===view));
     const focus=document.activeElement;

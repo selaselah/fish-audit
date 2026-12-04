@@ -45,7 +45,7 @@ async function login(ctx,role,wid) {
   await ctx.evaluate('Team.load()');
 }
 
-export async function submitPayment(ctx,{workspace,files,request,title}) {
+export async function submitPayment(ctx,{workspace,files,request,title,localEmployee=false}) {
   const {call,evaluate,wait,root}=ctx,{click,fill}=controls(ctx);
   await size(ctx,1440);
   if(workspace) {
@@ -53,13 +53,20 @@ export async function submitPayment(ctx,{workspace,files,request,title}) {
     await call('Page.navigate',{url:root+'/app#w/'+workspace+'/my-payments'});
     await wait('Team.route().page==="my-payments" && Team.current?.role==="employee"','employee payment desk');
     await click('#nav-apply');
+  } else if(localEmployee) {
+    await call('Page.navigate',{url:root+'/app#reimbursements'});
+    await click('#reimbursements .claim-secondary-link');
+    await wait('Team.route().employee && document.title==="我的付款申请"','own payment ledger');
+    await click('#nav-apply');
   } else {
     await call('Page.navigate',{url:root+'/app#desk'});
     await openDebugIntake(ctx);
   }
   await wait(q('#apply #payment-rows .recipient-entry')+'?.getClientRects().length','new payment form');
   await fill('#upload-title',title || '合成演练 · CK006 两位安装收款人的服务期');
-  if(!workspace) await fill('#upload-submitter','演练经办林悦');
+  if(localEmployee) {
+    assert.equal(await evaluate(q('#upload-submitter')+'.readOnly && '+q('#upload-submitter')+'.value'),'林悦');
+  } else if(!workspace) await fill('#upload-submitter','演练经办林悦');
   await fill('#upload-department','合成采购部');
   await fill('#payment-payer',request.payer);
   await fill('#payment-total',request.total);

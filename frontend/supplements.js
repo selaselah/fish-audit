@@ -19,8 +19,10 @@ function resetIntake() {
 }
 
 function prepareIntake(parent=null) {
-  if ((state.intakeParent?.id || null) !== (parent?.id || null) || parent && parent.rev!==state.intakeParent?.rev) {
+  const form=$('#upload-form'), actor=Team.paymentActor();
+  if (form.dataset.actor!==actor || (state.intakeParent?.id || null) !== (parent?.id || null) || parent && parent.rev!==state.intakeParent?.rev) {
     resetIntake();
+    form.dataset.actor=actor;
     if (parent) {
       const decision = parent.decisions.find(d=>d.rev===parent.rev && d.decision==='return');
       if (!decision) return false;
@@ -51,8 +53,9 @@ function prepareIntake(parent=null) {
     }
   }
   $('#intake-workspace').textContent=Team.current?.name || '本机工作区';
-  $('#upload-submitter').readOnly=Boolean(Team.current);
-  if (Team.current) $('#upload-submitter').value=Team.session.user.name;
+  const submitter=$('#upload-submitter'), identity=Team.current?Team.session.user.name:Team.localPaymentEmployee()?Team.localNames.employee:'';
+  submitter.readOnly=Boolean(identity);
+  if(identity) submitter.value=identity;
   const payment=!$('#payment-entry').disabled;
   $('#upload-submitter').required=payment;$('#upload-department').required=payment;
   return true;

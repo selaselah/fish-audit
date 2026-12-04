@@ -43,6 +43,25 @@ const Reimbursements = (() => {
     for (const [key,value] of Object.entries(changes)) value?next.set(key,value):next.delete(key);
     return href(r,next.size?'?'+next:'');
   }
+  function paymentReturns(r,params,returns) {
+    const section=el('section','','panel claim-payment-returns');
+    section.setAttribute('aria-labelledby','payment-returns-heading');
+    const heading=el('h2','付款待补件');heading.id='payment-returns-heading';
+    section.append(box('claim-return-heading',heading,el('span',returns.total+' 笔','small')));
+    for(const item of returns.items) {
+      const a=Team.paperLink('',item.id,'claim-payment-return');a.dataset.returnedPayment=item.id;
+      a.append(box('claim-return-text',el('strong',item.title),el('small',item.note)),el('span','查看要求 ›'));
+      section.append(a);
+    }
+    if(returns.pages>1) {
+      const pager=el('nav','','pager');pager.setAttribute('aria-label','付款待补件翻页');
+      if(returns.page>1) pager.append(link('上一页',withQuery(r,params,{return_page:returns.page-1})));
+      pager.append(el('span',returns.page+' / '+returns.pages));
+      if(returns.page<returns.pages) pager.append(link('下一页',withQuery(r,params,{return_page:returns.page+1})));
+      section.append(pager);
+    }
+    return section;
+  }
   async function collection(r,params,epoch) {
     const data=await api(apiBase(r)+'?'+params);
     if (epoch!==state.epoch) return;
@@ -84,8 +103,8 @@ const Reimbursements = (() => {
       pager.append(el('span',data.page+' / '+data.pages));
       if (data.page<data.pages) pager.append(link('下一页',withQuery(r,params,{page:data.page+1}),'button'));
     }
-    page.replaceChildren(head,card,pager);
-    if (mine && Team.current?.role==='employee') page.append(link('查看我提交的付款申请',Team.hash('my-payments'),'claim-secondary-link'));
+    page.replaceChildren(head,...(data.payment_returns?.total?[paymentReturns(r,params,data.payment_returns)]:[]),card,pager);
+    if (mine) page.append(link('查看我提交的付款申请',Team.hash('my-payments'),'claim-secondary-link'));
   }
   function editor(r,data,identity,epoch) {
     const host=$('#reimbursements'),back=link('返回'+(data?'报销详情':'我的报销'),href(r,data?'/'+data.id:''),'claim-back');
