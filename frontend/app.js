@@ -1913,6 +1913,11 @@ async function refresh() {
             if (!message.isConnected) $('#case-panel').prepend(message);
           }
         }
+      } else if (route.params.has('receipt_mark')) {
+        if(state.openedCitation!==location.hash) {
+          state.openedCitation=location.hash;
+          await PaymentReceiptMarks.follow(state.bundle,route.params);
+        }
       } else if (scopeOriginal) {
         PaymentDeliveryScope.follow(state.bundle,route.params);
       } else if (invoiceOriginal) {
@@ -2055,18 +2060,19 @@ function canReviewCurrentPaper() {
   return state.detail?.status==='ready' && state.detail.rev===state.bundle?.rev &&
     (!Team.current || ['admin','auditor'].includes(Team.current.role));
 }
-function draftSupplement(note,finding=null) {
+function draftSupplement(note,finding=null,entry=null) {
   if (!canReviewCurrentPaper()) return;
   openReview();
   $('#review-decision input[value=return]').click();
   const owner=finding && PaymentInspection.findingExpense(state.bundle,finding);
   if(owner && ['F13','F14'].includes(finding.rule)) {
-    state.review.returnTarget={basis:state.bundle.sha256,finding:finding.id,expense:owner.fee.key};
+    state.review.returnTarget={basis:state.bundle.sha256,finding:finding.id,expense:owner.fee.key,...(entry?{entry:entry.seq}:{})};
     const holder=$('#review-return-target');
     holder.replaceChildren(box('return-target-head',el('strong','退回费用 · '+owner.fee.description),
       el('small',owner.group.name),action('移除定位',()=>{
         delete state.review.returnTarget;holder.hidden=true;$('#review-note').focus();
       },'text-button')));
+    if(entry) holder.append(el('small',entry.visual.name+' · 第 '+entry.visual.page+' 页 · '+entry.reviewer+' 核图'));
     holder.hidden=false;
   }
   const input=$('#review-note');

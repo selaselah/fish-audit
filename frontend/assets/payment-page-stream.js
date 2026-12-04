@@ -67,7 +67,7 @@ const PaymentPageStream=(()=>{
       const first=viewport.scrollTop;
       item.load().then(()=>{if (Math.abs(viewport.scrollTop-first)<3) align();});
     }
-    return {mount,show,clearMark(){if (active) markPageRects(active.overlay,[]);},
+    return {mount,show,highlight(rects){if (active) markPageRects(active.overlay,rects);},
       dispose(){stop();viewport.removeEventListener('scroll',scroll);}};
   }
   return {create};

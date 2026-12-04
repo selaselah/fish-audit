@@ -31,7 +31,11 @@ fee_category="--fee-category" in sys.argv
 invoice_number="--invoice-number-review" in sys.argv
 delivery_scope="--delivery-scope" in sys.argv
 fee_acceptance="--fee-acceptance" in sys.argv
-if fee_acceptance:
+receipt_marks="--receipt-marks" in sys.argv
+if receipt_marks:
+    from receipt_marks_fixture import configure,browser_intake
+    configure(documents)
+elif fee_acceptance:
     from fee_acceptance_fixture import configure,browser_intake
     configure(documents)
 elif delivery_scope:
@@ -46,10 +50,11 @@ elif planned_date:
 
 def extract(page):
     key=page.parent.name
-    if fee_acceptance:
+    if fee_acceptance or receipt_marks:
         import pypdfium2
         with pypdfium2.PdfDocument(page.parent/"original.pdf") as source:
-            if "YS-FW-013" in source[0].get_textpage().get_text_bounded():
+            text=source[0].get_textpage().get_text_bounded().strip()
+            if "YS-FW-013" in text or receipt_marks and key=="d03" and not text:
                 key="d04"
     kind,title,items=documents[key]
     readings=[(kind,title,title),*((field,value,label+"："+value) for field,label,value in items)]
@@ -77,7 +82,7 @@ worker=Worker(store,extract,audit)
 app=create_app(store,worker)
 if "--serve" in sys.argv:
     from waitress import serve
-    assert (corrections or service_period or planned_date or fee_category or invoice_number or delivery_scope or fee_acceptance) and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
+    assert (corrections or service_period or planned_date or fee_category or invoice_number or delivery_scope or fee_acceptance or receipt_marks) and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
     worker.start()
     serve(app,host="127.0.0.1",port=int(os.environ["PORT"]))
     raise SystemExit
@@ -127,7 +132,7 @@ if fee_category or invoice_number:
     req["total"]="5380.00"
     print(json.dumps({"workspace":workspace,"request":req,"files":[str(path.resolve())],"title":"合成演练 · PPR003 同票设备与安装费用类别"}))
     raise SystemExit
-if service_period or planned_date or delivery_scope or fee_acceptance:
+if service_period or planned_date or delivery_scope or fee_acceptance or receipt_marks:
     print(json.dumps({"workspace":workspace,**browser_intake(req,path,documents)}))
     raise SystemExit
 files=[(BytesIO(path.read_bytes()),path.name)]

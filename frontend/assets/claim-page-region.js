@@ -16,10 +16,9 @@ const ClaimPageRegion=(()=>{
   }
   function bounds(a,b) {return [Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])];}
   const bounded=n=>Math.max(0,Math.min(extent,Math.round(n)));
-  function attach(surface,caption,{page,initial,cite,onChange,rotation,download,office=false}) {
+  function attach(surface,caption,{page,initial,cite,onChange,rotation,download,office=false,selectionOnly=false,subject=office?'原文':'票据'}) {
     let region=initial,selecting=false,first=null,pointer=null,press=null,cursor=[5000,5000];
     const mark=el('span','','claim-region-mark'),cross=el('span','','claim-region-cursor');
-    const subject=office?'原文':'票据';
     mark.hidden=true;cross.hidden=true;
     mark.setAttribute('role','img');mark.setAttribute('aria-label','审核标记的'+subject+'位置');
     surface.append(mark,cross);
@@ -31,7 +30,7 @@ const ClaimPageRegion=(()=>{
     clear.dataset.clearRegion=String(page);clear.setAttribute('aria-label','清除第 '+page+' 页的选框');
     const cut=link('下载选区','#','claim-region-download');cut.download='凭证第'+page+'页-选区.png';
     caption.append(cut);
-    if (cite) caption.append(select,clear,apply,message);
+    if (cite) caption.append(select,clear,...(selectionOnly?[]:[apply]),message);
     function draw() {
       const preview=selecting && first?bounds(first,cursor):region;
       mark.hidden=!preview;
@@ -45,7 +44,7 @@ const ClaimPageRegion=(()=>{
         cross.style.left=x/100+'%';cross.style.top=y/100+'%';
       }
       clear.hidden=!region || selecting;
-      cut.hidden=!region || selecting;if(region) cut.href=download(region);
+      cut.hidden=!region || selecting || !download;if(region && download) cut.href=download(region);
       apply.disabled=selecting;apply.textContent=region?'引用选区':'引用本页';apply.classList.toggle('claim-use-region',!!region);
       select.textContent=selecting?'取消框选':region?'重新框选':'框选'+subject;select.setAttribute('aria-pressed',String(selecting));
       if (region) surface.dataset.region=region.join(',');else delete surface.dataset.region;
@@ -62,7 +61,7 @@ const ClaimPageRegion=(()=>{
     function finish(end) {
       const next=bounds(first,end);
       if (next[0]===next[2] || next[1]===next[3]) return;
-      region=next;stop();onChange(region);apply.focus({preventScroll:true});
+      region=next;stop();onChange(region);(selectionOnly?select:apply).focus({preventScroll:true});
     }
     function at(event) {
       const rect=surface.getBoundingClientRect();
@@ -100,7 +99,7 @@ const ClaimPageRegion=(()=>{
       cursor=turn(pos.map((v,i)=>bounded(v+step*delta[i])),(360-rotation())%360);draw();
     });
     draw();
-    return {draw,choose(box){region=parse(box);stop();onChange(region);apply.focus({preventScroll:true});}};
+    return {draw,choose(box){region=parse(box);stop();onChange(region);(selectionOnly?select:apply).focus({preventScroll:true});}};
   }
   return {parse,attach};
 })();

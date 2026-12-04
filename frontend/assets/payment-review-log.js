@@ -133,6 +133,7 @@ const PaymentReviewLog=(()=>{
         const li=el('li'),when=el('time',time(entry.created));when.dateTime=entry.created;
         li.append(box('review-entry-title',el('strong',names[entry.action]+' · '+entry.reviewer),when),el('p',entry.note));
         if (entry.rule) li.append(ruleReceipt(entry.rule));
+        if (entry.visual) li.append(PaymentReceiptMarks.link(entry,bundle.report.case_id,bundle.review_log.rev,bundle.review_log.sha256));
         if (entry.sources?.length) li.append(receipts(entry.sources,bundle.report.case_id,bundle.review_log.rev,entry.finding));
         list.append(li);cursor=entry.seq;
       }
@@ -333,6 +334,7 @@ const PaymentReviewLog=(()=>{
         if (entry.finding) li.dataset.reviewEntryFinding=entry.finding;
         li.append(box('review-entry-title',el('strong',entry.label),when),el('small',entry.reviewer));
         if (entry.note) li.append(el('p',entry.note));
+        if (entry.visual) li.append(PaymentReceiptMarks.link(entry,detail.id,log.rev,log.sha256));
         if (entry.rule) li.append(ruleReceipt(entry.rule));
         if (entry.sources?.length) li.append(receipts(entry.sources,detail.id,log.rev,entry.finding));
         const finding=entries.get(entry.finding);

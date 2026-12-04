@@ -85,6 +85,19 @@ function returnedExpense(caseId,rev,target) {
   const label=target.rule==='F14'?'需补验收材料':'需补合同交付依据';
   panel.append(box('return-target-head',el('strong',target.description),el('span',label,'small')),
     el('p',[target.payee,target.reference,'¥'+PaymentApplication.display(PaymentApplication.cents(target.amount))].filter(Boolean).join(' · '),'small'));
+  const observation=target.observation;
+  if(observation) {
+    const m=observation.visual,url=Team.cases()+'/'+caseId+'/documents/'+m.doc+'/pages/'+m.page+'?'+new URLSearchParams({return_rev:rev,return_mark:observation.seq});
+    const mark=el('span'),[x,y,r,b]=m.region,figure=el('figure','','return-source-image'),image=el('img');
+    image.alt=m.name+'第 '+m.page+' 页，财务标记的'+PaymentReceiptMarks.names[m.purpose];image.loading='lazy';image.src=url;
+    Object.assign(mark.style,{left:x/100+'%',top:y/100+'%',width:(r-x)/100+'%',height:(b-y)/100+'%'});
+    figure.append(image,mark);
+    const details=el('details','','return-source');details.dataset.returnMark=String(observation.seq);
+    const cropped=el('img','','receipt-mark-cut');cropped.loading='lazy';cropped.alt='财务引用的验收选区';cropped.src=url+'&crop=1';
+    const whole=el('details');whole.append(el('summary','查看整页位置'),figure);
+    details.append(el('summary',m.name+' · 第 '+m.page+' 页 · '+PaymentReceiptMarks.names[m.purpose]),PaymentReceiptMarks.cropPreview(cropped),whole,link('下载财务选区',url+'&download=1','source-jump'));
+    panel.append(el('small',observation.reviewer+' · 核图备注'),el('blockquote',observation.note),details);
+  }
   for(const s of target.sources) {
     const details=el('details','','return-source'),summary=el('summary',s.name+' · 第 '+s.page+' 页第 '+s.line+' 行');
     details.append(summary,el('blockquote',s.quote));
@@ -128,8 +141,13 @@ function expenseFollowup(report,rev) {
     return group;
   }
   pane.append(check('退回时 · R'+previous.rev,previous.parent,previous.rev,old.expense,old.finding,old.sources));
+  if(old.observation) pane.append(PaymentReceiptMarks.comparison(old.observation,previous.parent,previous.rev,old.basis));
   if(change.state==='matched') {
     pane.append(check('本次 · '+statusName(change.status),report.case_id,rev,change.current.expense,change.finding,change.sources),el('p',change.detail,'small'));
+    if(old.observation && state.bundle?.report===report) {
+      const marks=state.bundle.receipt_followup_marks || [];
+      for(const entry of marks) pane.append(PaymentReceiptMarks.comparison(entry,report.case_id,state.bundle.review_log.rev,state.bundle.review_log.sha256));
+    }
   } else {
     const notes={ambiguous:'同一项目对应多条费用，请人工对应。',unmatched:'请核对两版的付款方、收款人、合同号、费用项目、票号和服务期间，手动确认对应关系。',unchecked:'已找到同一费用，本次没有出具相应检查。'};
     pane.append(el('p',notes[change.state]));

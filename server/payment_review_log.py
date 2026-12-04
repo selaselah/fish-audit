@@ -9,9 +9,10 @@ from config import CaseError
 from original_files import text_field
 from payment_expenses import DIRECT as EXPENSE_RULES
 import payment_review_sources as originals
+import payment_receipt_marks as marks
 
 ACTIONS = ("review", "reopen", "note")
-PUBLIC = "seq, finding, action, note, reviewer, actor, created, sources, rule_snapshot"
+PUBLIC = "seq, finding, action, note, reviewer, actor, created, sources, rule_snapshot, visual_receipt"
 PAGE_SIZE = 40
 RULE = re.compile(r"(?:manual-[a-f0-9]{32}|[A-Z][0-9]{2})")
 
@@ -27,7 +28,7 @@ def install(db):
         UNIQUE(case_id,rev,request_key), FOREIGN KEY(case_id,rev) REFERENCES reports(case_id,rev))""")
     db.execute("CREATE INDEX IF NOT EXISTS payment_review_finding ON payment_review_entries(case_id,rev,finding,seq)")
     columns={r[1] for r in db.execute("PRAGMA table_info(payment_review_entries)")}
-    for column in ("sources","rule_snapshot"):
+    for column in ("sources","rule_snapshot","visual_receipt"):
         if column not in columns:
             db.execute("ALTER TABLE payment_review_entries ADD COLUMN "+column+" TEXT")
 
@@ -66,6 +67,18 @@ def verified_rule(value,workspace=None):
 
 def public_entry(row,workspace):
     entry = dict(row)
+    raw_visual=entry.pop("visual_receipt",None)
+    if raw_visual is not None:
+        try:
+            visual=json.loads(raw_visual)
+            if (not isinstance(visual,dict) or visual.get("format")!=marks.FORMAT
+                    or visual.get("finding")!=entry["finding"] or not isinstance(visual.get("name"),str)
+                    or not re.fullmatch("[a-f0-9]{64}",visual.get("region_rgb_sha256",""))):
+                raise ValueError
+            marks.point({k:visual[k] for k in marks.INPUT})
+            entry["visual"]=visual
+        except (KeyError,ValueError,TypeError,CaseError) as exc:
+            raise CaseError("验收选区记录已损坏。",409) from exc
     raw_rule=entry.pop("rule_snapshot")
     if raw_rule is not None:
         try:
@@ -90,6 +103,22 @@ def public_entries(db,case_id,rows):
     if any(r["rule_snapshot"] is not None for r in rows):
         workspace=db.execute("SELECT workspace FROM cases WHERE id=?",(case_id,)).fetchone()["workspace"]
     return [public_entry(row,workspace) for row in rows]
+
+
+def saved_mark(db,folder,bundle,finding,expense,seq,workspace):
+    report=bundle["report"]
+    row=db.execute("SELECT "+PUBLIC+" FROM payment_review_entries WHERE case_id=? AND rev=? AND report_hash=? AND finding=? AND seq=? AND visual_receipt IS NOT NULL",
+                   (report["case_id"],bundle["rev"],bundle["sha256"],finding["id"],seq)).fetchone()
+    if not row:
+        raise CaseError("找不到本费用的验收选区。",404)
+    entry=public_entry(row,workspace)
+    mark=entry["visual"]
+    if mark.get("expense")!=expense or not marks.INPUT.issubset(mark):
+        raise CaseError("验收标记与所选费用不符。",404)
+    actual=marks.from_files(db,folder,report,finding,{k:mark[k] for k in marks.INPUT})
+    if actual!=mark:
+        raise CaseError("留存的验收标记与原页不符。",409)
+    return entry
 
 
 def snapshot(db, case_id, rev, fingerprint, before=None, finding=None):
@@ -125,6 +154,9 @@ def save(store, case_id, rev, data, reviewer, actor):
         raise CaseError("请选择有效的检查和处置操作。",400)
     note=text_field(data.get("note"),"复核说明",2000)
     keys=originals.requested(data.get("sources",[]))
+    visual=marks.point(data["visual"]) if "visual" in data else None
+    if visual and (not finding or action!="note"):
+        raise CaseError("请为所选费用的验收影像保存一条人工备注。",400)
     rule=rule_reference(data.get("rule"))
     if keys and not finding:
         raise CaseError("引用原文时请选择对应的检查。",400)
@@ -140,16 +172,20 @@ def save(store, case_id, rev, data, reviewer, actor):
         report=json.loads(row["content"])
         if not report["graph"].get("payment_request"):
             raise CaseError("这份资料没有结构化付款申请。",400)
-        old=db.execute("SELECT finding,action,note,reviewer,actor,sources,rule_snapshot FROM payment_review_entries WHERE case_id=? AND rev=? AND request_key=?",
+        old=db.execute("SELECT seq,finding,action,note,reviewer,actor,sources,rule_snapshot,visual_receipt FROM payment_review_entries WHERE case_id=? AND rev=? AND request_key=?",
                        (case_id,rev,key)).fetchone()
         if old:
             saved=public_entry(old,workspace)
+            seq=saved.pop("seq")
+            old_mark=saved.pop("visual",None)
+            if ({k:old_mark[k] for k in marks.INPUT} if old_mark else None)!=visual:
+                raise CaseError("此提交编号已经用于另一个验收选区。",409)
             saved_keys=[originals.key(s) for s in saved.pop("sources",[])]
             receipt=saved.pop("rule",None)
             saved_rule={k:receipt[k] for k in ("id","revision")} if receipt else None
             if saved!={"finding":finding,"action":action,"note":note,"reviewer":reviewer,"actor":actor} or saved_keys!=keys or saved_rule!=rule:
                 raise CaseError("此提交编号已经用于其他处理记录。",409)
-            return snapshot(db,case_id,rev,fingerprint),200
+            return {**snapshot(db,case_id,rev,fingerprint),**({"receipt_entry":seq} if visual else {})},200
         if row["latest"]!=rev or row["status"] not in ("ready","in_review"):
             raise CaseError("该版底稿已归档或正在重算，请查看最新版本。",409)
         item=next((f for f in report["findings"] if f["id"]==finding),None)
@@ -175,10 +211,11 @@ def save(store, case_id, rev, data, reviewer, actor):
                 raise CaseError("所选企业规则已变更，请重新选择并核对规则原文。",409)
             fields=dict(saved)
             rule_snapshot=encode({**fields,"sha256":rule_hash(fields)})
-        db.execute("""INSERT INTO payment_review_entries(case_id,rev,report_hash,request_key,finding,action,note,reviewer,actor,created,sources,rule_snapshot)
-                      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",(case_id,rev,fingerprint,key,finding,action,note,reviewer,actor,stamp(),
-                                                         encode(sources) if sources else None,rule_snapshot))
-        return snapshot(db,case_id,rev,fingerprint),201
+        mark=marks.from_files(db,store.files/case_id,report,item,visual) if visual else None
+        saved=db.execute("""INSERT INTO payment_review_entries(case_id,rev,report_hash,request_key,finding,action,note,reviewer,actor,created,sources,rule_snapshot,visual_receipt)
+                      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",(case_id,rev,fingerprint,key,finding,action,note,reviewer,actor,stamp(),
+                                                         encode(sources) if sources else None,rule_snapshot,encode(mark) if mark else None))
+        return {**snapshot(db,case_id,rev,fingerprint),**({"receipt_entry":saved.lastrowid} if mark else {})},201
 
 
 def archive(db, case_id, rev, fingerprint):
@@ -195,7 +232,7 @@ def archive(db, case_id, rev, fingerprint):
     return log
 
 
-def verify_archive(log, report, rev, fingerprint, *, approved=False, read_text=None, workspace=None):
+def verify_archive(log, report, rev, fingerprint, *, approved=False, read_text=None, read_image=None, workspace=None):
     if (log["case_id"],log["rev"],log["sha256"])!=(report["case_id"],rev,fingerprint) or not isinstance(log["entries"],list):
         raise ValueError("处理记录不属于本版付款底稿。")
     items={f["id"]:f for f in report["findings"]}
@@ -214,6 +251,14 @@ def verify_archive(log, report, rev, fingerprint, *, approved=False, read_text=N
             rule=verified_rule(entry["rule"],workspace)
             if not rule["id"].startswith("manual-") and (not finding or items[finding]["rule"]!=rule["id"]):
                 raise ValueError("企业版检查说明与所引的付款检查不符。")
+        if "visual" in entry:
+            if not read_image or action!="note" or finding not in items:
+                raise ValueError("验收选区缺少所据页图或对应的人工备注。")
+            try:
+                marks.verify(report,items[finding],entry["visual"],read_image)
+            except (CaseError,OSError) as exc:
+                raise ValueError("验收选区与所据原页不符。"+str(exc)) from exc
+            cited["visual",entry["seq"]]=entry["visual"]
         if "sources" in entry:
             sources=entry["sources"]
             if (not finding or not isinstance(sources,list) or not sources or any(not isinstance(s,dict)

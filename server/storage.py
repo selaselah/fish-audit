@@ -76,7 +76,7 @@ from contract_changes import verify_sources as verify_addendum_sources
 from delegation import verify_sources as verify_delegation_sources
 from peer_review import different_reviewers, review_record, valid_findings, verify_review
 from payment_reference import FORMAT as PAYMENT_REFERENCE_FORMAT, SUPPORTED as REFERENCE_FORMATS
-from supplements import compare_return, return_target, verify_target
+from supplements import compare_return, marked_entry, return_target, verify_target
 from work_progress import checkpoints, install as install_progress, set_activity
 from workbench import prepare_index, project
 import payment_request as payment_instructions
@@ -760,6 +760,9 @@ class Store:
             signoff["return_target"]=json.loads(target["target"])
             try:
                 verify_target(report,checksum,signoff)
+                cited=signoff["return_target"]
+                if "entry" in cited and (not review_hash or marked_entry(log,cited["entry"],cited["expense"],cited["finding"])!=cited["observation"]):
+                    raise ValueError("退回影像与签收时的财务备注不符。")
                 if source_hashes(content,signoff)[1]!=target["signature"]:
                     raise ValueError("退回费用与签收时的摘要不一致。")
             except (ValueError,KeyError,TypeError) as error:
@@ -1408,7 +1411,7 @@ class Store:
                 try:
                     paper=json.loads(row["content"])
                     cited=payment_review_log.verify_archive(log,paper,source_rev,row["hash"],approved=signoff["decision"]=="approve",
-                                                            workspace=signoff["workspace"])
+                                                            workspace=signoff["workspace"],read_image=lambda d,n:(self.files/case_id/d/f"{n}.jpg").read_bytes())
                     if cited:
                         payment_review_sources.verify_files(db,self.files/case_id,case_id,paper["graph"],cited)
                 except (ValueError,KeyError,TypeError) as exc:
@@ -1663,8 +1666,9 @@ class Store:
                     if hashlib.sha256(content).hexdigest()!=stored["hash"]:
                         raise CaseError("退回所据底稿与归档摘要不一致。",409)
                     try:
-                        signoff["return_target"]=return_target(json.loads(content),stored["hash"],target)
                         log=payment_review_log.archive(db,case_id,revision,stored["hash"])
+                        observation=marked_entry(log,target["entry"],target.get("expense"),target.get("finding")) if isinstance(target,dict) and "entry" in target else None
+                        signoff["return_target"]=return_target(json.loads(content),stored["hash"],target,observation=observation)
                         log["return_target_sha256"]=hashlib.sha256(encode(signoff["return_target"]).encode()).hexdigest()
                         signoff["review_log_hash"]=hashlib.sha256(encode(log).encode()).hexdigest()
                     except (ValueError,KeyError,TypeError) as error:

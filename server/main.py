@@ -32,6 +32,8 @@ from controls import CATALOG, VERSION
 from contract_reviews import register_contract_reviews
 from payment_chat import register_payment_chat
 import payment_review_log
+import payment_receipt_marks
+from original_preview import VisualPage
 import payment_inspection_report
 import payment_field_history
 import payment_invoice_review
@@ -235,14 +237,22 @@ def create_app(store, worker):
 
     def verify_revision_source(case_id, node_id, checksum):
         revisions = request.args.getlist("rev")
-        if "return_rev" in request.args or "return_line" in request.args:
-            if (set(request.args)!={"return_rev","return_line"} or not all(len(request.args.getlist(k))==1 and
-                    re.fullmatch(r"[1-9][0-9]{0,7}",request.args[k]) for k in request.args)):
+        if request.args.keys() & {"return_rev","return_line","return_mark"}:
+            if (set(request.args) not in ({"return_rev","return_line"},{"return_rev","return_mark"},{"return_rev","return_mark","download"},{"return_rev","return_mark","crop"}) or
+                    request.args.get("download","1")!="1" or request.args.get("crop","1")!="1" or
+                    not all(len(request.args.getlist(k))==1 and re.fullmatch(r"[1-9][0-9]{0,15}",request.args[k]) for k in request.args)):
                 raise CaseError("请选择已退回费用所引的原页。",400)
             with store.connect() as db:
                 db.execute("BEGIN")
                 _,signed=store.signed_version(db,case_id,int(request.args["return_rev"]))
-            proofs=(signed.get("return_target") or {}).get("sources",[])
+            target=signed.get("return_target") or {}
+            if "return_mark" in request.args:
+                mark=target.get("observation",{}).get("visual",{})
+                if (target.get("entry")!=int(request.args["return_mark"]) or f"{mark.get('doc')}/p{mark.get('page')}"!=node_id
+                        or mark.get("page_sha256")!=checksum):
+                    raise CaseError("退回意见未引用此处验收选区。",404)
+                return mark
+            proofs=target.get("sources",[])
             if not any(f"{s['doc']}/p{s['page']}"==node_id and s["page_sha256"]==checksum
                        and s["line"]==int(request.args["return_line"]) for s in proofs):
                 raise CaseError("退回意见未引用此处原文。",404)
@@ -314,6 +324,14 @@ def create_app(store, worker):
             if len(request.args.getlist("rev"))!=1 or len(request.args.getlist("payrow"))!=1 or not re.fullmatch(payment_rows.ROW_KEY,row):
                 raise CaseError("请选择有效的底稿版次和付款行。",400)
             args["payrow"] = row
+        if request.args.keys() & {"receipt_mark","receipt_fee","receipt_finding","receipt_basis"}:
+            fee=EXPENSE_ID.fullmatch(request.args.get("receipt_fee",""))
+            if (set(request.args)!={"rev","payrow","receipt_mark","receipt_fee","receipt_finding","receipt_basis"}
+                    or any(len(request.args.getlist(k))!=1 for k in request.args) or not fee or fee[1]!=args.get("payrow")
+                    or not re.fullmatch(r"F14-[1-9][0-9]{0,7}",request.args["receipt_finding"])
+                    or not re.fullmatch(r"[a-f0-9]{64}",request.args["receipt_basis"]) or not re.fullmatch(r"[1-9][0-9]{0,15}",request.args["receipt_mark"])):
+                raise CaseError("请选择同一版费用验收的核图记录。",400)
+            args.update(request.args.to_dict())
         if {"quality_tab","quality_fee"}.intersection(request.args):
             fee=EXPENSE_ID.fullmatch(request.args.get("quality_fee",""))
             if (set(request.args)-{"rev","payrow","quality_tab","quality_fee"} or "rev" not in args
@@ -665,7 +683,13 @@ def create_app(store, worker):
         if bundle["report"]["graph"].get("payment_request"):
             with store.connect() as db:
                 db.execute("BEGIN")
-                bundle["review_log"]=payment_review_log.snapshot(db,case_id,*payment_review_log.source(bundle))
+                version,basis=payment_review_log.source(bundle)
+                bundle["review_log"]=payment_review_log.snapshot(db,case_id,version,basis)
+                follow=(bundle["report"].get("supplement") or {}).get("expense_followup") or {}
+                if follow.get("target",{}).get("observation") and follow["state"]=="matched":
+                    rows=db.execute("SELECT "+payment_review_log.PUBLIC+" FROM payment_review_entries WHERE case_id=? AND rev=? AND report_hash=? AND finding=? AND visual_receipt IS NOT NULL ORDER BY seq DESC LIMIT 3",
+                                    (case_id,version,basis,follow["finding"])).fetchall()
+                    bundle["receipt_followup_marks"]=payment_review_log.public_entries(db,case_id,rows)
         rows=payment_rows.locations(bundle["report"])
         originals=payment_review_sources.Originals(bundle["report"],rows)
         delivery={f["id"]:originals.expense(f["delivery_scope"]["expense"],f) for f in bundle["report"]["findings"] if f["rule"]=="F13"}
@@ -731,6 +755,39 @@ def create_app(store, worker):
         bundle,item=source_finding(case_id,store.report(case_id,rev))
         choices=payment_review_sources.Originals(bundle["report"]).choices(item)
         return jsonify(rev=bundle["rev"],sha256=bundle["sha256"],finding=item["id"],sources=list(choices.values()),limit=payment_review_sources.MAX_SELECTED)
+
+    @business.get("/cases/<case_id>/reports/<int:rev>/receipt-marks",defaults={"seq":None})
+    @business.get("/cases/<case_id>/reports/<int:rev>/receipt-marks/<int:seq>")
+    def receipt_marks(case_id,rev,seq):
+        args=request.args
+        fields={"basis","finding","expense"}
+        if (set(args) not in (fields,fields|{"download"},fields|{"crop"}) or any(args[k]!="1" or seq is None for k in ("download","crop") if k in args)
+                or any(len(args.getlist(k))!=1 for k in args) or seq is not None and not 0<seq<10**16):
+            raise CaseError("请指定验收检查、费用行和底稿摘要。",400)
+        bundle,item=source_finding(case_id,store.report(case_id,rev))
+        if bundle["rev"]!=rev or args["basis"]!=bundle["sha256"]:
+            raise CaseError("验收选区与所选底稿版本不符。",409)
+        base={"rev":rev,"basis":bundle["sha256"],"finding":item["id"],"expense":args["expense"]}
+        if seq is None:
+            return jsonify(**base,pages=payment_receipt_marks.pages(bundle["report"],item,args["expense"]))
+        with store.connect() as db:
+            db.execute("BEGIN")
+            entry=payment_review_log.saved_mark(db,store.files/case_id,bundle,item,args["expense"],seq,g.workspace)
+        if "download" in args or "crop" in args:
+            return receipt_crop(case_id,entry["visual"],inline="crop" in args)
+        return jsonify(**base,entry=entry)
+
+    def receipt_crop(case_id,mark,*,inline=False):
+        path=store.files/case_id/mark["doc"]/f"{mark['page']}.jpg"
+        with verified_stream(path,mark["page_sha256"]) as stream:
+            image=VisualPage(stream.read(),1)
+        result=image.download_region(mark["region"],mark["page"],mark["source_sha256"])
+        if result.headers["X-Region-RGB-SHA256"]!=mark["region_rgb_sha256"]:
+            result.close()
+            raise CaseError("原页像素与财务引用的选区不一致。",409)
+        if inline:
+            result.headers["Content-Disposition"]="inline"
+        return result
 
     @business.get("/cases/<case_id>/reports/<int:rev>/comparison/<int:prior>")
     def compare_revisions(case_id, rev, prior):
@@ -823,7 +880,9 @@ def create_app(store, worker):
             row = db.execute("SELECT sha256 FROM pages WHERE case_id=? AND doc=? AND number=?", (case_id, doc, number)).fetchone()
         if not row:
             raise CaseError("页图不存在。", 404)
-        verify_revision_source(case_id, f"{doc}/p{number}", row["sha256"])
+        mark=verify_revision_source(case_id, f"{doc}/p{number}", row["sha256"])
+        if mark and ("download" in request.args or "crop" in request.args):
+            return receipt_crop(case_id,mark,inline="crop" in request.args)
         path = store.files / case_id / doc / f"{number}.jpg"
         if thumbnail:
             with verified_stream(path, row["sha256"]) as stream:

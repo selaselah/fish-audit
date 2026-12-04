@@ -1,9 +1,10 @@
 // Keep the submitted payment, the original page and the human decision accessible on every workpaper tab.
 const PaymentReviewDesk = (() => {
-  let sourceKey, outcomeKey, stream, selectPage, fields;
+  let sourceKey, outcomeKey, stream, selectPage, fields, selectedReceipt, activeExpense;
 
   function clear() {
     stream?.dispose();stream=null;selectPage=null;fields=null;sourceKey=null;outcomeKey=null;
+    selectedReceipt=null;activeExpense=null;
     const info=$('#payment-information');
     if (info.closest('#payment-original')) $('#payment-original').after(info);
     $('#payment-review-desk').classList.remove('combined');
@@ -16,7 +17,10 @@ const PaymentReviewDesk = (() => {
   function originals(detail,bundle,scope) {
     const panel=$('#payment-original'), graph=bundle?.report.graph;
     const desk=state.tab==='report' && !!bundle;
-    const key=JSON.stringify([detail.id,bundle?.sha256,scope?.key,desk,canReviewCurrentPaper(),bundle?null:detail.documents.map(d=>[d.id,d.pages,d.sha256])]);
+    const receipt=desk && selectedReceipt?.basis===bundle.sha256 && (!scope || scope.key===selectedReceipt.row)?selectedReceipt:null;
+    const mark=receipt?.entry.visual;
+    const markedPage=mark && mark.doc+'/p'+mark.page;
+    const key=JSON.stringify([detail.id,bundle?.sha256,scope?.key,desk,receipt?.entry.seq,canReviewCurrentPaper(),bundle?null:detail.documents.map(d=>[d.id,d.pages,d.sha256])]);
     if (key===sourceKey) return;
     sourceKey=key;stream?.dispose();stream=null;selectPage=null;delete panel.dataset.reviewPage;delete panel.dataset.reviewFact;
     const info=$('#payment-information');info.hidden=!desk;info.replaceChildren();
@@ -24,17 +28,18 @@ const PaymentReviewDesk = (() => {
     fields=desk?PaymentDocuments.panel(bundle,detail,scope,(doc,page,fact)=>{
       selectPage?.(doc+'/p'+page,fact,true);
       viewport.focus({preventScroll:true});viewport.scrollIntoView({block:'nearest'});
-    },{workbench:true}):null;
+    },{workbench:true,receiptEntry:receipt?.entry}):null;
     if (fields) info.append(fields.root);
-    const docs=(graph?.documents || detail.documents).filter(d=>!scope || scope.pages.has(d.id));
+    const docs=(graph?.documents || detail.documents).filter(d=>!scope || scope.pages.has(d.id) || mark?.doc===d.id);
+    const ordinary=(doc,page)=>!scope || scope.pages.get(doc)?.has(page);
     const options=new Map(), files=new Map();
     const nav=el('nav','','payment-file-list');nav.setAttribute('aria-label','付款附件列表');
     for (const doc of docs) {
-      const pages=OriginalReader.pageNumbers(doc,graph).filter(page=>!scope || scope.pages.get(doc.id).has(page));
+      const pages=OriginalReader.pageNumbers(doc,graph).filter(page=>ordinary(doc.id,page) || markedPage===doc.id+'/p'+page);
       const first=pages.length?doc.id+'/p'+pages[0]:'';
       const button=AttachmentPreview.fileButton(doc,pages,graph,()=>{
         if (button.getAttribute('aria-pressed')!=='true') selectPage(first,null,true);
-        else if (bundle && panel.dataset.reviewPage) {
+        else if (bundle && panel.dataset.reviewPage && ordinary(doc.id,options.get(panel.dataset.reviewPage)?.page)) {
           PaymentRows.pinTab(state.tab,panel.dataset.reviewFact || panel.dataset.reviewPage);
           dispatchEvent(new Event('payment-original-change'));
         }
@@ -85,10 +90,17 @@ const PaymentReviewDesk = (() => {
       else delete panel.dataset.reviewFact;
       fields?.follow(doc.id,page,!!fact,fact);
       panel.dataset.reviewPage=ref;zoom.setAttribute('aria-label','放大原页 · '+doc.name+' 第 '+page+' 页');
-      message.hidden=!fact && !invoice;message.textContent=fact?[fact.label || fact.field,line?.number?'原文第 '+line.number+' 行':'第 '+page+' 页',statusName(fact.status)].join(' · '):invoice?.option || '';
-      if (!fromScroll) stream.show(ref,line?.rects || invoice?.rects);
-      else stream.clearMark();
-      if (pin && bundle) {
+      const visual=ref===markedPage && !fact && !invoice;
+      message.hidden=!fact && !invoice && !visual;
+      message.textContent=fact?[fact.label || fact.field,line?.number?'原文第 '+line.number+' 行':'第 '+page+' 页',statusName(fact.status)].join(' · '):invoice?.option || '';
+      if(visual) {
+        const back=PaymentReceiptMarks.link(receipt.entry,detail.id,bundle.rev,bundle.sha256);
+        back.textContent='财务核图 · '+PaymentReceiptMarks.names[mark.purpose];message.append(back);
+      }
+      const rects=line?.rects || invoice?.rects || (visual?[mark.region.map(v=>v/10000)]:[]);
+      if (!fromScroll) stream.show(ref,rects);
+      else stream.highlight(rects);
+      if (pin && bundle && ordinary(doc.id,page)) {
         PaymentRows.pinTab(state.tab,fact?.id || ref);
         if (state.tab==='evidence' && !fromScroll) renderCase(true);
         dispatchEvent(new Event('payment-original-change'));
@@ -96,6 +108,7 @@ const PaymentReviewDesk = (() => {
     }
     stream=PaymentPageStream.create(viewport,ref=>{if (panel.dataset.reviewPage!==ref) select(ref,null,true,true);});
     selectPage=select;
+    if(markedPage && options.has(markedPage)) {selectPage(markedPage);return;}
     const params=Team.route().params, requested=params.get('preview');
     const preferred=requested || scope?.preferred || '', pageRef=preferred.split('/').slice(0,2).join('/');
     const fact=graph && graphIndex(graph).facts.get(preferred);
@@ -138,9 +151,11 @@ const PaymentReviewDesk = (() => {
       if (sourceKey || outcomeKey) clear();
       return;
     }
+    const scope=PaymentRows.scope();
+    if(selectedReceipt && (selectedReceipt.basis!==bundle?.sha256 || scope && scope.key!==selectedReceipt.row)) selectedReceipt=null;
     $('#payment-review-desk').classList.add('combined');
     $('#payment-original').hidden=false;$('#payment-outcome').hidden=false;
-    originals(detail,bundle,PaymentRows.scope());outcome(detail,bundle);
+    originals(detail,bundle,scope);outcome(detail,bundle);
   }
   addEventListener('attachment-preview-change',()=>{
     const ref=$('#attachment-preview')?.dataset.preview?.split('/').slice(0,2).join('/');
@@ -150,5 +165,20 @@ const PaymentReviewDesk = (() => {
     if(fact) selectPage?.(fact.doc+'/p'+fact.page,fact);
     else if(source) selectPage?.(source.doc.id+'/p'+source.page,null,false,false,source.rawLine?source:null);
   }
-  return {render,clear,followInspection,setExpense:fee=>fields?.setExpense(fee)};
+  function previewReceipt(bundle,entry) {
+    if(state.bundle?.sha256!==bundle.sha256 || !entry?.visual || state.tab!=='report') return;
+    const mark=entry.visual,row=mark.expense.split('/')[2],scope=PaymentRows.scope();
+    if(scope && scope.key!==row) return;
+    selectedReceipt={basis:bundle.sha256,row,entry};
+    originals(state.detail,bundle,scope);
+    selectPage?.(mark.doc+'/p'+mark.page);
+  }
+  function setExpense(fee) {
+    const next=fee?.key;
+    if(selectedReceipt && next!==activeExpense && next!==selectedReceipt.entry.visual.expense) {
+      selectedReceipt=null;originals(state.detail,state.bundle,PaymentRows.scope());
+    }
+    activeExpense=next;fields?.setExpense(fee);
+  }
+  return {render,clear,followInspection,setExpense,previewReceipt};
 })();

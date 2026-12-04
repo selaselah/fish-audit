@@ -20,6 +20,7 @@ from PIL import Image, ImageOps
 from config import CaseError
 from documents import HEIF_BRANDS, IMAGE_FORMATS, clause_text_only, layer_type, text_geometry
 from original_files import verified_stream
+from page_pixels import SCALE, crop, valid_region
 from pdf_execution import PDFIUM_LOCK
 import reimbursement_office
 
@@ -27,12 +28,6 @@ import reimbursement_office
 PREVIEW_TYPES = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg",
                  ".jpeg": "image/jpeg", ".webp": "image/webp"}
 PHOTO_FORMATS = frozenset(IMAGE_FORMATS) | {".heic", ".heif"}
-SCALE = 10000
-
-
-def valid_region(box):
-    return (isinstance(box,list) and len(box)==4 and all(type(x) is int for x in box)
-            and 0<=box[0]<box[2]<=SCALE and 0<=box[1]<box[3]<=SCALE)
 
 
 def parse_region(value):
@@ -72,11 +67,7 @@ class VisualPage:
                 "text_map_sha256":hashlib.sha256(lines.encode()).hexdigest()}
 
     def crop(self,region):
-        with Image.open(BytesIO(self.data)) as page:
-            w,h=page.size
-            left,top,right,bottom=region
-            box=(left*w//SCALE,top*h//SCALE,(right*w+SCALE-1)//SCALE,(bottom*h+SCALE-1)//SCALE)
-            return box,page.crop(box).convert("RGB")
+        return crop(self.data,region)
 
     def proof(self, region):
         with Image.open(BytesIO(self.data)) as page:

@@ -53,7 +53,7 @@ const PaymentDocuments=(()=>{
     }
     return [...groups.values()].filter(g=>!scope || g.facts.length);
   }
-  function panel(bundle,detail,scope,read,{workbench=false}={}) {
+  function panel(bundle,detail,scope,read,{workbench=false,receiptEntry=null}={}) {
     const graph=bundle.report.graph, request=graph.payment_request, groups=workbench?[]:invoices(graph,scope);
     const root=el('section','','panel payment-documents');
     root.setAttribute('aria-label',workbench?'单据字段与申请信息':'申请信息与发票字段');
@@ -134,7 +134,9 @@ const PaymentDocuments=(()=>{
     }
     function pageView() {
       const facts=byPage.get(original) || [];
-      if (!facts.length) return [el('p',scope?'所选付款行在此页没有引用字段。':'此页没有可核对的提取字段。','small')];
+      const mark=receiptEntry?.visual;
+      const observed=mark && original===mark.doc+'/p'+mark.page?PaymentReceiptMarks.readings(receiptEntry,bundle):null;
+      if (!facts.length) return [observed || el('p',scope?'所选付款行在此页没有引用字段。':'此页没有可核对的提取字段。','small')];
       const list=el('dl','','page-readings');
       for (const f of facts) {
         const label=f.label || fields[f.field] || f.field;
@@ -163,7 +165,7 @@ const PaymentDocuments=(()=>{
         if (selected===f.id) row.setAttribute('aria-current','true');
         list.append(row);
       }
-      return [list];
+      return observed?[observed,list]:[list];
     }
     function view(key) {
       page=key;

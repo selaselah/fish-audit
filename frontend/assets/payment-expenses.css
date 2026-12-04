@@ -134,3 +134,32 @@ dialog.invoice-number-editing { width:min(920px,96vw); }
 .return-source-image {position:relative;max-width:35rem}
 .return-source-image img {display:block;width:100%;height:auto}
 .return-source-image span {position:absolute;background:rgb(245 182 65 / .25);outline:1px solid #986723;pointer-events:none}
+
+#receipt-mark-dialog {width:min(1000px,96vw);max-height:92dvh;overflow:auto;padding:0}
+#receipt-mark-dialog .dialog-head {position:sticky;top:0;background:white;z-index:2;padding:.7rem 1rem;border-bottom:1px solid #dbe0e9}
+#receipt-mark-dialog h2 {font-size:1.1rem;margin:0}
+#receipt-mark-body {padding:.8rem 1rem}
+.receipt-mark-owner,.receipt-mark-toolbar,.receipt-mark-actions {display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.receipt-mark-owner {margin-bottom:.7rem}.receipt-mark-owner small,.receipt-mark-form small {color:#46546b}
+.receipt-mark-work {display:grid;grid-template-columns:minmax(0,1.7fr) minmax(215px,1fr);gap:1rem;align-items:start}
+.receipt-mark-form,.receipt-mark-field,.receipt-mark-anchors {display:grid;gap:.4rem;min-width:0}.receipt-mark-form {gap:.8rem}
+.receipt-mark-form :is(p,blockquote) {margin:0}.receipt-mark-form textarea {min-height:5rem;resize:vertical}
+.receipt-mark-form :is(input,select,textarea),.receipt-mark-toolbar select,.receipt-mark-anchors select {max-width:100%;min-width:0;width:100%}
+.receipt-mark-toolbar {flex-wrap:nowrap;margin-bottom:.4rem}.receipt-mark-toolbar select:last-child {width:auto}
+.receipt-mark-reader {min-width:0}.receipt-mark-frame {overflow:auto;max-height:63dvh;background:#f1f3f7;border:1px solid #d9dee6;border-radius:6px}
+.receipt-mark-frame figure {margin:0;width:100%}.receipt-mark-paper {position:relative;width:100%}.receipt-mark-paper img {position:static;display:block;width:100%;height:auto;transform:none}
+.receipt-mark-frame figcaption {position:sticky;bottom:0;justify-content:flex-start;background:white}.receipt-mark-form code {overflow-wrap:anywhere;font-size:.75rem}
+.receipt-mark-message:empty,.receipt-mark-anchors:empty {display:none}.receipt-mark-message {font-size:.85rem}
+@media(max-width:700px) {.receipt-mark-work {grid-template-columns:1fr}.receipt-mark-frame {max-height:43dvh}.receipt-mark-actions button {min-height:44px} #receipt-mark-body {padding:.65rem}}
+.receipt-mark-fragment {margin:0;padding:.45rem .55rem;border:1px solid #c6d1e5;background:#f8faff;border-radius:5px;min-width:0}
+.receipt-mark-fragment figcaption {display:flex;justify-content:space-between;align-items:center;gap:.5rem;font-size:.76rem;color:#43546f}
+.receipt-mark-fragment [data-crop-zoom] {min-height:28px;padding:0 .3rem}
+.receipt-crop-viewport {max-width:100%;max-height:13rem;overflow:auto;background:white;overscroll-behavior:contain}
+.receipt-crop-viewport :is(img,canvas) {display:block;width:100%;height:auto;max-height:13rem;object-fit:contain;object-position:left}
+.receipt-crop-viewport[data-magnified] :is(img,canvas) {width:200%;max-width:none;max-height:none}
+.return-source .receipt-mark-fragment {margin:.55rem 0}.return-source details summary {font-size:.83rem}
+.receipt-mark-paper .claim-region-mark {border:0;outline:2px solid #355aca;box-shadow:none}
+.receipt-mark-readings {padding:.7rem .8rem;border-bottom:1px solid #dbe0e9}
+.receipt-mark-readings dl {margin:.45rem 0}
+.receipt-mark-readings dl>div {display:grid;grid-template-columns:5.2em 1fr;gap:.5rem;align-items:baseline;padding:.3rem 0}
+.receipt-mark-readings dt {font-size:.8rem;color:#53647a}.receipt-mark-readings dd {margin:0;font-weight:550;overflow-wrap:anywhere}

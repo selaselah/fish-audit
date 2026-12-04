@@ -48,8 +48,18 @@ def reported_lines(report, finding):
     return result
 
 
-def return_target(report, basis, point):
-    if not isinstance(point,dict) or set(point)!={"basis","expense","finding"} or point.get("basis")!=basis:
+def marked_entry(log,seq,expense,finding):
+    if type(seq) is not int or seq<=0:
+        raise ValueError("请选择有效的财务核图记录。")
+    row=next((r for r in log["entries"] if r["seq"]==seq and r["finding"]==finding and r["action"]=="note"
+              and r.get("visual",{}).get("expense")==expense and r["visual"].get("finding")==finding),None)
+    if not row:
+        raise ValueError("财务标记不属于本版费用和验收检查。")
+    return {k:row[k] for k in ("seq","reviewer","note","visual")}
+
+
+def return_target(report, basis, point, *, observation=None):
+    if not isinstance(point,dict) or set(point) not in ({"basis","expense","finding"},{"basis","expense","finding","entry"}) or point.get("basis")!=basis:
         raise ValueError("补件位置与所选底稿版本不符。")
     entry=next((r for r in expense_rows(report) if r["expense"]==point["expense"]),None)
     if not entry:
@@ -57,14 +67,21 @@ def return_target(report, basis, point):
     finding=next((f for f in report["findings"] if f["id"]==point["finding"]),None)
     if not finding or finding["rule"] not in {"F13","F14"} or finding["status"]=="ok" or fee_finding(report,entry["expense"],finding["rule"])!=finding:
         raise ValueError("请选择本费用行需要补件的验收或交付范围检查。")
-    return {**entry,**point,"rule":finding["rule"],"sources":reported_lines(report,finding)}
+    if "entry" in point:
+        if (finding["rule"]!="F14" or type(point["entry"]) is not int or point["entry"]<=0 or not isinstance(observation,dict)
+                or observation.get("seq")!=point["entry"] or observation.get("visual",{}).get("finding")!=finding["id"]
+                or observation["visual"].get("expense")!=entry["expense"]):
+            raise ValueError("引用的财务核图记录与退回费用不符。")
+    return {**entry,**point,"rule":finding["rule"],"sources":reported_lines(report,finding),
+            **({"observation":observation} if "entry" in point else {})}
 
 
 def verify_target(report,basis,signoff):
     if "return_target" in signoff:
         target=signoff["return_target"]
         if (signoff["decision"]!="return" or not isinstance(target,dict) or
-                return_target(report,basis,{k:target.get(k) for k in ("basis","expense","finding")})!=target):
+                return_target(report,basis,{k:target[k] for k in ("basis","expense","finding","entry") if k in target},
+                              observation=target.get("observation"))!=target):
             raise ValueError("退回位置或引用原文与签收底稿不符。")
 
 

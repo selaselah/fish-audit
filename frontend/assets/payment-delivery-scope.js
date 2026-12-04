@@ -66,15 +66,22 @@ const PaymentDeliveryScope=(()=>{
     if(more.length) pane.append(lazyFold('更多验收原行 · '+more.length,()=>more.map(s=>evidence(ctx,owner,finding,s))));
     const ids=sources.filter(s=>['binding','number'].includes(s.section));
     if(ids.length) pane.append(lazyFold('核对验收单号和双方 · '+meta.receipts.length+' 份',()=>ids.map(s=>evidence(ctx,owner,finding,s))));
-    if(finding.status!=='ok' && canReviewCurrentPaper()) pane.append(action('请员工补充本项验收材料',()=>{
-      if(state.bundle!==ctx.bundle || !canReviewCurrentPaper()) return;
-      const quoted=main.filter(s=>['subject','result','note','stage'].includes(s.section)).slice(0,3);
-      const locations=quoted.map(s=>'《'+s.name+'》第 '+s.page+' 页第 '+s.line+' 行'+(s.quote.length<=100?'「'+s.quote+'」':''));
-      const request={failed:'请补交本项目整改和复验结果。',partial:'请补交剩余项目的交付、整改及最终验收记录。',
-        confirmation:'请补交注明实际验收日期和签认人的正式验收单。',delivery:'请补充本项服务的验收标准、验收结论和签认原件。',conflict:'请说明适用的验收版本，并补交对应原件。'};
-      draftSupplement([owner.group.name+'「'+owner.fee.description+'」。',...locations,request[meta.state] ||
-        '请补交注明本项费用、合同号、验收结论、日期和签认人的验收单。'].join(' '),finding);
-    },'text-button'));
+    if(meta.contract && ctx.bundle.report.graph.payment_fee_acceptance?.pages.length) {
+      const reader=action('核对验收表或扫描件',()=>PaymentReceiptMarks.open(ctx.bundle,finding),'text-button');
+      reader.dataset.receiptReader='';pane.append(reader);
+    }
+    if(finding.status!=='ok' && canReviewCurrentPaper()) {
+      const requestMaterial=action('请员工补充本项验收材料',()=>{
+        if(state.bundle!==ctx.bundle || !canReviewCurrentPaper()) return;
+        const quoted=main.filter(s=>['subject','result','note','stage'].includes(s.section)).slice(0,3);
+        const locations=quoted.map(s=>'《'+s.name+'》第 '+s.page+' 页第 '+s.line+' 行'+(s.quote.length<=100?'「'+s.quote+'」':''));
+        const request={failed:'请补交本项目整改和复验结果。',partial:'请补交剩余项目的交付、整改及最终验收记录。',
+          confirmation:'请补交注明实际验收日期和签认人的正式验收单。',delivery:'请补充本项服务的验收标准、验收结论和签认原件。',conflict:'请说明适用的验收版本，并补交对应原件。'};
+        draftSupplement([owner.group.name+'「'+owner.fee.description+'」。',...locations,request[meta.state] ||
+          '请补交注明本项费用、合同号、验收结论、日期和签认人的验收单。'].join(' '),finding);
+      },'text-button');
+      requestMaterial.dataset.returnExpense=meta.expense;pane.append(requestMaterial);
+    }
     return [pane];
   }
   function locate(bundle,params) {

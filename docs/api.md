@@ -1232,9 +1232,23 @@ V0 表示尚未发布。已发布版本保留所属企业、发布人、时间�
 
 `GET …/cases/<id>/reports/<rev>` 的 `acceptance_sources` 按检查编号提供费用、文件、页、行、引文、矩形以及原文件、页图和文字摘要。核对原行的链接沿用 F13 的版次和费用参数，`walkraw` 使用 `fee-acceptance/<doc>/p<页>/l<行>`。完整的可定位文字原件可逐项比对。扫描、覆盖层、归属不明、同合同同名项目或复验版本歧义保留人工核验。
 
-财务可向 `POST …/cases/<id>/signoff` 提交 `decision=return`、人工意见及 `return_target`。对象恰有 `basis`、`expense`、`finding` 三个键，分别是底稿摘要、费用键、本项尚需补件的 F13 或 F14 检查。服务端从该版原件选出最多三处引文并随决定封存。受理 API、工作台和证据包使用同一签收摘要。整单退回仍按原请求格式提交。
+财务可向 `POST …/cases/<id>/signoff` 提交 `decision=return`、人工意见及 `return_target`。必填的 `basis`、`expense`、`finding` 分别是底稿摘要、费用键、本项尚需补件的 F13 或 F14 检查。服务端从该版原件选出最多三处引文并随决定封存。F14 另可指定已保存的验收选区 `entry`。受理 API、工作台和证据包使用同一签收摘要。整单退回仍按原请求格式提交。
 
 员工在自己的退回单据上能看到签收时指定的费用、金额和原件位置。`GET …/cases/<id>/documents/<doc>/pages/<page>?return_rev=<rev>&return_line=<line>` 核对单据权限、签收版次、指定原行及页图摘要后返回原页。补交后的底稿用 `supplement.expense_followup` 对照前案。付款方、收款人、合同号、费用名称、票号和已填服务期间均须对应。无票号时须有完整服务起止日。两边各有唯一对应费用且有新检查时返回 `matched`；其余情况分别返回 `unmatched`、`ambiguous` 或 `unchecked`。财务可从旧、新引用回访两张原页。证据包在 `supplement/review/entries.json` 留存前案签收时的处理记录，与单据和底稿一起校验。
+
+### 验收表与扫描件的财务核图
+
+自 `2026.12.04.07` 起，财务可在 F14 下保存人工核图备注。以下路径前缀为 `…/cases/<id>/reports/<rev>`。请求通过所选底稿摘要 `basis`、检查号 `finding` 和费用键 `expense` 绑定具体版本，企业权限沿用付款底稿。
+
+| 请求 | 返回结果 |
+| --- | --- |
+| `GET …/receipt-marks` | 候选验收原页。已知其他合同、付款方或收款方的单据排除。每页标明文件摘要、物理页图摘要及归属是否待人工核对。|
+| `POST …/review-log` | 在既有 `action=note` 请求中增加 `visual`，含 `expense`、`doc`、`page`、`page_sha256`、`purpose` 和 `region`。返回已保存核图记录的 `receipt_entry`，同号重试可取回该记录。|
+| `GET …/receipt-marks/<seq>` | 从归档原件和页图重新核对后返回记录、备注人与原图选区。附 `crop=1` 查看该处 PNG，附 `download=1` 下载。|
+
+`region` 是归一到万分位的左、上、右、下四个整数字段，坐标相对正向完整页。用途 `item/result/date/signer/reservation` 分别对应项目与数量、验收结果、验收日期、签认位置及保留事项。程序只在完整可定位的文字页提供印字快捷定位。表头、项目、数量和结果须有逐行对齐的独立列框。手画扫描区域保存原始像素及财务填写的理由，机器检查保留出具时的结论。
+
+退回时，`return_target.entry` 须属于同版、同费用及同一 F14。退回单所附 `observation` 留存财务备注、原页位置和裁取 RGB 的 SHA-256。员工在自己的单据通过 `…/documents/<doc>/pages/<page>?return_rev=<rev>&return_mark=<seq>` 查看签收时所指原页，可加 `crop=1` 或 `download=1`。员工补交材料后，匹配同一费用的财务底稿提供 `receipt_followup_marks`，列出本版最近三条核图备注供对照，完整记录仍在 `review-log`。导出证据包时会核对签收意见和原图像素。
 
 ## 从费用检查定位待核票号
 

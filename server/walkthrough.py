@@ -6,6 +6,7 @@ import re
 import payment_amendments
 import payment_execution
 import payment_field_history
+import payment_review_log
 import payment_invoice_review
 import payment_review_sources
 import payment_rows
@@ -94,6 +95,7 @@ def check_context(value):
         patterns.update(payment_invoice_review.LINK_FIELDS)
         patterns.update(case_id=r"[a-f0-9]{32}", tab=r"report|evidence|graph|activity|reviewlog", doc=r"d[0-9]{2,8}", payrow=payment_rows.ROW_KEY,
                         expense=EXPENSE_ID, expense_rule=EXPENSE_RULE,quality_tab=r"attention|rules|guidance",quality_fee=EXPENSE_ID,
+                        receipt_mark=r"[1-9][0-9]{0,15}",receipt_finding=r"F14-[1-9][0-9]{0,7}",receipt_fee=EXPENSE_ID,receipt_basis=r"[a-f0-9]{64}",
                         quality_report=r"[a-f0-9]{64}",report_section=r"report-(?:outcome|fees|rules|originals)",
                         field_history=payment_field_history.FACT,history_basis=payment_field_history.DIGEST,history_scope=payment_field_history.SCOPE,
                         raw_ref=r"(?:expense-item|delivery-scope|fee-acceptance|inspection-use|payment-approval|payment-clock|contract-approver|approval-change|installment-count|measurement-note|contract-signing-form|measurement-number|inspection-line|inspection-report-line|execution|signer-date|joint-clock)/d[0-9]{2,8}/p[1-9][0-9]{0,7}/l[1-9][0-9]{0,7}")
@@ -136,6 +138,10 @@ def check_context(value):
     if payment_invoice_review.LINK_FIELDS.keys() & result.keys():
         if set(result)-{"target"}!={"screen","case_id","rev",*payment_invoice_review.LINK_FIELDS}:
             raise CaseError("请选择同版费用检查的票号原行。",400)
+    if {"receipt_mark","receipt_finding","receipt_fee","receipt_basis"}.intersection(result):
+        fields={"screen","case_id","rev","payrow","receipt_mark","receipt_finding","receipt_fee","receipt_basis"}
+        if not fields.issubset(result) or set(result)-fields-{"target"} or result["receipt_fee"].split("/")[2]!=result["payrow"]:
+            raise CaseError("请选择同版付款费用的验收选区。",400)
     if {"field_history","history_basis","history_scope"}.intersection(result):
         required={"screen","case_id","rev","field_history","history_basis"}
         if not required.issubset(result) or set(result)-required-{"target","history_scope"}:
@@ -570,6 +576,13 @@ def save_note(store, workspace, author, role, data, *, local_claim_owner=None):
         store.require_case(context["case_id"], workspace, author if role == "employee" else None)
         if "rev" in context and role == "employee":
             raise CaseError("查看底稿版本需要审计权限。", 403)
+        if "receipt_mark" in context:
+            paper=store.report(context["case_id"],context["rev"])
+            finding=next((f for f in paper["report"]["findings"] if f["id"]==context["receipt_finding"]),None)
+            if not finding or paper["sha256"]!=context["receipt_basis"]:
+                raise CaseError("走查所据费用验收底稿不符。",409)
+            with store.connect() as db:
+                payment_review_log.saved_mark(db,store.files/context["case_id"],paper,finding,context["receipt_fee"],int(context["receipt_mark"]),workspace)
         if "field_history" in context:
             payment_field_history.history(store,context["case_id"],context["rev"],context["field_history"],context["history_basis"],context.get("history_scope"))
         if "invoice_finding" in context:

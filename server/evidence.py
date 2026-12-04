@@ -280,6 +280,19 @@ def check_export_period(store, report, history, revision, pages):
         raise CaseError(f"导出时核对{subject}原件及字段证据失败。{error}",409) from error
 
 
+def check_export_marks(store,case_id,rev,basis,log):
+    if not any("visual" in entry for entry in log["entries"]):
+        return
+    source=store.report(case_id,rev)
+    if source["sha256"]!=basis:
+        raise CaseError("验收选区所据底稿摘要不符。",409)
+    try:
+        payment_review_log.verify_archive(log,source["report"],rev,basis,
+                                          read_image=lambda d,n:(store.files/case_id/d/f"{n}.jpg").read_bytes())
+    except (ValueError,KeyError,TypeError) as error:
+        raise CaseError(f"导出时核对验收选区失败。{error}",409) from error
+
+
 def write_returned_source(store, report, write):
     supplement = report["supplement"]
     prior = supplement["parent"]
@@ -293,6 +306,7 @@ def write_returned_source(store, report, write):
         basis=payment_review_log.source({"report":previous,"rev":supplement["rev"],"sha256":supplement["report_hash"]})
         with store.connect() as db:
             log=payment_review_log.archive(db,prior,*basis)
+        check_export_marks(store,prior,*basis,log)
         write("supplement/review/entries.json",encode(log).encode(),seal)
     pages = {(p["doc"],p["number"]):p for p in store.pages(prior)}
     history = None
@@ -342,8 +356,10 @@ def export_bundle(store, case_id, revision, stream):
         payment_categories.verify_pin(report,history["workspace"],history.get("expense_category_pins",[]),revision)
         write("journal.json", encode(history).encode())
         if report["graph"].get("payment_request"):
+            basis=payment_review_log.source(bundle)
             with store.connect() as db:
-                log=payment_review_log.archive(db,case_id,*payment_review_log.source(bundle))
+                log=payment_review_log.archive(db,case_id,*basis)
+            check_export_marks(store,case_id,*basis,log)
             seal=next((s.get("review_log_hash") for s in history["decisions"] if s["rev"]==revision),None)
             if log["entries"] or seal:
                 write("review/entries.json",encode(log).encode(),seal)

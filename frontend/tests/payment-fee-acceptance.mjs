@@ -48,7 +48,7 @@ export async function checkFeeAcceptance(ctx,fixture) {
   await size(ctx,1440);await call('Page.navigate',{url:href});
   await wait(q(card)+'?.getClientRects().length','open parent fee');
   if(!await evaluate(q(card)+'.open')) await click(card+' > summary');
-  await click(pane+' > button');
+  await click(pane+' [data-return-expense="'+fee+'"]');
   await wait(q('#review-dialog[open] #review-return-target')+'?.innerText.includes("数据迁移")','draft scoped return');
   assert.equal(await evaluate('state.detail.decisions.length'),0);
   if(!wid) await fill('#reviewer','合成财务');

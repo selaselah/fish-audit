@@ -141,6 +141,7 @@
   <script src="/assets/contract-reviews.js" defer></script>
   <link rel="stylesheet" href="/assets/reimbursements.css">
   <script src="/assets/claim-page-region.js" defer></script>
+  <script src="/assets/payment-receipt-marks.js" defer></script>
   <script src="/assets/claim-originals.js" defer></script>
   <script src="/assets/claim-workbook.js" defer></script>
   <script src="/assets/claim-package.js" defer></script>
@@ -442,6 +443,10 @@
       <button class="icon-button" type="button" aria-label="关闭原件" data-close><i class="ui-glyph ic-x-lg" aria-hidden="true"></i></button></div>
     <div id="reader-navigation" hidden></div>
     <div id="page-content"></div>
+  </dialog>
+  <dialog id="receipt-mark-dialog" aria-labelledby="receipt-mark-title">
+    <div class="dialog-head"><h2 id="receipt-mark-title">核对验收原页</h2><button type="button" class="icon-button" data-close aria-label="关闭验收原页"><i class="ui-glyph ic-x-lg" aria-hidden="true"></i></button></div>
+    <div id="receipt-mark-body"></div>
   </dialog>
   <dialog id="finding-review-dialog" aria-labelledby="finding-review-title">
     <form id="finding-review-form">
