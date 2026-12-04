@@ -6,7 +6,13 @@
 .review-entry-title { justify-content:space-between; }
 .review-entry-title time,.review-entries small { color:var(--muted); font-size:.82rem; }
 .review-entries p { margin:4px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
-#finding-review-dialog { width:min(460px,94vw); }
+#finding-review-dialog {width:min(460px,94vw);height:min(34rem,90dvh);padding:0;overflow:hidden}
+#finding-review-dialog[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+#finding-review-dialog > .dialog-head {margin:0;padding:10px 16px}
+#finding-review-form {min-height:0;overflow:auto;overscroll-behavior:contain;padding:4px 16px 16px;scrollbar-gutter:stable}
+.finding-review-footer {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-top:1px solid var(--line);background:var(--surface)}
+.finding-review-footer > .modal-page-tools {position:relative;inset:auto}
+#finding-review-save {min-height:44px}
 #finding-review-sources:not([hidden]) { display:grid; gap:5px; min-width:0; }
 #finding-review-rule:not([hidden]) {display:grid;gap:4px;min-width:0}
 #finding-review-rule select {width:100%;margin:0}
@@ -36,7 +42,6 @@
 .finding-history .review-entries li { padding:6px 0; }
 .finding-history .review-entry-title { font-size:.78rem; }
 @media(max-width:620px) {
-  #finding-review-dialog { max-height:90dvh; overflow:auto; }
   #finding-source-choice,.review-source-list button { min-height:44px; }
 }
 .reviewed-mark { display:inline-block; margin-inline-start:8px; color:var(--accent); font-weight:500; white-space:nowrap; }

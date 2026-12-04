@@ -89,7 +89,7 @@ function placeLauncher() {
     if (openTiming.textContent!==label) openTiming.textContent=label;
   } else timingAction=null;
   const docked=document.body.classList.contains('walk-docked');
-  const toolsParent=surface?.querySelector('.preview-footer,.chat-bottom') || surface || ((docked || openMenu()) && document.body);
+  const toolsParent=surface?.querySelector('[data-modal-tools-host],.preview-footer,.chat-bottom') || surface || ((docked || openMenu()) && document.body);
   if (toolsParent && modalTools.parentElement!==toolsParent) {
     pageTools.open=false;
     toolsParent.append(modalTools);

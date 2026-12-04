@@ -454,16 +454,16 @@
     <div id="receipt-mark-body"></div>
   </dialog>
   <dialog id="finding-review-dialog" aria-labelledby="finding-review-title">
+    <div class="dialog-head"><h2 id="finding-review-title"></h2><button type="button" data-close class="icon-button" aria-label="关闭"><i class="ui-glyph ic-x-lg" aria-hidden="true"></i></button></div>
     <form id="finding-review-form">
-      <div class="dialog-head"><h2 id="finding-review-title"></h2><button type="button" data-close class="icon-button" aria-label="关闭"><i class="ui-glyph ic-x-lg" aria-hidden="true"></i></button></div>
       <p id="finding-review-context" class="small"></p>
       <label>审计人员<input id="finding-reviewer" required maxlength="50" autocomplete="name"></label>
       <label><span id="finding-note-label">复核说明</span><textarea id="finding-note" required maxlength="2000" rows="3"></textarea></label>
       <div id="finding-review-rule" hidden></div>
       <div id="finding-review-sources" hidden></div>
       <p id="finding-review-error" role="alert" class="note" hidden></p>
-      <div class="actions"><button class="primary" type="submit" id="finding-review-save">保存记录</button></div>
     </form>
+    <div class="finding-review-footer" data-modal-tools-host><button class="primary" type="submit" form="finding-review-form" id="finding-review-save">保存记录</button></div>
   </dialog>
   <dialog id="review-dialog" aria-labelledby="review-title">
     <form id="review-form">

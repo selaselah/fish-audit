@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {selectPaperView,browserInput,inspect,openFeedback,size} from './review-screen.mjs';
+import {selectPaperView,browserInput,inspect,openFeedback,openPageTools,size} from './review-screen.mjs';
 
 const q=s=>'document.querySelector('+JSON.stringify(s)+')';
 export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
@@ -124,7 +124,35 @@ async function checkFindingReview(ctx,wid) {
   }
   const item='#chat-inspection [data-chat-finding="'+id+'"]';
   const pendingBefore=await evaluate('Number('+q('#chat-inspection [data-queue=pending] strong')+'.textContent)');
+  await evaluate(`(() => {
+    const original=window.fetch;
+    let resolve;
+    const held=new Promise(done=>{resolve=done;});
+    window.resumeReviewChoices=()=>{window.fetch=original;resolve();};
+    window.fetch=(url,options)=>{
+      const response=original(url,options),path=String(url);
+      return path.endsWith('/rules') || path.includes('/review-sources?')?response.then(async r=>{await held;return r;}):response;
+    };
+  })()`);
   await input.click(target);
+  await wait(q('#finding-review-dialog')+'.open && '+q('#finding-review-dialog #page-tools-toggle')+'?.getClientRects().length','review dialog controls before the optional sources finish');
+  const savePosition=()=>evaluate(q('#finding-review-save')+'.getBoundingClientRect().toJSON()');
+  const before=await savePosition();
+  await evaluate('resumeReviewChoices();delete window.resumeReviewChoices');
+  await wait(q('#finding-review-rule select')+' && !'+q('#finding-review-sources')+'.textContent.includes("正在读取")','actual rules and source choices finished loading');
+  const after=await savePosition();
+  assert.ok(Math.abs(after.y-before.y)<1 && Math.abs(after.x-before.x)<1,'save stays under the pointer while choices arrive: '+JSON.stringify([before,after]));
+  const width=await evaluate('innerWidth');
+  await openPageTools(ctx);
+  assert.ok(await evaluate(`(() => {
+    const tools=document.querySelector('#finding-review-dialog .page-tools-list').getBoundingClientRect();
+    const dialog=document.querySelector('#finding-review-dialog').getBoundingClientRect();
+    return tools.width>0 && tools.left>=dialog.left && tools.right<=dialog.right && tools.top>=dialog.top;
+  })()`),'the Debug menu fits in the review dialog');
+  await input.click(q('#page-tools-toggle'));
+  if(width<600) {
+    await size(ctx,390);await inspect(ctx,390,'#finding-review-dialog','payment-review-stable-actions');await size(ctx,width);
+  }
   await record('查阅原页后完成此项复核。');
   assert.equal(await evaluate(reviewed),true);
   assert.equal(await evaluate('Number('+q('#chat-inspection [data-queue=pending] strong')+'.textContent)'),pendingBefore-1);
