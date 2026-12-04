@@ -183,7 +183,8 @@ def json_body():
 
 def create_app(store, worker):
     app = Flask(__name__, static_folder=None)
-    app.config.update(MAX_CONTENT_LENGTH=MAX_CASE_BYTES + 256*1024, MAX_FORM_PARTS=MAX_FILES+7,
+    # Each retained or new file counts as one part. A local payment supplement has eight metadata fields.
+    app.config.update(MAX_CONTENT_LENGTH=MAX_CASE_BYTES + 256*1024, MAX_FORM_PARTS=MAX_FILES+8,
                       TRUSTED_HOSTS=["127.0.0.1", "localhost", "[::1]"])
     app.json.ensure_ascii = False
 

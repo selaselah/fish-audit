@@ -5,7 +5,7 @@ import json
 import unittest
 from uuid import uuid4
 
-from config import CaseError
+from config import CaseError, MAX_FILES
 from evidence import export_bundle
 from jobs import Worker
 from payment_receipt_marks import reconstruct
@@ -49,6 +49,24 @@ class ReturnPointsTests(unittest.TestCase):
                 'point_replies':json.dumps(replies,ensure_ascii=False)}
         return self.client.post('/api/cases/'+self.cid+'/supplements',data=values,content_type='multipart/form-data',
                                 headers={'Idempotency-Key':key or uuid4().hex})
+
+    def test_employee_can_attach_the_full_file_allowance_to_a_point_reply(self):
+        self.accepted_return()
+        original=self.store.documents(self.cid)[0]
+        content=(self.store.files/self.cid/original['id']/('original'+original['ext'])).read_bytes()
+        retained=['d01','d02','d03']
+        files=[(io.BytesIO(content),f'交付清单-{n}.pdf') for n in range(MAX_FILES-len(retained))]
+        last={'doc':f'd{MAX_FILES:02d}','sha256':original['sha256']}
+        reply={'entry':self.ids[0],'note':'核对最后一份清单。','attachment':last}
+        values={'title':'合成演练 · 完整交付资料','profile':self.bundle['report']['policy']['profile'],'rev':'1',
+                'submitter_name':'合成员工','submitter_department':'采购','note':'按要求补充明细。','retain':retained,
+                'files':files,'payment_request':json.dumps(self.bundle['report']['graph']['payment_request']),
+                'point_replies':json.dumps([reply])}
+        response=self.client.post('/api/cases/'+self.cid+'/supplements',data=values,content_type='multipart/form-data')
+        self.assertEqual(response.status_code,202,response.json)
+        child=self.store.detail(response.json['id'])
+        self.assertEqual(len(child['documents']),MAX_FILES)
+        self.assertEqual(child['supplement_of']['point_replies'],[reply])
 
     def test_signed_selection_is_ordered_and_excludes_uncited_neighbour_on_same_page(self):
         page=self.questions()
