@@ -15,6 +15,7 @@ from field_sources import FieldSources
 from invoice_identity import InvoiceIdentities
 import payment_expenses as expenses
 import payment_delivery_scope as delivery_scope
+import payment_fee_acceptance as fee_acceptance
 from payment_field_history import DIGEST, reading
 from payment_identity import PaymentIdentities, literal
 from payment_request import checksum
@@ -181,6 +182,25 @@ def only_scope_annexes(db,case_id,report,expense,units):
     return True
 
 
+def known_payment_attachments(db,case_id,report,expense,units):
+    graph=report["graph"]
+    unclassified=set(units)
+    receipt=next((f["fee_acceptance"] for f in report["findings"] if f["rule"]=="F14" and f["fee_acceptance"]["expense"]==expense),{})
+    docs={d["id"]:d for d in graph["documents"]}
+    for unit in unclassified.intersection(receipt.get("receipts",())):
+        pages=[p for p in graph[fee_acceptance.KEY]["pages"] if p["unit"]==unit]
+        doc=docs.get(unit,{})
+        if doc.get("ext")!=".pdf" or doc["pages"]!=1 or not fee_acceptance.printed_receipt(delivery_scope.Material(unit,pages)):
+            return False
+        stored=db.execute("SELECT text FROM pages WHERE case_id=? AND doc=? AND number=1",(case_id,unit)).fetchone()
+        if not stored or [s for s in stored[0].splitlines() if s.strip()]!=[s["quote"] for s in pages[0]["lines"]]:
+            raise inconsistent()
+        if any(re.search(r"发票|票号|票据|收据|税额|税率|价税|含税金额|invoice|[0-9]{8}|[*•●■□…]",s["quote"],re.I) for s in pages[0]["lines"]):
+            return False
+        unclassified.remove(unit)
+    return not unclassified or only_scope_annexes(db,case_id,report,expense,unclassified)
+
+
 def resolve(store, case_id, rev, params):
     if (set(params) != PARAMS or not all(isinstance(v, str) for v in params.values())
             or not DIGEST.fullmatch(params["basis"]) or not EXPENSE.fullmatch(params["expense"])
@@ -211,7 +231,7 @@ def resolve(store, case_id, rev, params):
         kinds = {unit for group in graph["documents_by_kind"].values() for unit in group}
         unknown={d["id"] for d in graph.get("audit_documents",graph["documents"])}-kinds
         if (any(g.get("quality") in {"section_unresolved","uncovered_title"} for g in graph.get("gaps", ()))
-                or unknown and not only_scope_annexes(db,case_id,report,params["expense"],unknown)):
+                or unknown and not known_payment_attachments(db,case_id,report,params["expense"],unknown)):
             return manual("本版含待辨认的附件或合订页，请先核对原件归属。")
         if not pages or any(not p["readable"] or nodes[f'{p["doc"]}/p{p["page"]}'].get("clause_text_only") is not True for p in pages):
             return manual("本版发票含未定位或需看图的页面，请到附件逐页核对。")
@@ -274,7 +294,7 @@ def resolve(store, case_id, rev, params):
     with store.connect() as db:
         db.execute("BEGIN")
         if unknown:
-            if not only_scope_annexes(db,case_id,report,params["expense"],unknown):
+            if not known_payment_attachments(db,case_id,report,params["expense"],unknown):
                 raise inconsistent()
             try:
                 docs,pin=store.period_signoff_inputs(db,case_id,rev,report,lambda d:(folder/d["id"]/("original"+d["ext"])).read_bytes())

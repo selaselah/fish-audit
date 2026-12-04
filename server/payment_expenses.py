@@ -13,7 +13,7 @@ RULES = {
     "F09": ("费用行含税金额", "将本次填报金额与唯一对应的发票项目人民币含税金额逐分比较。少付须核实分期或部分付款。"),
 }
 INVOICE_RULES = {"F08", "F09", "F12"}
-DIRECT = INVOICE_RULES | {"F10", "F13"}
+DIRECT = INVOICE_RULES | {"F10", "F13", "F14"}
 SOURCE_KEY = "payment_expense_sources"
 FORMAT = "invoice-expense-lines/1"
 LABELS = {"invoice_id": {"发票号码", "发票号", "票号", "数电票号码"},

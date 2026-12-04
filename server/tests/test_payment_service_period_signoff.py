@@ -282,13 +282,13 @@ class ServicePeriodSignoffTests(unittest.TestCase):
             self.assertEqual(fake["status"],"ok")
             report["result"] = conclusion(report["findings"])
             period.verify(graph,report["findings"],report["policy"]["version"],read_text=lambda d,n:texts[d,n])
-        with self.assertRaisesRegex(ValueError,"费用服务期的原页"):
+        with self.assertRaisesRegex(ValueError,"费用服务期的原页|逐项验收的引文"):
             verify(repack(archive,hide_scan),True)
         hide_scan(None,paper,None)
         data = encode(paper)
         with self.store.connect(True) as db:
             db.execute("UPDATE reports SET content=?,hash=? WHERE case_id=? AND rev=1",(data,sha(data.encode()),self.case))
-        with self.assertRaisesRegex(CaseError,"费用服务期的原页"):
+        with self.assertRaisesRegex(CaseError,"费用服务期的原页|逐项验收的引文"):
             self.sign(1,"return")
 
     def test_removing_a_native_renewal_line_from_both_page_text_and_ledger_fails_original_replay(self):

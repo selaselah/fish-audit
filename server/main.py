@@ -235,6 +235,18 @@ def create_app(store, worker):
 
     def verify_revision_source(case_id, node_id, checksum):
         revisions = request.args.getlist("rev")
+        if "return_rev" in request.args or "return_line" in request.args:
+            if (set(request.args)!={"return_rev","return_line"} or not all(len(request.args.getlist(k))==1 and
+                    re.fullmatch(r"[1-9][0-9]{0,7}",request.args[k]) for k in request.args)):
+                raise CaseError("请选择已退回费用所引的原页。",400)
+            with store.connect() as db:
+                db.execute("BEGIN")
+                _,signed=store.signed_version(db,case_id,int(request.args["return_rev"]))
+            proofs=(signed.get("return_target") or {}).get("sources",[])
+            if not any(f"{s['doc']}/p{s['page']}"==node_id and s["page_sha256"]==checksum
+                       and s["line"]==int(request.args["return_line"]) for s in proofs):
+                raise CaseError("退回意见未引用此处原文。",404)
+            return
         if not revisions:
             return
         if g.role == "employee":
@@ -344,15 +356,16 @@ def create_app(store, worker):
                     or any(not re.fullmatch(pattern,request.args[k]) for k,pattern in valid.items())):
                 raise CaseError("请选择该版日期检查所引的原件页和行。",400)
             args.update(request.args.to_dict())
-        if {"expense","expense_rule"}.intersection(request.args) or request.args.get("walkraw","").startswith(("expense-item/","delivery-scope/")):
+        if {"expense","expense_rule"}.intersection(request.args) or request.args.get("walkraw","").startswith(("expense-item/","delivery-scope/","fee-acceptance/")):
             fee = EXPENSE_ID.fullmatch(request.args.get("expense",""))
-            raw = re.fullmatch(r"(?:expense-item|delivery-scope)/(d[0-9]{2,8})/p([1-9][0-9]{0,7})/l([1-9][0-9]{0,7})",request.args.get("walkraw",""))
+            raw = re.fullmatch(r"(?:expense-item|delivery-scope|fee-acceptance)/(d[0-9]{2,8})/p([1-9][0-9]{0,7})/l([1-9][0-9]{0,7})",request.args.get("walkraw",""))
             keys = {"rev","payrow","expense","walkdoc","walkpage","walkline","walkraw"}
             if (not fee or fee[1]!=args.get("payrow") or not raw or not keys.issubset(request.args)
                     or set(request.args)-keys-{"walktab","expense_rule"} or request.args.get("walktab","report")!="report"
                     or any(len(request.args.getlist(k))!=1 for k in request.args)
                     or raw.groups()!=tuple(request.args[k] for k in ("walkdoc","walkpage","walkline"))
                     or request.args.get("walkraw","").startswith("delivery-scope/")!=request.args.get("expense_rule","").startswith("F13-")
+                    or request.args.get("walkraw","").startswith("fee-acceptance/")!=request.args.get("expense_rule","").startswith("F14-")
                     or "expense_rule" in request.args and not EXPENSE_RULE.fullmatch(request.args["expense_rule"])):
                 raise CaseError("请选择同版付款费用所引的发票页和行。",400)
             args.update(request.args.to_dict())
@@ -656,7 +669,8 @@ def create_app(store, worker):
         rows=payment_rows.locations(bundle["report"])
         originals=payment_review_sources.Originals(bundle["report"],rows)
         delivery={f["id"]:originals.expense(f["delivery_scope"]["expense"],f) for f in bundle["report"]["findings"] if f["rule"]=="F13"}
-        return jsonify(**bundle,payment_rows=rows,expense_review=originals.expense_review,delivery_sources=delivery)
+        acceptance={f["id"]:originals.expense(f["fee_acceptance"]["expense"],f) for f in bundle["report"]["findings"] if f["rule"]=="F14"}
+        return jsonify(**bundle,payment_rows=rows,expense_review=originals.expense_review,delivery_sources=delivery,acceptance_sources=acceptance)
 
     @business.get("/cases/<case_id>/reports/<int:rev>/inspection-report")
     def inspection_report(case_id,rev):
@@ -860,7 +874,7 @@ def create_app(store, worker):
         if decision not in choices:
             raise CaseError("无效的核验决定。", 400)
         store.review(case_id, revision, reviewer, note, decision, facts, g.actor and g.actor["id"],
-                     visibility=data.get("reference_visibility"))
+                     visibility=data.get("reference_visibility"), target=data.get("return_target"))
         worker.wakeup.set()
         return jsonify(id=case_id), 202 if facts is not None else 200
 

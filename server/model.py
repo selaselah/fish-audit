@@ -15,6 +15,7 @@ import measurement_spacing
 import inspection_coverage
 import payment_execution
 import payment_delivery_scope
+import payment_fee_acceptance
 import signer_timing
 from performance import FIELD_NAMES as PERFORMANCE_FIELDS, compute as performance_checks
 from policy import MAPPING, SOURCES
@@ -98,6 +99,7 @@ unit 单独抄明示的金额单位（如“金额单位：元”），value 抄
 合同约定设备型号和实际验收、复验的实收型号分别逐行抄为 equipment_model。区分型号、品名与逐台序列号，完整保留大小写、分隔符、遮盖、替代型号及批准说明。
 设备换货交接单标题用 equipment_exchange。分别抄录交接单号 exchange_number、退回及换入型号 exchange_old_model / exchange_new_model、退回及换入机身编号清单 exchange_old_serials / exchange_new_serials、实际交接日期 exchange_on、交接状态 exchange_status。交接单引用的原验收单号用 original_acceptance。复验单引用的换货交接单号用 exchange_number，初验或复验所列实收设备编号用 delivered_serials。分别抄录当页采购方、供应方实际签章，不据签字栏推断完成交接。
 合同中各批交付明细逐行归 delivery_batch，保留批序、数量、单位及逐台设备编号。分批独立验收付款及是否另作终验的条款归 batch_clause。各批共同适用或某一批单独适用的验收人约定逐行归 acceptance_signing_clause，保留批次、姓名及共同签认要求。该批原件上每人的实际签认另归 acceptance_signer。验收报告明确的本批范围归 acceptance_scope，验收设备编号或序列号归 delivered_serials，验收单自己的编号归 acceptance_number。同一文件可含多份验收、整改和复验原件。逐页保留本页标题，区分验收单自己的编号、复验自己的编号、被引用的原验收单号和所附批次单号。抄录本页验收范围、日期、签字及续页标记，保留限定、尾号和字符间隔。
+服务验收单的原页标题单独列一条 acceptance。逐项验收表保留每一行的项目与该项结论，引文逐字覆盖同一原行。验收人员姓名、签认情况与实际日期各抄原栏，不把本行结论推广给同单其他项目。
 总验收单明列的全部交付终验范围归 acceptance_scope。原页列出“所附批次验收单号”等引用栏时，将完整一行录为 batch_receipt_refs，保留各个单号、字符间隔与分隔符。终验单自己的编号归 acceptance_number。仅抄录本页，不从其他单据、文件名、设备编号或金额补写引用。
 合同同时规定分批签认人和另行终验的签认人时，每条原行分别归 acceptance_signing_clause，逐字保留“第几批”“各批”“终验”及共同签字的范围。总单每个实际签字栏各记一条 acceptance_signer，保留代签、岗位或签字待辨的记载。其他单据上的签字仅属于各自原页。
 合同付款总约定用 payment_term，分列的各期文字逐行用 payment_stage，quote 从“第一期”“首付款”等行首抄到末尾，value 保留整期条件、比例、期限及例外。单行有多期应保留整行。回单所列款项用途/对应期次用 payment_designation，不从金额反推。回单明列的“付款依据验收单号”等引用原栏用 payment_acceptance_ref，逐字保留完整编号和符号。验收原件自身的编号用 acceptance_number。单列付款期限、最迟付款日、指定期次付款时限用 payment_deadline，保留触发事件、自然日或工作日口径、节假日及调休约定、到账或支付措辞。期限与比例同列只抄作一条 payment_stage，切勿推算或补写日期。
@@ -354,6 +356,8 @@ def audit_graph(graph, controls):
             procedure["joint_acceptance_timing"] = timing
         if requirement := finding.get("final_signature_condition"):
             procedure["final_signature_condition"] = requirement
+        if acceptance := finding.get("fee_acceptance"):
+            procedure["fee_acceptance"]=acceptance
         if scope := finding.get("delivery_scope"):
             procedure["delivery_scope"] = {k:v for k,v in scope.items() if k!="invoice"}
             invoice=scope["invoice"]
@@ -431,6 +435,10 @@ def audit_graph(graph, controls):
     if scope_refs:
         packet["delivery_scope_lines"] = {ref:line["quote"] for page in graph[payment_delivery_scope.KEY]["pages"]
                                           for line in page["lines"] if (ref:=payment_delivery_scope.line_key(page,line)) in scope_refs}
+    receipt_refs = {ref for f in controls if (item:=f.get("fee_acceptance")) for ref in (*item["lines"],*item["bindings"])}
+    if receipt_refs:
+        packet["fee_acceptance_lines"] = {ref:line["quote"] for page in graph[payment_fee_acceptance.KEY]["pages"]
+                                           for line in page["lines"] if (ref:=payment_fee_acceptance.line_key(page,line)) in receipt_refs}
     if signing := expert_rows(graph,controls):
         packet["contract_signing_requirements"] = signing
     if returned := payment_execution.return_evidence(graph,controls):

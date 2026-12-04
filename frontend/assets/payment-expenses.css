@@ -122,3 +122,15 @@ dialog.invoice-number-editing { width:min(920px,96vw); }
 .delivery-scope-source blockquote {margin:0;border:0;padding:0;font-size:.85rem;line-height:1.55}
 .delivery-scope-card summary {cursor:pointer;font-size:.8rem}
 .delivery-scope-card > .text-button {justify-self:start}
+
+.return-target,.return-target-head {min-width:0}
+.return-target {display:grid;gap:.45rem;margin:.65rem 0;padding:.75rem;border:1px solid var(--line,#d8dce4);border-radius:8px;background:var(--surface,#fff);overflow-wrap:anywhere}
+.return-target-head {display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+.return-version {display:grid;gap:.2rem;padding-block:.25rem;min-width:0}
+.return-version .source-jump {font-size:.78rem;justify-self:start}
+.return-target :is(p,blockquote,figure) {margin:0}
+.return-target blockquote {padding:.3rem .6rem;border-inline-start:2px solid #8294bc}
+.return-source summary {cursor:pointer}
+.return-source-image {position:relative;max-width:35rem}
+.return-source-image img {display:block;width:100%;height:auto}
+.return-source-image span {position:absolute;background:rgb(245 182 65 / .25);outline:1px solid #986723;pointer-events:none}

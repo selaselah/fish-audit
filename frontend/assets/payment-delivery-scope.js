@@ -2,6 +2,15 @@
 const PaymentDeliveryScope=(()=>{
   const states={included:'已列入',excluded:'明确排除',conflict:'条款冲突',unclear:'范围待核',unlisted:'未列明',unresolved:'待补证'};
   const keys=['rev','payrow','expense','expense_rule','walktab','walkdoc','walkpage','walkline','walkraw'];
+  function evidence(ctx,owner,finding,s) {
+    const params=new URLSearchParams({rev:ctx.bundle.rev,payrow:owner.group.row,expense:owner.fee.key,expense_rule:finding.id,
+      walktab:'report',walkdoc:s.doc,walkpage:s.page,walkline:s.line,walkraw:s.ref});
+    const link=Team.paperLink('第 '+s.page+' 页 · '+s.line+' 行',ctx.id,'text-button',params);
+    link.dataset.scopeSource=s.ref;link.setAttribute('aria-haspopup','dialog');
+    link.setAttribute('aria-label',s.name+' · '+s.label+' · 第 '+s.page+' 页第 '+s.line+' 行');
+    return box('delivery-scope-source',box('delivery-scope-location',el('span',s.label),link),
+      el('blockquote',s.quote),el('small',s.name));
+  }
   function comparison(ctx,finding) {
     const owner=PaymentInspection.findingExpense(ctx.bundle,finding),meta=finding.delivery_scope;
     if(!owner || meta?.expense!==owner.fee.key) return [];
@@ -12,21 +21,13 @@ const PaymentDeliveryScope=(()=>{
     const status=el('span',states[meta.state] || '待核对','delivery-scope-state');
     status.dataset.status=finding.status;
     pane.append(box('delivery-scope-head',el('strong',owner.fee.description),status));
-    function evidence(s) {
-      const params=new URLSearchParams({rev:ctx.bundle.rev,payrow:owner.group.row,expense:owner.fee.key,expense_rule:finding.id,
-        walktab:'report',walkdoc:s.doc,walkpage:s.page,walkline:s.line,walkraw:s.ref});
-      const link=Team.paperLink('第 '+s.page+' 页 · '+s.line+' 行',ctx.id,'text-button',params);
-      link.dataset.scopeSource=s.ref;link.setAttribute('aria-haspopup','dialog');
-      link.setAttribute('aria-label',s.name+' · '+s.label+' · 第 '+s.page+' 页第 '+s.line+' 行');
-      return box('delivery-scope-source',box('delivery-scope-location',el('span',s.label),link),
-        el('blockquote',s.quote),el('small',s.name));
-    }
-    for(const s of sources.filter(s=>s.section==='invoice')) pane.append(evidence(s));
+    const original=s=>evidence(ctx,owner,finding,s);
+    for(const s of sources.filter(s=>s.section==='invoice')) pane.append(original(s));
     const clauses=sources.filter(s=>s.section==='clause');
-    for(const s of clauses.slice(0,2)) pane.append(evidence(s));
+    for(const s of clauses.slice(0,2)) pane.append(original(s));
     function extra(label,items) {
       if(!items.length) return;
-      const details=el('details');details.append(el('summary',label+' · '+items.length+' 行'),...items.map(evidence));
+      const details=el('details');details.append(el('summary',label+' · '+items.length+' 行'),...items.map(original));
       pane.append(details);
     }
     extra('更多条款',clauses.slice(2));
@@ -43,25 +44,54 @@ const PaymentDeliveryScope=(()=>{
           const positions=clauses.slice(0,2).map(s=>'《'+s.name+'》第 '+s.page+' 页第 '+s.line+' 行'+
             (s.quote.length<=120?'「'+s.quote+'」':''));
           const note=[owner.group.name+'「'+owner.fee.description+'」。',...positions,request[meta.state] || finding.detail];
-          draftSupplement(note.join(' '));
+          draftSupplement(note.join(' '),finding);
         }
       },'text-button'));
     }
     return [pane];
   }
+  function receipt(ctx,finding) {
+    const owner=PaymentInspection.findingExpense(ctx.bundle,finding),meta=finding.fee_acceptance;
+    if(!owner || meta?.expense!==owner.fee.key) return [];
+    const sources=ctx.bundle.acceptance_sources?.[finding.id] || [];
+    const states={accepted:'终验已核实',failed:'记载不合格',partial:'验收有限定',confirmation:'签认待复核',delivery:'已记载交付',
+      conflict:'记录待对照',absent:'待补验收单',ambiguous:'同名费用待区分',identity:'合同归属待核',unclear:'验收待核'};
+    const pane=el('section','','delivery-scope-card');pane.dataset.receiptFinding=finding.id;
+    pane.setAttribute('aria-label','本项费用的验收原件');
+    const status=el('span',states[meta.state] || '待核对','delivery-scope-state');status.dataset.status=finding.status;
+    pane.append(box('delivery-scope-head',el('strong',owner.fee.description),status));
+    const main=sources.filter(s=>!['binding','number'].includes(s.section));
+    for(const s of main.slice(0,7)) pane.append(evidence(ctx,owner,finding,s));
+    const more=main.slice(7);
+    if(more.length) pane.append(lazyFold('更多验收原行 · '+more.length,()=>more.map(s=>evidence(ctx,owner,finding,s))));
+    const ids=sources.filter(s=>['binding','number'].includes(s.section));
+    if(ids.length) pane.append(lazyFold('核对验收单号和双方 · '+meta.receipts.length+' 份',()=>ids.map(s=>evidence(ctx,owner,finding,s))));
+    if(finding.status!=='ok' && canReviewCurrentPaper()) pane.append(action('请员工补充本项验收材料',()=>{
+      if(state.bundle!==ctx.bundle || !canReviewCurrentPaper()) return;
+      const quoted=main.filter(s=>['subject','result','note','stage'].includes(s.section)).slice(0,3);
+      const locations=quoted.map(s=>'《'+s.name+'》第 '+s.page+' 页第 '+s.line+' 行'+(s.quote.length<=100?'「'+s.quote+'」':''));
+      const request={failed:'请补交本项目整改和复验结果。',partial:'请补交剩余项目的交付、整改及最终验收记录。',
+        confirmation:'请补交注明实际验收日期和签认人的正式验收单。',delivery:'请补充本项服务的验收标准、验收结论和签认原件。',conflict:'请说明适用的验收版本，并补交对应原件。'};
+      draftSupplement([owner.group.name+'「'+owner.fee.description+'」。',...locations,request[meta.state] ||
+        '请补交注明本项费用、合同号、验收结论、日期和签认人的验收单。'].join(' '),finding);
+    },'text-button'));
+    return [pane];
+  }
   function locate(bundle,params) {
     if(!bundle || params.size!==keys.length || keys.some(k=>params.getAll(k).length!==1) ||
        params.get('rev')!==String(bundle.rev) || params.get('walktab')!=='report') return null;
-    const finding=bundle.report.findings.find(f=>f.id===params.get('expense_rule') && f.rule==='F13');
+    const finding=bundle.report.findings.find(f=>f.id===params.get('expense_rule') && ['F13','F14'].includes(f.rule));
     const owner=finding && PaymentInspection.findingExpense(bundle,finding);
     if(!owner || owner.fee.key!==params.get('expense') || owner.group.row!==params.get('payrow')) return null;
-    const s=bundle.delivery_sources?.[finding.id]?.find(s=>s.ref===params.get('walkraw') && s.expense===owner.fee.key &&
+    const receipt=finding.rule==='F14',prefix=receipt?'fee-acceptance':'delivery-scope';
+    const index=receipt?bundle.acceptance_sources:bundle.delivery_sources;
+    const s=index?.[finding.id]?.find(s=>s.ref===params.get('walkraw') && s.expense===owner.fee.key &&
       s.payrow===owner.group.row && s.doc===params.get('walkdoc') && String(s.page)===params.get('walkpage') && String(s.line)===params.get('walkline'));
-    if(!s || !s.rects?.length || s.ref!=='delivery-scope/'+s.doc+'/p'+s.page+'/l'+s.line) return null;
+    if(!s || !s.rects?.length || s.ref!==prefix+'/'+s.doc+'/p'+s.page+'/l'+s.line) return null;
     const graph=bundle.report.graph,doc=graph.documents.find(d=>d.id===s.doc && d.sha256===s.source_sha256);
     const ref=s.doc+'/p'+s.page,node=graph.nodes.find(n=>n.id===ref && n.type==='page' && n.layer==='text');
     if(!doc || !node || node.sha256!==s.page_sha256 || node.text_sha256!==s.text_sha256 || !finding.evidence.includes(ref)) return null;
-    return {finding,source:{...s,doc,rawLine:s.line,quality:'delivery_scope_line',expense_rule:finding.id,option:s.label+' · 第 '+s.line+' 行'}};
+    return {finding,source:{...s,doc,rawLine:s.line,quality:receipt?'fee_acceptance_line':'delivery_scope_line',expense_rule:finding.id,option:s.label+' · 第 '+s.line+' 行'}};
   }
   function follow(bundle,params) {
     if(state.openedCitation===location.hash) return;
@@ -77,5 +107,5 @@ const PaymentDeliveryScope=(()=>{
       if(message) {message.textContent='这版费用检查未引用所选的原件位置。';message.hidden=false;}
     }
   }
-  return {comparison,locate,follow};
+  return {comparison,receipt,locate,follow};
 })();

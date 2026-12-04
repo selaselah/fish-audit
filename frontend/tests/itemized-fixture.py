@@ -8,6 +8,7 @@ import sys
 import time
 
 root=Path(__file__).resolve().parents[2]
+os.environ.setdefault("OPENAI_API_KEY","offline-regression")
 sys.path[:0]=[str(root/"server"),str(root/"docs"/"samples")]
 from itemized_payment import generate, TITLE, REFERENCE, INVOICE
 from generate import BUYER, SELLER, draw_pdf_page, embedded_font
@@ -29,7 +30,11 @@ service_period="--service-period" in sys.argv
 fee_category="--fee-category" in sys.argv
 invoice_number="--invoice-number-review" in sys.argv
 delivery_scope="--delivery-scope" in sys.argv
-if delivery_scope:
+fee_acceptance="--fee-acceptance" in sys.argv
+if fee_acceptance:
+    from fee_acceptance_fixture import configure,browser_intake
+    configure(documents)
+elif delivery_scope:
     from delivery_scope_fixture import configure, browser_intake
     configure(documents)
 elif service_period:
@@ -40,7 +45,13 @@ elif planned_date:
     add_contracts(documents)
 
 def extract(page):
-    kind,title,items=documents[page.parent.name]
+    key=page.parent.name
+    if fee_acceptance:
+        import pypdfium2
+        with pypdfium2.PdfDocument(page.parent/"original.pdf") as source:
+            if "YS-FW-013" in source[0].get_textpage().get_text_bounded():
+                key="d04"
+    kind,title,items=documents[key]
     readings=[(kind,title,title),*((field,value,label+"："+value) for field,label,value in items)]
     facts=[{"field":k,"value":v,"quote":q,"region":"top"} for k,v,q in readings]
     if corrections or invoice_number:
@@ -66,7 +77,7 @@ worker=Worker(store,extract,audit)
 app=create_app(store,worker)
 if "--serve" in sys.argv:
     from waitress import serve
-    assert (corrections or service_period or planned_date or fee_category or invoice_number or delivery_scope) and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
+    assert (corrections or service_period or planned_date or fee_category or invoice_number or delivery_scope or fee_acceptance) and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
     worker.start()
     serve(app,host="127.0.0.1",port=int(os.environ["PORT"]))
     raise SystemExit
@@ -116,7 +127,7 @@ if fee_category or invoice_number:
     req["total"]="5380.00"
     print(json.dumps({"workspace":workspace,"request":req,"files":[str(path.resolve())],"title":"合成演练 · PPR003 同票设备与安装费用类别"}))
     raise SystemExit
-if service_period or planned_date or delivery_scope:
+if service_period or planned_date or delivery_scope or fee_acceptance:
     print(json.dumps({"workspace":workspace,**browser_intake(req,path,documents)}))
     raise SystemExit
 files=[(BytesIO(path.read_bytes()),path.name)]
@@ -142,7 +153,7 @@ if corrections:
     rerun=client.post(prefix+"/cases/"+cid+"/amend",headers=review_headers,json={"rev":1,"doc":invoice["doc"],"page":1,"target":invoice["id"],
                       "field":"invoice_id","value":INVOICE,"quote":"发票号码："+INVOICE,"region":"top","reviewer":"演练财务陈珂","note":"核对发票原行，原识别多录一位零。"})
 else:
-    assert [l["result"]["verdict"] for l in result["expense_review"]["groups"][0]["lines"]]==["pass","reject"],result["expense_review"]
+    assert [l["result"]["verdict"] for l in result["expense_review"]["groups"][0]["lines"]]==["review","reject"],result["expense_review"]
     rerun=client.post(prefix+"/cases/"+cid+"/rerun",headers=review_headers,json={"rev":1})
 assert rerun.status_code==202,rerun.json
 worker.run(store.claim())

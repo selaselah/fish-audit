@@ -462,6 +462,8 @@ const PaymentChat = (() => {
       }
     }
     const content=box('quality-content');
+    const returned=bundle?.report?.supplement?.expense_followup;
+    if(returned && (!fee && !rowScope || fee && returned.current?.expense===fee.fee.key)) content.append(expenseFollowup(bundle.report,bundle.rev));
     if(payment) {
       const change=section=>{
         Object.assign(view,{section,status:'',filter:'',limit:12});

@@ -17,6 +17,9 @@ RULE = re.compile(r"(?:manual-[a-f0-9]{32}|[A-Z][0-9]{2})")
 
 
 def install(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS expense_return_targets (
+        case_id TEXT NOT NULL, rev INTEGER NOT NULL, target TEXT NOT NULL, signature TEXT NOT NULL,
+        PRIMARY KEY(case_id,rev), FOREIGN KEY(case_id,rev) REFERENCES signoffs(case_id,rev))""")
     db.execute("""CREATE TABLE IF NOT EXISTS payment_review_entries (
         seq INTEGER PRIMARY KEY, case_id TEXT NOT NULL, rev INTEGER NOT NULL, report_hash TEXT NOT NULL,
         request_key TEXT NOT NULL, finding TEXT NOT NULL, action TEXT NOT NULL CHECK(action IN ('review','reopen','note')),
@@ -185,7 +188,11 @@ def archive(db, case_id, rev, fingerprint):
     entries=public_entries(db,case_id,rows)
     for entry in entries:
         del entry["report_hash"]
-    return {"case_id":case_id,"rev":rev,"sha256":fingerprint,"entries":entries}
+    log={"case_id":case_id,"rev":rev,"sha256":fingerprint,"entries":entries}
+    target=db.execute("SELECT target FROM expense_return_targets WHERE case_id=? AND rev=?",(case_id,rev)).fetchone()
+    if target:
+        log["return_target_sha256"]=hashlib.sha256(target["target"].encode()).hexdigest()
+    return log
 
 
 def verify_archive(log, report, rev, fingerprint, *, approved=False, read_text=None, workspace=None):

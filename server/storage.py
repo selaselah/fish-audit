@@ -76,7 +76,7 @@ from contract_changes import verify_sources as verify_addendum_sources
 from delegation import verify_sources as verify_delegation_sources
 from peer_review import different_reviewers, review_record, valid_findings, verify_review
 from payment_reference import FORMAT as PAYMENT_REFERENCE_FORMAT, SUPPORTED as REFERENCE_FORMATS
-from supplements import compare_return
+from supplements import compare_return, return_target, verify_target
 from work_progress import checkpoints, install as install_progress, set_activity
 from workbench import prepare_index, project
 import payment_request as payment_instructions
@@ -86,6 +86,7 @@ import payment_review_sources
 import payment_expense_period
 import payment_service_period
 import payment_delivery_scope
+import payment_fee_acceptance
 import payment_planned_date
 from evidence import has_contract_dates, verify_contract_dates
 
@@ -754,6 +755,15 @@ class Store:
             if hashlib.sha256(encode(log).encode()).hexdigest()!=review_hash:
                 raise CaseError("逐项复核记录与签收时的摘要不符。",409)
             signoff["review_log_hash"]=review_hash
+        target=db.execute("SELECT target,signature FROM expense_return_targets WHERE case_id=? AND rev=?",(case_id,revision)).fetchone()
+        if target:
+            signoff["return_target"]=json.loads(target["target"])
+            try:
+                verify_target(report,checksum,signoff)
+                if source_hashes(content,signoff)[1]!=target["signature"]:
+                    raise ValueError("退回费用与签收时的摘要不一致。")
+            except (ValueError,KeyError,TypeError) as error:
+                raise CaseError(str(error),409) from error
         try:
             validate_invoice_approval(report,checksum,signoff,checked.encode() if checked is not None else None)
         except (KeyError,TypeError,ValueError) as exc:
@@ -905,7 +915,7 @@ class Store:
                 try:
                     period_docs, period_hash = self.period_signoff_inputs(db,case_id,revision,paper,read_original)
                 except (ValueError,OSError,KeyError,TypeError,CaseError) as error:
-                    subject = "费用服务期、类别或交付范围" if payment_delivery_scope.KEY in graph else "费用类别" if payment_categories.KEY in graph else "费用服务期或计划付款日"
+                    subject = "费用服务期、类别、交付范围或逐项验收" if payment_delivery_scope.KEY in graph else "费用类别" if payment_categories.KEY in graph else "费用服务期或计划付款日"
                     raise CaseError(f"签收前核对{subject}失败。{error}",409) from error
                 if decision != "approve":
                     fields = [f["id"] for f in graph["facts"] if f["doc"] in period_docs]
@@ -1003,7 +1013,7 @@ class Store:
                 if expense_docs:
                     checks.extend(f for f in paper["findings"] if f["rule"]=="F06")
                 if active:
-                    checks.extend(f for f in paper["findings"] if f["rule"] in ("F10","F11","F13"))
+                    checks.extend(f for f in paper["findings"] if f["rule"] in ("F10","F11","F13","F14"))
                 checks.extend(f for f in paper["findings"] if f.get("delegations") and f not in full_page_checks)
                 packets = graph.get("receipt_packet_sources",{}).get("packets",[])
                 timing_pages = graph.get("reinspection_wait_sources", {}).get("pages", [])
@@ -1250,7 +1260,7 @@ class Store:
         multi_transfers = any(f.get("stage_payments") for f in paper["findings"])
         packets_checked = bool(graph.get("receipt_packet_sources",{}).get("packets")) and any(f["rule"]=="H02" for f in paper["findings"])
         expense_checked=bool(graph.get(payment_expense_period.KEY,{}).get("pages"))
-        period_checked = any(m.KEY in graph for m in (payment_service_period,payment_planned_date,payment_delivery_scope))
+        period_checked = any(m.KEY in graph for m in (payment_service_period,payment_planned_date,payment_delivery_scope,payment_fee_acceptance))
         if graph.get("profile")!=BANK and (period_checked or expense_checked or contract_comments_checked or comments_checked or folios_checked or changed or named_acceptance or chronology or batches or packets_checked or multi_transfers or invoice_terms_checked or guarantee_checked or model_checked or inspection_checked or bank_sources_checked or purpose_checked or execution_checked or effect_checked or warranty_checked or windows_checked or reservations_checked or any(f.get("delegations") for f in paper["findings"])):
             if not payment_sources or len(payment_sources)!=1:
                 raise CaseError("签收前需重新核对合同及所据履约附件原件。",409)
@@ -1260,6 +1270,8 @@ class Store:
             if period_checked and not isinstance(source,ContractDateSources):
                 raise CaseError("签收前需重新核对费用服务期所据的合同原页。",409)
             source.guard(db)
+            if any(f["rule"]=="F14" for f in paper["findings"]):
+                event(db,case_id,"fee_acceptance_sources",f"签收前核对 R{revision} 本次费用的验收项目、签认和所引原页。")
             if payment_delivery_scope.KEY in graph:
                 event(db,case_id,"delivery_scope_sources",f"签收前核对 R{revision} 各项费用的发票原行、合同及交付范围附件。")
             if payment_planned_date.KEY in graph:
@@ -1380,7 +1392,10 @@ class Store:
             if not isinstance(source,ContractDateSources):
                 raise CaseError("签收前需重新核对费用服务期所据的合同原页。",409)
             source.guard(db)
-            markers=json.loads(row["content"])["graph"]
+            paper=json.loads(row["content"])
+            markers=paper["graph"]
+            if any(f["rule"]=="F14" for f in paper["findings"]):
+                event(db,case_id,"fee_acceptance_sources",f"签收前核对 R{source_rev} 本次费用的验收项目、签认和所引原页。")
             if payment_delivery_scope.KEY in markers:
                 event(db,case_id,"delivery_scope_sources",f"签收前核对 R{source_rev} 各项费用的发票原行、合同及交付范围附件。")
             if payment_planned_date.KEY in markers:
@@ -1500,6 +1515,10 @@ class Store:
                     del decision["invoice_check_hash"]
                 if not decision["review_log_hash"] or owner is not None:
                     del decision["review_log_hash"]
+                if row["decision"]=="return" and row["review_log_hash"]:
+                    _,signed=self.signed_version(db,case_id,row["rev"])
+                    if "return_target" in signed:
+                        decision["return_target"]=signed["return_target"]
                 detail["decisions"].append(decision)
             if with_actions:
                 detail["attestations"] = [source_row(row) for row in db.execute("""SELECT seq,rev,fact,decision,reviewer,actor,note,time,source_check
@@ -1598,7 +1617,9 @@ class Store:
             event(db, case_id, "attestation", f"{reviewer} 新增了原页 {doc}/p{page} 的核验记录。")
             return target
 
-    def review(self, case_id, revision, reviewer, note, decision, fact_ids=None, actor=None, *, visibility=None):
+    def review(self, case_id, revision, reviewer, note, decision, fact_ids=None, actor=None, *, visibility=None, target=None):
+        if target is not None and (decision!="return" or fact_ids is not None):
+            raise CaseError("只有退回补件可指定费用行。",400)
         if visibility is not None and (decision!="confirm" or fact_ids is None):
             raise CaseError("请在确认回单引文时记录流水展示范围。",400)
         sources = self.check_field_sources(case_id,revision,fact_ids,None,actor,visibility=visibility) if fact_ids is not None and decision=="confirm" else None
@@ -1636,7 +1657,22 @@ class Store:
                 signoff = {"case_id":case_id,"workspace":workspace,"title":case["title"],"rev":revision,"decision":decision,
                            "reviewer":reviewer,"note":note,"time":now,"actor":actor}
                 signoff,raw = self.prepare_signoff(db,signoff,revision,payment_sources=payment_sources)
+                if target is not None:
+                    stored=db.execute("SELECT content,hash FROM reports WHERE case_id=? AND rev=?",(case_id,revision)).fetchone()
+                    content=stored["content"].encode()
+                    if hashlib.sha256(content).hexdigest()!=stored["hash"]:
+                        raise CaseError("退回所据底稿与归档摘要不一致。",409)
+                    try:
+                        signoff["return_target"]=return_target(json.loads(content),stored["hash"],target)
+                        log=payment_review_log.archive(db,case_id,revision,stored["hash"])
+                        log["return_target_sha256"]=hashlib.sha256(encode(signoff["return_target"]).encode()).hexdigest()
+                        signoff["review_log_hash"]=hashlib.sha256(encode(log).encode()).hexdigest()
+                    except (ValueError,KeyError,TypeError) as error:
+                        raise CaseError(str(error),409) from error
                 self.save_signoff(db,signoff,raw)
+                if target is not None:
+                    db.execute("INSERT INTO expense_return_targets VALUES(?,?,?,?)",(case_id,revision,
+                               encode(signoff["return_target"]),source_hashes(content,signoff)[1]))
                 db.execute("UPDATE cases SET status='closed',message='人工验收已归档',updated=? WHERE id=?", (now, case_id))
                 if decision == "escalate":
                     content, first = self.signed_version(db, case_id, revision)

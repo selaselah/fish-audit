@@ -278,6 +278,8 @@ class DeliveryScopeTests(unittest.TestCase):
             verify(repack(archive,omit))
         def backdate(files,paper,journal):
             omit(files,paper,journal)
+            paper["graph"].pop("payment_fee_acceptance",None)
+            paper["policy"]["code_sha256"].pop("payment_fee_acceptance.py",None)
             paper["policy"]["version"]="2026.12.04.04"
         with self.assertRaisesRegex(ValueError,"交付范围"):
             verify(repack(archive,backdate))

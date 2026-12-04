@@ -3,10 +3,85 @@
 import hashlib
 import json
 
+from payment_identity import literal
+
 
 def checksum(value):
     data = json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True, allow_nan=False).encode()
     return hashlib.sha256(data).hexdigest()
+
+
+def expense_rows(report):
+    request=report["graph"].get("payment_request") or {}
+    for i,row in enumerate(request.get("recipients",()),1):
+        for j,item in enumerate(row.get("expenses",()),1):
+            yield {"expense":f"payment/expense/{i}/{j}", "payer":request["payer"], "payee":row["name"],
+                   "reference":row.get("reference",""), "description":item["description"],
+                   "amount":item["amount"], "invoice_id":item.get("invoice_id",""),
+                   **{key:item[key] for key in ("service_start","service_end") if key in item}}
+
+
+def fee_finding(report, expense, rule):
+    field={"F13":"delivery_scope","F14":"fee_acceptance"}.get(rule)
+    return next((f for f in report["findings"] if f["rule"]==rule and f.get(field,{}).get("expense")==expense
+                 and expense in f["evidence"]),None)
+
+
+def reported_lines(report, finding):
+    graph=report["graph"]
+    acceptance=finding["rule"]=="F14"
+    meta=finding["fee_acceptance" if acceptance else "delivery_scope"]
+    ledger=graph["payment_fee_acceptance" if acceptance else "payment_delivery_scope"]
+    allowed=set(meta["receipts"] if acceptance else [meta["contract"],*meta["annexes"]])
+    docs={d["id"]:d for d in graph["documents"]}
+    lines={f"{p['doc']}/p{p['page']}/l{r['line']}":(p,r) for p in ledger["pages"] if p["unit"] in allowed
+           and p["unit"] in finding["scope"] and f"{p['doc']}/p{p['page']}" in finding["evidence"] for r in p["lines"]}
+    result=[]
+    for ref in meta["lines"]:
+        page,line=lines[ref]
+        if acceptance and line["kind"] not in {"subject","stage","result","note"} or not line["rects"]:
+            continue
+        result.append({"doc":page["doc"],"name":docs[page["doc"]]["name"],"page":page["page"],"line":line["line"],
+                       "quote":line["quote"],"rects":line["rects"],"source_sha256":page["source_sha256"],"page_sha256":page["page_sha256"]})
+        if len(result)==3:
+            break
+    return result
+
+
+def return_target(report, basis, point):
+    if not isinstance(point,dict) or set(point)!={"basis","expense","finding"} or point.get("basis")!=basis:
+        raise ValueError("补件位置与所选底稿版本不符。")
+    entry=next((r for r in expense_rows(report) if r["expense"]==point["expense"]),None)
+    if not entry:
+        raise ValueError("补件位置未对应到本笔付款的费用行。")
+    finding=next((f for f in report["findings"] if f["id"]==point["finding"]),None)
+    if not finding or finding["rule"] not in {"F13","F14"} or finding["status"]=="ok" or fee_finding(report,entry["expense"],finding["rule"])!=finding:
+        raise ValueError("请选择本费用行需要补件的验收或交付范围检查。")
+    return {**entry,**point,"rule":finding["rule"],"sources":reported_lines(report,finding)}
+
+
+def verify_target(report,basis,signoff):
+    if "return_target" in signoff:
+        target=signoff["return_target"]
+        if (signoff["decision"]!="return" or not isinstance(target,dict) or
+                return_target(report,basis,{k:target.get(k) for k in ("basis","expense","finding")})!=target):
+            raise ValueError("退回位置或引用原文与签收底稿不符。")
+
+
+def compare_target(current,previous,target):
+    identity=("payer","payee","reference","description","invoice_id","service_start","service_end")
+    def related(report):
+        return [r for r in expense_rows(report) if all(literal(r.get(k,""))==literal(target.get(k,"")) for k in identity)]
+    before,after=related(previous),related(current)
+    identifiable=target["reference"] and (target["invoice_id"] or target.get("service_start") and target.get("service_end"))
+    if len(before)!=1 or len(after)!=1 or not identifiable:
+        return {"target":target,"state":"ambiguous" if len(before)>1 or len(after)>1 else "unmatched"}
+    item=after[0]
+    finding=fee_finding(current,item["expense"],target["rule"])
+    if not finding:
+        return {"target":target,"state":"unchecked","current":item}
+    return {"target":target,"state":"matched","current":item,"finding":finding["id"],"status":finding["status"],
+            "detail":finding["detail"],"sources":reported_lines(current,finding)}
 
 
 def compare_return(current, previous, signoff, report_hash, retained, note):
@@ -35,7 +110,10 @@ def compare_return(current, previous, signoff, report_hash, retained, note):
     for finding in current["findings"]:
         if finding["rule"] in comparisons:
             comparisons[finding["rule"]]["after"].append({k: finding[k] for k in ("id", "status")})
-    return {"format": "returned-workpaper-v1", "parent": parent, "rev": signoff["rev"], "title": signoff["title"], "report_hash": report_hash,
+    verify_target(previous,report_hash,signoff)
+    target=signoff.get("return_target")
+    return {**({"expense_followup":compare_target(current,previous,target)} if target else {}),
+            "format": "returned-workpaper-v1", "parent": parent, "rev": signoff["rev"], "title": signoff["title"], "report_hash": report_hash,
             "signoff_hash": checksum(signoff), "returned_by": signoff["reviewer"], "returned_at": signoff["time"],
             "reason": signoff["note"], "note": note, "retained": retained, "parent_rule_version": previous["policy"]["version"],
             "comparisons": list(comparisons.values())}

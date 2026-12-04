@@ -23,7 +23,7 @@ HOME_PARAMS = {"scene", "slip", "copy", "edition", "batch", "record", "pdf", "ca
 CASE_PARAMS = {"view", "stage", "instrument", "receipt", "ticket", "call", "agreement", "acceptance", "finding", "fact", "prior", "entry", "filing", "part", "preview"}
 PREVIEW_REF = re.compile(r"(d[0-9]{2,8})/p([1-9][0-9]{0,7})(?:/([ft][1-9][0-9]{0,7}|h[a-f0-9]{12}))?")
 EXPENSE_ID = payment_review_sources.EXPENSE
-EXPENSE_RULE = re.compile(r"(?:F0[89]|F1[23])-[1-9][0-9]{0,7}")
+EXPENSE_RULE = re.compile(r"(?:F0[89]|F1[234])-[1-9][0-9]{0,7}")
 CHECK_PIN = re.compile(r"qc-([A-Z][0-9]{2}-(?:[1-9][0-9]{0,7}|invalid))")
 READING_LOCATION = r"reading-d[0-9]{2,8}-p[1-9][0-9]{0,7}-l[1-9][0-9]{0,7}"
 PURPOSE_PIN = re.compile(r"signature-purpose-(H0[1245]-[1-9][0-9]{0,7})-(d[0-9]{2,8})(?:-r([1-9][0-9]{0,7}))?")
@@ -96,7 +96,7 @@ def check_context(value):
                         expense=EXPENSE_ID, expense_rule=EXPENSE_RULE,quality_tab=r"attention|rules|guidance",quality_fee=EXPENSE_ID,
                         quality_report=r"[a-f0-9]{64}",report_section=r"report-(?:outcome|fees|rules|originals)",
                         field_history=payment_field_history.FACT,history_basis=payment_field_history.DIGEST,history_scope=payment_field_history.SCOPE,
-                        raw_ref=r"(?:expense-item|delivery-scope|inspection-use|payment-approval|payment-clock|contract-approver|approval-change|installment-count|measurement-note|contract-signing-form|measurement-number|inspection-line|inspection-report-line|execution|signer-date|joint-clock)/d[0-9]{2,8}/p[1-9][0-9]{0,7}/l[1-9][0-9]{0,7}")
+                        raw_ref=r"(?:expense-item|delivery-scope|fee-acceptance|inspection-use|payment-approval|payment-clock|contract-approver|approval-change|installment-count|measurement-note|contract-signing-form|measurement-number|inspection-line|inspection-report-line|execution|signer-date|joint-clock)/d[0-9]{2,8}/p[1-9][0-9]{0,7}/l[1-9][0-9]{0,7}")
         if "case_id" not in value:
             raise CaseError("走查底稿编号缺失。", 400)
     result = {"screen": screen}
@@ -147,10 +147,11 @@ def check_context(value):
                 (not report and "quality_tab" not in result) or
                 ("quality_fee" in result and result["quality_fee"].split("/")[2]!=result.get("payrow"))):
             raise CaseError("请选择一版付款的质检范围或报告章节。",400)
-    if result.get("raw_ref","").startswith(("expense-item/","delivery-scope/")) or "expense" in result or "expense_rule" in result:
+    if result.get("raw_ref","").startswith(("expense-item/","delivery-scope/","fee-acceptance/")) or "expense" in result or "expense_rule" in result:
         fee = result.get("expense","").split("/")
-        if (len(fee)!=4 or fee[2]!=result.get("payrow") or not result.get("raw_ref","").startswith(("expense-item/","delivery-scope/"))
+        if (len(fee)!=4 or fee[2]!=result.get("payrow") or not result.get("raw_ref","").startswith(("expense-item/","delivery-scope/","fee-acceptance/"))
                 or result.get("raw_ref","").startswith("delivery-scope/")!=result.get("expense_rule","").startswith("F13-")
+                or result.get("raw_ref","").startswith("fee-acceptance/")!=result.get("expense_rule","").startswith("F14-")
                 or result.get("dialog")!="page-dialog" or params or "anchor" in result):
             raise CaseError("请选择该版付款行中具体费用所引的发票原行。",400)
     anchor = result.get("anchor", "")
@@ -403,7 +404,7 @@ def verify_expense_line(db, folder, paper, rows, context):
     sources = [s for s in candidates if s["ref"]==context["raw_ref"] and (s["payrow"],s["doc"],s["page"],s["line"])==
                (context["payrow"],context["doc"],context["page"],context["line"])]
     if not sources:
-        raise CaseError("这条费用未引用所选发票原行或金额表头。",404)
+        raise CaseError("这条费用未引用所选原行。",404)
     payment_review_sources.verify_files(db,folder,context["case_id"],paper["graph"],sources)
 
 

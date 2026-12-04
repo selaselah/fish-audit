@@ -1,7 +1,7 @@
 // Navigation for one issued payment. A fee only owns the checks assigned in the archived hierarchy.
 const PaymentInspection = (() => {
   const sections={attention:'注意事项',rules:'全部规则',guidance:'审核提示'};
-  const tasks={F01:'核对付款主体及总额',F02:'核对收款人',F05:'核对收款账户',F08:'核对票面费用项目',F09:'核对费用金额',F10:'核对费用服务期间',F11:'核对计划付款日',F12:'核对费用类别',F13:'核对合同交付范围',
+  const tasks={F01:'核对付款主体及总额',F02:'核对收款人',F05:'核对收款账户',F08:'核对票面费用项目',F09:'核对费用金额',F10:'核对费用服务期间',F11:'核对计划付款日',F12:'核对费用类别',F13:'核对合同交付范围',F14:'核对本项费用的验收单',
     H01:'核对合同签署和生效条件',H02:'核对验收及履约记录',H03:'核对付款约定',H04:'核对本期付款条件',
     H05:'核对实付时点',H06:'核对回单金额'};
   function expense(bundle,key,row) {

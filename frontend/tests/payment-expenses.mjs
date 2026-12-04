@@ -19,7 +19,7 @@ export async function checkPaymentExpenses(ctx,cid,wid) {
   await wait(q('#payment-sheet [data-expense-row]')+' && '+q('#chat-inspection .expense-tree'),'two expense book entries');
   for (const width of [1440,1024,768,390,320]) {
     await size(ctx,width);
-    assert.deepEqual(await evaluate('[...document.querySelectorAll("#payment-sheet [data-expense-row] .expense-status")].map(b=>b.textContent)'),['相符','发现问题']);
+    assert.deepEqual(await evaluate('[...document.querySelectorAll("#payment-sheet [data-expense-row] .expense-status")].map(b=>b.textContent)'),['待核验','发现问题']);
     await click('#payment-sheet [data-expense-row="'+installation.key+'"] button');
     await wait(q(branch)+'?.open && '+q(branch+' [data-expense-source]')+'?.getClientRects().length','scoped expense result '+width);
     assert.deepEqual(await evaluate('[...'+q(branch)+'.querySelectorAll("[data-expense-rule]")].map(x=>x.dataset.expenseRule)'),installation.checks);
@@ -164,7 +164,10 @@ export async function checkPaymentExpenses(ctx,cid,wid) {
   await wait(q('#chat-inspection .quality-scope select')+'?.value==='+JSON.stringify(equipment.key),'reload restores the last reviewed fee');
   await evaluate('(()=>{const s='+q('#chat-inspection .quality-scope select')+';s.value="";s.dispatchEvent(new Event("change"));})()');
   await wait('document.querySelectorAll("#chat-inspection .expense-branch").length===2','whole-payment scope includes both reviewed expenses');
-  assert.ok(await evaluate('[...document.querySelectorAll("#chat-inspection .expense-branch")].every(n=>n.textContent.includes("人工已复核 1/3 项"))'));
+  for (const line of [equipment,installation]) {
+    const branch='#chat-inspection .expense-branch[data-expense-key="'+line.key+'"]';
+    assert.ok(await evaluate(q(branch)+'.textContent.includes("人工已复核 1/'+line.checks.length+' 项")'));
+  }
   await size(ctx,390);
   for (const [rule,fields] of [['H01',['effect_clause','seller_signature']],['H02',['acceptance_result']]]) {
     const item=current.report.findings.find(f=>f.rule===rule),choices=await sourceRefs(item.id);

@@ -7,6 +7,7 @@ import payment_expense_period
 import payment_expenses
 import payment_categories
 import payment_delivery_scope
+import payment_fee_acceptance
 import payment_service_period
 import payment_planned_date
 import tempfile
@@ -81,7 +82,7 @@ from protocol import canonical, response_request
 from rule_replay import check_receipt, replay_from_git, replay_installed
 import payment_request
 import payment_identity
-from supplements import compare_return
+from supplements import compare_return, verify_target
 
 
 def sha(data):
@@ -295,7 +296,7 @@ def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,
     if has_contract_dates(report, (journal or {}).get("payment_request")):
         require(journal is not None and type(revision) is int, "费用服务期缺少提单或出具时的核图日志")
         docs = graph["documents"]
-        if any(m.KEY in graph for m in (payment_planned_date,payment_categories,payment_delivery_scope)):
+        if any(m.KEY in graph for m in (payment_planned_date,payment_categories,payment_delivery_scope,payment_fee_acceptance)):
             require(journal.get("documents")==docs, "付款底稿缺少受理时的原件清单")
         paths = originals or {d["id"]:"originals/"+d["id"]+d["ext"] for d in docs}
         local = folder+"originals/"
@@ -491,6 +492,12 @@ def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,
     return nodes
 
 
+def verify_return_seal(log,decision):
+    target=decision.get("return_target")
+    expected=sha(canonical(target).encode()) if target else None
+    require(log.get("return_target_sha256")==expected,"员工收到的退回费用与签收时的处理记录不一致")
+
+
 def verify_returned_source(bundle, hashes, report, journal):
     snapshot = report["supplement"]
     intake = journal["supplement_of"]
@@ -505,6 +512,14 @@ def verify_returned_source(bundle, hashes, report, journal):
     if "parent_hash" in intake or "signoff_hash" in intake:
         require(intake.get("parent_hash") == snapshot["report_hash"] and intake.get("signoff_hash") == snapshot["signoff_hash"],
                 "前案底稿或签收摘要与补件受理时不符")
+    log_path="supplement/review/entries.json"
+    if signoff.get("return_target") or log_path in hashes or signoff.get("review_log_hash") and parent["policy"]["version"]>=payment_fee_acceptance.SINCE:
+        require(log_path in hashes and hashes[log_path]==signoff.get("review_log_hash"),"缺少前案签收的逐项复核记录")
+        log=json.loads(bundle.read(log_path))
+        verify_return_seal(log,signoff)
+        parent_rev,basis=payment_review_log.source({"report":parent,"rev":signoff["rev"],"sha256":hashes["supplement/report.json"]})
+        payment_review_log.verify_archive(log,parent,parent_rev,basis,workspace=journal["workspace"],
+                                          read_text=lambda d,n:bundle.read(f"supplement/pages/{d}/{n}.txt").decode())
     expected = compare_return(report, parent, signoff, hashes["supplement/report.json"], intake["retained"], intake["note"])
     require(snapshot == expected, "补件资料清单、退回理由或程序对照不符")
     if parent["policy"].get("archived_methods"):
@@ -555,7 +570,7 @@ def render_addendum_sources(bundle, report, nodes):
     selected.update(p["doc"] for p in graph.get("contract_folio_sources",{}).get("pages",[]))
     selected.update(p["doc"] for p in graph.get("reinspection_wait_sources",{}).get("pages",[]))
     selected.update(p["doc"] for p in graph.get(payment_expenses.SOURCE_KEY,{}).get("pages",[]) if p["lines"])
-    for key in (payment_service_period.KEY,payment_planned_date.KEY,payment_delivery_scope.KEY):
+    for key in (payment_service_period.KEY,payment_planned_date.KEY,payment_delivery_scope.KEY,payment_fee_acceptance.KEY):
         selected.update(p["doc"] for p in graph.get(key,{}).get("pages",[]))
     selected.update(p["doc"] for p in graph.get("payment_acceptance_sources",{}).get("pages",[]))
     selected.update(r["doc"] for r in graph.get(retest_reference.KEY,{}).get("rows",[]))
@@ -672,13 +687,18 @@ def verify(source, strict_rules=False, *, rule_checker=None, render_addenda=Fals
         journal = json.loads(bundle.read("journal.json"))
         case_id, revision = manifest["case_id"], manifest["revision"]
         decision=next((s for s in journal["decisions"] if s["rev"]==revision),{})
+        verify_target(report,hashes["report.json"],decision)
         seal=decision.get("review_log_hash")
+        if decision.get("return_target"):
+            require(seal,"指定费用的退回决定缺少签收时的处理记录摘要")
         if seal:
             require(hashes.get("review/entries.json")==seal,"逐项复核记录与签收时的摘要不符")
         if "review/entries.json" in hashes:
             peer=report.get("peer_review")
             original=json.loads(bundle.read("review/source-report.json")) if peer else report
-            payment_review_log.verify_archive(json.loads(bundle.read("review/entries.json")),original,
+            log=json.loads(bundle.read("review/entries.json"))
+            verify_return_seal(log,decision)
+            payment_review_log.verify_archive(log,original,
                                               peer["source_rev"] if peer else revision,peer["source_hash"] if peer else hashes["report.json"],
                                               approved=bool(seal) and decision.get("decision")=="approve",workspace=journal.get("workspace",""),
                                               read_text=lambda doc,page:bundle.read(f"pages/{doc}/{page}.txt").decode())

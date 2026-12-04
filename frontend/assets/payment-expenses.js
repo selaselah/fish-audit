@@ -5,7 +5,7 @@ const PaymentExpenses = (() => {
   const verdict={pass:'相符',review:'待核验',reject:'发现问题'};
   const severity={ok:'相符',missing:'待补证',risk:'风险',issue:'问题'};
   const invoiceRules=new Set(['F08','F09','F12']);
-  const isExpenseRule=rule=>invoiceRules.has(rule) || rule==='F10' || rule==='F13';
+  const isExpenseRule=rule=>invoiceRules.has(rule) || rule==='F10' || rule==='F13' || rule==='F14';
   let nextPeriodId=0;
 
   function periodEditor(item) {
@@ -214,6 +214,7 @@ const PaymentExpenses = (() => {
     return value && value!=='0.00'?(value.startsWith('-')?'低于票面 ':'超出票面 ')+money(value.replace(/^-/u,'')):'';
   }
   function ruleSources(ctx,f,showAmount=false) {
+    if (f.rule==='F14') return PaymentDeliveryScope.receipt(ctx,f);
     if (f.rule==='F13') return PaymentDeliveryScope.comparison(ctx,f);
     if (!invoiceRules.has(f.rule)) return [];
     const owner=PaymentInspection.findingExpense(ctx.bundle,f);

@@ -180,7 +180,16 @@ def named_contract(graph, materials, identities, parent, payer, row):
                 or not all(rectangles(line["rects"]) for k in ("parent","contract_id","annex_title") for _,line in annex.by_kind[k])):
             return main, [], evidence, "范围附件的主合同号、双方或原页不完整，请核对附件归属。"
         linked.append(annex)
+    receipts=set()
+    if "payment_fee_acceptance" in graph:
+        from payment_fee_acceptance import printed_receipt
+        receipt_pages=defaultdict(list)
+        for p in graph["payment_fee_acceptance"]["pages"]:
+            receipt_pages[p["unit"]].append(p)
+        receipts={u for u,pages in receipt_pages.items() if not any(p["kinds"] for p in pages) and printed_receipt(Material(u,pages))}
     for m in materials.values():
+        if m.unit in receipts:
+            continue
         if m is main or m in linked:
             continue
         if m.belongs_elsewhere(expected):
