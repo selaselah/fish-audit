@@ -88,12 +88,14 @@ const plannedDate=(itemized || itemizedTeam) && process.argv.includes('--planned
 const feeCategory=(itemized || itemizedTeam) && process.argv.includes('--fee-category');
 const invoiceNumber=(itemized || itemizedTeam) && process.argv.includes('--invoice-number-review');
 const deliveryScope=(itemized || itemizedTeam) && process.argv.includes('--delivery-scope');
-const acceptanceTable=(itemized || itemizedTeam) && process.argv.includes('--acceptance-table');
+const paymentMail=(itemized || itemizedTeam) && process.argv.includes('--payment-mail');
+const acceptanceTable=paymentMail || (itemized || itemizedTeam) && process.argv.includes('--acceptance-table');
 const feeAcceptance=acceptanceTable || (itemized || itemizedTeam) && process.argv.includes('--fee-acceptance');
-const returnPoints=(itemized || itemizedTeam) && process.argv.includes('--return-points');
+const mailReply=(itemized || itemizedTeam) && process.argv.includes('--mail-reply');
+const returnPoints=mailReply || (itemized || itemizedTeam) && process.argv.includes('--return-points');
 const receiptMarks=(itemized || itemizedTeam) && (returnPoints || process.argv.includes('--receipt-marks'));
 const runProgress=(itemized || itemizedTeam) && process.argv.includes('--run-progress');
-const fixtureMode=runProgress?'--run-progress':receiptMarks?'--receipt-marks':acceptanceTable?'--acceptance-table':feeAcceptance?'--fee-acceptance':deliveryScope?'--delivery-scope':invoiceNumber?'--invoice-number-review':feeCategory?'--fee-category':plannedDate?'--planned-date':servicePeriod?'--service-period':null;
+const fixtureMode=runProgress?'--run-progress':mailReply?'--mail-reply':receiptMarks?'--receipt-marks':paymentMail?'--payment-mail':acceptanceTable?'--acceptance-table':feeAcceptance?'--fee-acceptance':deliveryScope?'--delivery-scope':invoiceNumber?'--invoice-number-review':feeCategory?'--fee-category':plannedDate?'--planned-date':servicePeriod?'--service-period':null;
 const periodFixtureEnv=fixtureMode?{OPENAI_API_KEY:'offline-regression',PYTHONDONTWRITEBYTECODE:'1',AUDIT_DATA_DIR:join(scratch,'data')}:{};
 const walkthroughTeam=process.argv.includes('--walkthrough-team');
 const publicPurchase=process.argv.includes('--public-purchase-preview');
@@ -344,7 +346,7 @@ try {
     await checkPaymentRun({root,call,evaluate,wait,scratch},itemizedCase);
   } else if (returnPoints) {
     const {checkReturnPoints}=await import('./payment-return-points.mjs');
-    await checkReturnPoints({root,call,evaluate,wait},itemizedCase);
+    await checkReturnPoints({root,call,evaluate,wait,scratch},itemizedCase);
   } else if (receiptMarks) {
     const {checkReceiptMarks}=await import('./payment-receipt-marks.mjs');
     await checkReceiptMarks({root,call,evaluate,wait,scratch},itemizedCase);

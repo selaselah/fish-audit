@@ -31,6 +31,7 @@ from reimbursements import register_reimbursements
 from controls import CATALOG, VERSION
 from contract_reviews import register_contract_reviews
 from payment_chat import register_payment_chat
+import payment_mail_files as mail_files
 import payment_review_log
 import payment_receipt_marks
 from original_preview import VisualPage
@@ -40,7 +41,7 @@ import payment_transcript
 import payment_signed_report
 import payment_invoice_review
 import payment_review_sources
-from original_files import save_original, text_field, verified_download, verified_stream
+from original_files import text_field, verified_download, verified_stream
 from documents import digest
 from evidence import export_bundle
 from graph import compact
@@ -139,7 +140,7 @@ def upload(store, workspace, user, parent=None):
     folder.mkdir(mode=0o700)
     keep = False
     try:
-        docs, remaining = [], MAX_CASE_BYTES
+        intake_files = mail_files.Intake(folder, MAX_CASE_BYTES)
         with ExitStack() as streams:
             inputs = []
             for doc in inherited:
@@ -149,14 +150,21 @@ def upload(store, workspace, user, parent=None):
                 except FileNotFoundError as exc:
                     raise CaseError("所选前案原件缺失，请检查归档资料。", 409) from exc
             inputs.extend((item.filename, item.stream, None) for item in files)
-            for index, (name, stream, previous) in enumerate(inputs, 1):
-                doc = save_original(folder, f"d{index:02d}", name, stream, remaining)
+            for name, stream, previous in inputs:
+                if not previous and profile == payment_request.PROFILE and Path(name or "").suffix.lower() == ".eml":
+                    intake_files.add_mail(name, stream)
+                    continue
+                source = previous.get("mail_source") if previous else None
+                if source and source["sha256"] not in intake_files.saved:
+                    intake_files.envelope(source["sha256"], mail_files.read_saved(store.files / parent, source["sha256"]))
+                doc = intake_files.leaf(name, stream, source)
                 if previous:
                     if any(doc[k] != previous[k] for k in ("size", "sha256")):
                         raise CaseError("前案原件与签收时保存的摘要不符。", 409)
                     supplement["retained"].append({"parent_doc": previous["id"], "doc": doc["id"]})
-                docs.append(doc)
-                remaining -= doc["size"]
+        docs = intake_files.docs
+        if intake_files.saved:
+            mail_files.manifest(docs, lambda sha:mail_files.read_saved(folder,sha))
         identity = [title, docs] if profile == PROFILE else [title, docs, profile]
         if supplement:
             identity.append(supplement)
@@ -207,7 +215,7 @@ def create_app(store, worker):
                 raise CaseError("请从企业工作区访问任务。", 404)
             g.workspace, g.role, g.actor = "local", local_finance_role(), None
             if request.blueprint == "employee_cases":
-                if action not in {"cases","ledger","submit","detail","original","page_image"}:
+                if action not in {"cases","ledger","submit","detail","original","page_image","payment_mail_preview","payment_mail_source"}:
                     raise CaseError("员工付款入口仅可提交和查看本人的资料。",403)
                 owner,name,g.role=actor_for({"employee"},"employee")
                 g.actor={"id":owner,"name":name}
@@ -226,7 +234,7 @@ def create_app(store, worker):
         if case_id:
             owner = g.actor["id"] if g.role == "employee" else None
             store.require_case(case_id, g.workspace, owner)
-        if g.role == "employee" and action not in {"cases","ledger","submit","detail","original","page_image","walkthrough_notes","walkthrough_reply",
+        if g.role == "employee" and action not in {"cases","ledger","submit","detail","original","page_image","payment_mail_preview","payment_mail_source","walkthrough_notes","walkthrough_reply",
                 "contracts_list","contract_create","contract_detail","contract_original","contract_page",
                 "reimbursement_list","reimbursement_detail","reimbursement_original","reimbursement_page","reimbursement_workbook","reimbursement_package","reimbursement_submit"}:
             raise CaseError("此操作需要财务或财务负责人权限。", 403)
@@ -377,6 +385,11 @@ def create_app(store, worker):
             if not re.fullmatch(r"[1-9][0-9]{0,8}",version):
                 raise CaseError("底稿版本无效。",400)
             args["rev"] = version
+        if "source_mail" in request.args:
+            if (set(request.args) != {"rev","source_mail"} or any(len(request.args.getlist(k)) != 1 for k in request.args)
+                    or not re.fullmatch(r"[a-f0-9]{64}",request.args["source_mail"])):
+                raise CaseError("请选择底稿版本和原始付款邮件。",400)
+            args["source_mail"] = request.args["source_mail"]
         if "payrow" in request.args:
             row = request.args["payrow"]
             if len(request.args.getlist("rev"))!=1 or len(request.args.getlist("payrow"))!=1 or not re.fullmatch(payment_rows.ROW_KEY,row):
@@ -722,6 +735,54 @@ def create_app(store, worker):
     def library():
         return jsonify(search_evidence(store, g.workspace, request.args))
 
+    @business.post("/payment-mails/preview")
+    def payment_mail_preview():
+        files = request.files.getlist("file")
+        if len(files) != 1 or set(request.files) != {"file"}:
+            raise CaseError("请选择一封原始邮件。", 400)
+        item = files[0]
+        message, _, _ = mail_files.inspect_mail(item.filename, mail_files.read_upload(item.stream))
+        return jsonify(message)
+
+    @business.get("/cases/<case_id>/payment-mails/<sha>")
+    def payment_mail_source(case_id, sha):
+        args = request.args
+        if set(args) - {"part","line","download","rev","attachment"} or any(len(args.getlist(k)) != 1 for k in args):
+            raise CaseError("邮件定位参数无效。", 400)
+        docs = store.documents(case_id)
+        if "rev" in args:
+            if not re.fullmatch(r"[1-9][0-9]{0,8}", args["rev"]):
+                raise CaseError("底稿版本无效。", 400)
+            paper = store.report(case_id, int(args["rev"]))["report"]
+            if paper["graph"]["documents"] != docs:
+                raise CaseError("邮件附件目录与所选底稿版本不符。", 409)
+        group = mail_files.groups(docs).get(sha)
+        if group is None:
+            raise CaseError("本案没有这封邮件。", 404)
+        meta, selected = group
+        part, line = args.get("part"), args.get("line","1")
+        if (part is not None and not re.fullmatch(r"[1-9][0-9]{0,2}",part)
+                or not re.fullmatch(r"[1-9][0-9]{0,4}",line) or "line" in args and not part
+                or "download" in args and (args["download"] != "1" or part is not None)):
+            raise CaseError("请选择有效的邮件正文位置。", 400)
+        attachment = args.get("attachment")
+        if attachment is not None and (not re.fullmatch(r"[1-9][0-9]{0,2}",attachment) or set(args)-{"attachment","rev"}):
+            raise CaseError("请选择一份已提交的邮件附件。",400)
+        path = mail_files.mail_path(store.files/case_id,sha)
+        raw = mail_files.read_saved(store.files/case_id,sha)
+        message, _, passage = mail_files.inspect_mail(meta["name"],raw,selected,body_part=part,line=int(line))
+        if message["size"] != meta["size"] or "rev" in args and message not in paper["graph"].get("payment_mail",{}).get("messages",[]):
+            raise CaseError("邮件原件与此案留存的来源记录不一致。",409)
+        if attachment is not None:
+            doc = selected.get(attachment)
+            if doc is None:
+                raise CaseError("本次付款未提交这份邮件附件。",404)
+            original = store.files/case_id/doc["id"]/("original"+doc["ext"])
+            return verified_download(original,doc["sha256"],doc["name"],"application/octet-stream",attachment=True)
+        if "download" in args:
+            return verified_download(path,sha,meta["name"],"application/octet-stream",attachment=True)
+        return jsonify({**message, **({"passage":passage} if passage is not None else {})})
+
     @business.post("/payment-requests")
     @business.post("/cases")
     @business.post("/cases/<case_id>/supplements")
@@ -950,6 +1011,8 @@ def create_app(store, worker):
         if not match:
             raise CaseError("资料不存在。", 404)
         verify_revision_source(case_id, doc, match["sha256"])
+        if "mail_source" in match:
+            mail_files.manifest([match],lambda sha:mail_files.read_saved(store.files/case_id,sha))
         return verified_download(store.files / case_id / doc / ("original" + match["ext"]), match["sha256"],
                                  match["name"], "application/octet-stream", attachment=True)
 

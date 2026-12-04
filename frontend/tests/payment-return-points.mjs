@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import {mkdir,readFile} from 'node:fs/promises';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
+import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {controls,submitPayment} from './payment-service-period.mjs';
 import {inspect,openPageTools,size} from './review-screen.mjs';
@@ -7,6 +9,7 @@ import {inspect,openPageTools,size} from './review-screen.mjs';
 const js=JSON.stringify,q=selector=>'document.querySelector('+js(selector)+')';
 export async function checkReturnPoints(ctx,fixture) {
   const {root,call,evaluate,wait}=ctx,{click,fill}=controls(ctx),wid=fixture.workspace;
+  const scanned=fixture.replyLeaf?'d04':'d03',submittedChoice=fixture.replyLeaf?'复验邮件.eml 第 3 项':'本次上传';
   const prefix=wid?'/w/'+wid:'',paper=id=>root+prefix+'/workpaper/'+id;
   const dlg='#receipt-mark-dialog',form='#review-dialog',fee='payment/expense/1/2';
   if(process.env.AUDIT_UI_SHOTS) await mkdir(process.env.AUDIT_UI_SHOTS,{recursive:true});
@@ -96,7 +99,7 @@ export async function checkReturnPoints(ctx,fixture) {
     const select=editor(seq)+' select';await wait('[...'+q(select)+'.options].some(o=>o.text.includes('+js(filename)+'))','current uploaded and retained file choices');
     await evaluate('(()=>{const s='+q(select)+';s.value=[...s.options].find(o=>o.text.includes('+js(filename)+')).value;s.dispatchEvent(new Event("change",{bubbles:true}));})()');
   }
-  for(const [seq,filename,note] of [[quantity,'本次上传',reply1],[signer,'软件服务合同',reply2]]) {
+  for(const [seq,filename,note] of [[quantity,submittedChoice,reply1],[signer,'软件服务合同',reply2]]) {
     await click(editor(seq)+' > summary');await chooseFile(seq,filename);
     await fill(editor(seq)+' textarea',note);
   }
@@ -105,7 +108,7 @@ export async function checkReturnPoints(ctx,fixture) {
   assert.equal(await evaluate(q(editor(quantity)+' textarea')+'.value'),reply1);
   assert.match(await evaluate(q(editor(quantity)+' [role=status]')+'.textContent'),/已移除/);
   assert.equal(await evaluate(q(editor(signer)+' select')+'.value'),'retained/d02');
-  await call('DOM.setFileInputFiles',{nodeId,files:[fixture.replacement]});await chooseFile(quantity,'本次上传');
+  await call('DOM.setFileInputFiles',{nodeId,files:[fixture.replacement]});await chooseFile(quantity,submittedChoice);
   await size(ctx,390);await inspect(ctx,390,editor(quantity),'employee-point-replies');
   await openPageTools(ctx);assert.equal(await evaluate(q('#walk-launch')+'.getClientRects().length>0'),true);await click('#page-tools-toggle');
   await size(ctx,1440);await click('#submit-files');
@@ -122,8 +125,8 @@ export async function checkReturnPoints(ctx,fixture) {
     await checkScannedTranscript(ctx,quantity);await openFee(child);
   }
   const change=await evaluate('state.bundle.report.supplement');
-  assert.deepEqual(change.point_replies.map(r=>[r.entry,r.note,r.attachment.doc]),[[quantity,reply1,'d03'],[signer,reply2,'d02']]);
-  assert.equal(change.point_replies[0].attachment.sha256,createHash('sha256').update(await readFile(fixture.replacement)).digest('hex'));
+  assert.deepEqual(change.point_replies.map(r=>[r.entry,r.note,r.attachment.doc]),[[quantity,reply1,scanned],[signer,reply2,'d02']]);
+  assert.equal(change.point_replies[0].attachment.sha256,createHash('sha256').update(await readFile(fixture.replyLeaf || fixture.replacement)).digest('hex'));
   const point=seq=>'#chat-inspection [data-followup-point="'+seq+'"]';
   await click(point(signer)+' > summary');
   await wait(q('#payment-information [data-employee-file="'+signer+'"]')+' && '+q('#payment-original')+'.dataset.reviewPage==="d02/p1"','workbench shows the employee-nominated contract');
@@ -145,7 +148,7 @@ export async function checkReturnPoints(ctx,fixture) {
     await click(point(seq)+' > summary');await wait(q(point(seq)+' [data-receipt-mark="'+checked[seq]+'"]')+'?.getClientRects().length','correct new mark survives reload');
     const entries=await evaluate('[...'+q(point(seq))+'.querySelectorAll("[data-receipt-mark]")].map(a=>Number(a.dataset.receiptMark))');
     assert.deepEqual(entries,[seq,checked[seq]]);
-    await wait(q('#payment-information [data-receipt-fields="'+checked[seq]+'"]')+' && '+q('#payment-original')+'.dataset.reviewPage==="d03/p1"','middle preview shows the exact rechecked original for this question');
+    await wait(q('#payment-information [data-receipt-fields="'+checked[seq]+'"]')+' && '+q('#payment-original')+'.dataset.reviewPage==='+js(scanned+'/p1'),'middle preview shows the exact rechecked original for this question');
     if(seq===quantity) await inspect(ctx,1440,point(seq),'finance-point-comparison');
   }
   await click(point(signer)+' [data-receipt-mark="'+checked[signer]+'"]');
@@ -154,5 +157,15 @@ export async function checkReturnPoints(ctx,fixture) {
   assert.equal(await evaluate('new URL('+q(original)+'.href).pathname'),prefix+'/workpaper/'+id);
   await click(dlg+' [data-close]');
   assert.notEqual(change.expense_followup.status,'ok');
+  if(fixture.replyLeaf) {
+    const url=root+'/api'+prefix+'/cases/'+child+'/reports/1/bundle';
+    const {cookies}=await call('Network.getCookies',{urls:[url]});
+    const response=await fetch(url,{headers:{Cookie:cookies.map(c=>c.name+'='+c.value).join('; ')}});
+    assert.equal(response.status,200);
+    const archive=join(process.env.AUDIT_UI_SHOTS || ctx.scratch,'payment-mail-point-replies.zip');
+    await writeFile(archive,Buffer.from(await response.arrayBuffer()));
+    const replay=execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',['server/verify.py','--rules',archive],{encoding:'utf8'});
+    assert.ok(replay.includes('规则复算一致') && replay.includes(child+' R1'));
+  }
   console.log('两处签收退回、员工逐项选文件、财务独立复查与历史回访通过 · '+(wid?'企业':'本机'));
 }

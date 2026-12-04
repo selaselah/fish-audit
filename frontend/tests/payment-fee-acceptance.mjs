@@ -20,6 +20,28 @@ export async function checkFeeAcceptance(ctx,fixture) {
   };
   await call('Page.navigate',{url:paper(id)});
   await wait('state.detail?.id==='+js(id)+' && state.bundle?.rev===1','issued service receipt',90000);
+  if(fixture.paymentMail) {
+    const docs=await evaluate('state.bundle.report.graph.documents');
+    assert.deepEqual(docs.slice(1).map(d=>[d.name,d.mail_source.part]),[['付款依据.pdf','3'],['付款依据.pdf','4']]);
+    assert.notEqual(docs[1].sha256,docs[2].sha256);
+    assert.ok(await evaluate('state.bundle.report.findings.some(f=>f.rule==="F15" && f.status==="risk")'));
+    const group='#payment-original [data-mail-group="'+docs[1].mail_source.sha256+'"]';
+    await wait(q(group)+'?.getClientRects().length','mail group on the review desk');
+    assert.deepEqual(await evaluate('[...'+q(group)+'.querySelectorAll("[data-payment-file]")].map(b=>b.dataset.paymentFile)'),['d02','d03']);
+    await call('Page.navigate',{url:paper(id)+'?rev=1&quality_tab=rules'});
+    await wait('state.bundle?.report.case_id==='+js(id),'whole payment mail rule');
+    const mailId=await evaluate('state.bundle.report.findings.find(f=>f.rule==="F15").id');
+    await fill('#chat-inspection [aria-label="按质检结论筛选"]','risk');
+    const mailCard='#chat-inspection [data-chat-finding="'+mailId+'"]';
+    await click(mailCard+' > summary');
+    await wait(q(mailCard+' .payment-mail-proof blockquote')+'?.innerText.includes("现场联调复验")','F15 quotes the submitted correspondence');
+    await click(mailCard+' [data-mail-source]');
+    await wait(q('#payment-mail-dialog[open] ol')+'?.innerText.includes("现场联调复验")','open original from F15');
+    await click('#payment-mail-dialog [aria-label="关闭原始邮件"]');
+    await call('Page.navigate',{url:paper(id)+'?rev=1&source_mail='+docs[1].mail_source.sha256});
+    await wait(q('#payment-mail-dialog[open] ol')+'?.innerText.includes("现场联调复验")','report deep link opens the issued source');
+    await click('#payment-mail-dialog [aria-label="关闭原始邮件"]');
+  }
   const f=await evaluate('state.bundle.report.findings.filter(f=>f.rule==="F14")');
   assert.deepEqual(f.map(x=>x.fee_acceptance.state),['confirmation',table?'pending':'failed','identity']);
   const fee=f[1].fee_acceptance.expense;
@@ -33,6 +55,19 @@ export async function checkFeeAcceptance(ctx,fixture) {
     await wait(q(card)+'?.getClientRects().length','issued expense card');
     if(!await evaluate(q(card)+'.open')) await click(card+' > summary');
     await wait(q(pane)+'?.innerText.includes('+js(firstResult)+')','selected item verdict visible');
+    if(fixture.paymentMail) {
+      const jump=pane+' [data-mail-part="4"]',dialog='#payment-mail-dialog[open]';
+      await click(jump);
+      await wait(q(dialog+' ol')+'?.innerText.includes("安装费须经现场联调复验")','verified source email body');
+      const names=await evaluate('[...'+q(dialog)+'.querySelectorAll(".payment-mail-members a")].map(a=>[a.textContent,new URL(a.href).searchParams.get("attachment")])');
+      assert.deepEqual(names,[['第 3 项 · 付款依据.pdf','3'],['第 4 项 · 付款依据.pdf','4']]);
+      await fill(dialog+' .payment-mail-body select','2');
+      await wait(q(dialog+' ol')+'?.children.length===2','HTML alternative normalized without running HTML');
+      await wait(q(dialog+' [data-modal-tools-host] #walk-launch')+'?.getClientRects().length','feedback available inside mail dialog');
+      await inspect(ctx,width,dialog,shot('payment-mail-source'));
+      await click(dialog+' [aria-label="关闭原始邮件"]');
+      assert.ok(await evaluate(q(card)+'.open'));
+    }
     const body=await evaluate(q(pane)+'.innerText');
     if(table) {
       assert.equal(src.rects.length,3);
@@ -98,6 +133,7 @@ export async function checkFeeAcceptance(ctx,fixture) {
   if(table) {
     const frozen=await evaluate('state.detail.decisions.find(d=>d.return_target).return_target.sources');
     assert.equal(frozen.length,2);
+    if(fixture.paymentMail) assert.deepEqual(frozen.map(s=>s.mail_source.part),['4','4']);
     assert.equal(frozen[0].quote,src.quote);
     assert.equal(frozen[1].line,src.table.header);
     assert.deepEqual(frozen.map(s=>s.section),['subject','table_header']);
@@ -131,6 +167,11 @@ export async function checkFeeAcceptance(ctx,fixture) {
   }
   await size(ctx,390);await click('#return-expense .return-source summary');
   await wait(q('#return-expense figure img')+'?.naturalWidth>0','employee opened signed original page');
+  if(fixture.paymentMail) {
+    await click('#return-expense .return-source[open] [data-mail-part="4"]');
+    await wait(q('#payment-mail-dialog[open] ol')+'?.innerText.includes("安装费须经现场联调复验")','employee can read returned source under own identity');
+    await click('#payment-mail-dialog [aria-label="关闭原始邮件"]');
+  }
   assert.ok(await evaluate(q('#return-expense figure span')+'!==null'));
   assert.equal(await evaluate(q('#return-expense figure')+'.querySelectorAll("span").length'),src.rects.length);
   await inspect(ctx,390,'#return-expense figure',shot('employee-returned-receipt'));
@@ -147,6 +188,11 @@ export async function checkFeeAcceptance(ctx,fixture) {
   await login('auditor');
   await call('Page.navigate',{url:paper(child)});
   await wait('state.detail?.id==='+js(child)+' && state.bundle?.report.supplement?.expense_followup','issued comparison for the replacement',90000);
+  if(fixture.paymentMail) {
+    const mails=await evaluate('state.bundle.report.graph.payment_mail.messages');
+    assert.deepEqual(mails.map(m=>m.attachments.map(a=>[a.part,a.doc||null])),[[['3','d02'],['4',null]],[['2','d03']]]);
+    assert.notEqual(mails[0].sha256,mails[1].sha256);
+  }
   const follow=await evaluate('state.bundle.report.supplement.expense_followup');
   assert.equal(follow.state,'matched');assert.equal(follow.status,'risk');
   assert.ok(follow.target.sources[0].quote.includes(firstResult) && follow.sources[0].quote.includes('部分验收'));

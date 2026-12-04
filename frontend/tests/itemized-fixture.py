@@ -30,12 +30,21 @@ service_period="--service-period" in sys.argv
 fee_category="--fee-category" in sys.argv
 invoice_number="--invoice-number-review" in sys.argv
 delivery_scope="--delivery-scope" in sys.argv
-acceptance_table="--acceptance-table" in sys.argv
+payment_mail="--payment-mail" in sys.argv
+acceptance_table=payment_mail or "--acceptance-table" in sys.argv
 fee_acceptance=acceptance_table or "--fee-acceptance" in sys.argv
-receipt_marks="--receipt-marks" in sys.argv
+mail_reply="--mail-reply" in sys.argv
+receipt_marks=mail_reply or "--receipt-marks" in sys.argv
 run_progress="--run-progress" in sys.argv
 if receipt_marks:
     from receipt_marks_fixture import configure,browser_intake
+    configure(documents)
+    if mail_reply:
+        from payment_mail_fixture import return_intake as browser_intake
+        documents["transmittal"]=("other","资料递送清单",[("other","送达说明","本次共两份文件")])
+elif payment_mail:
+    from acceptance_table_fixture import configure
+    from payment_mail_fixture import browser_intake
     configure(documents)
 elif acceptance_table:
     from acceptance_table_fixture import configure,browser_intake
@@ -59,7 +68,9 @@ def extract(page):
         import pypdfium2
         with pypdfium2.PdfDocument(page.parent/"original.pdf") as source:
             text=source[0].get_textpage().get_text_bounded().strip()
-            if "YS-FW-013" in text or receipt_marks and key=="d03" and not text:
+            if mail_reply and "资料递送清单" in text:
+                key="transmittal"
+            elif "YS-FW-013" in text or receipt_marks and key=="d03" and not text:
                 key="d04"
     kind,title,items=documents[key]
     readings=[(kind,title,title),*((field,value,label+"："+value) for field,label,value in items)]

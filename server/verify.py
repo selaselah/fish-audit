@@ -153,6 +153,7 @@ def verify_signed_invoices(bundle, hashes, report, journal, revision, nodes, app
         require(archived["case_id"] == signoff["case_id"] == prior != report["case_id"] and signoff["rev"] == rev
                 and signoff["workspace"] == journal["workspace"] and signoff["decision"] in {"approve","return","escalate"}
                 and signed_at.tzinfo and signed_at <= created, "历史票号签收的企业、版本、决定或时间不符")
+        verify_mail(bundle,hashes,archived,archived["graph"]["documents"],root)
         verify_peer_source(bundle,hashes,archived,signoff,root)
         verify_invoice_approval(bundle,hashes,archived,hashes[root+"report.json"],signoff,root)
         selected = {m["fact"] for m in group} | {c["fact"] for m in group for c in m.get("code_evidence",[])}
@@ -214,6 +215,7 @@ def verify_payment_history(bundle, hashes, report, journal, *, issued_at=None):
         report_path, signoff_path = root + "/report.json", root + "/signoff.json"
         require(hashes[report_path] == match["report_hash"] and hashes[signoff_path] == match["signoff_hash"], "历史底稿或签收摘要不符")
         previous, signoff = json.loads(bundle.read(report_path)), json.loads(bundle.read(signoff_path))
+        verify_mail(bundle,hashes,previous,previous["graph"]["documents"],root+"/")
         verify_peer_source(bundle, hashes, previous, signoff, root+"/")
         verify_field_sources(bundle,hashes,previous,rev,folder=root+"/",pages=root+"/",selected={f["fact"] for f in match["evidence"]})
         require(previous["case_id"] == signoff["case_id"] == prior and signoff["rev"] == rev
@@ -283,11 +285,26 @@ def verify_transcription(fact, page_calls, nodes, subject, *, note_policy=None):
             require(decision.get("source_check"),subject+"缺少当时的人工核图回执")
 
 
+def verify_mail(bundle, hashes, report, docs, prefix=""):
+    base = prefix + "mail-originals/"
+    present = {path for path in hashes if path.startswith(base)}
+    graph = report["graph"]
+    claimed = {d["mail_source"]["sha256"] for d in docs if "mail_source" in d}
+    require(present == {base+sha+".eml" for sha in claimed}, "原始付款邮件清单与受理记录不符")
+    if present or "payment_mail" in graph or any("mail_source" in d for d in graph.get("documents",())) or any(f["rule"]=="F15" for f in report["findings"]):
+        import payment_mail_files as mail
+        try:
+            mail.check(report, docs, lambda sha:bundle.read(base+sha+".eml"))
+        except CaseError as exc:
+            raise ValueError(str(exc)) from exc
+
+
 def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,submitted=None,signed=None,
                             journal=None,revision=None,folder=""):
     def page_text(doc, page):
         return bundle.read(f"{page_dir}/{doc}/{page}.txt").decode()
     graph=report["graph"]
+    verify_mail(bundle, hashes, report, (journal or {}).get("documents", []), folder)
     if journal is not None:
         payment_categories.verify_pin(report,journal.get("workspace"),journal.get("expense_category_pins",[]),revision)
     def read_original(doc):

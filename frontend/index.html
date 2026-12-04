@@ -123,6 +123,8 @@
   <script src="/assets/payment-transcript.js" defer></script>
   <link rel="stylesheet" href="/assets/payment-transcript.css">
   <script src="/assets/payment-attachment-layout.js" defer></script>
+  <script src="/assets/payment-mail.js" defer></script>
+  <link rel="stylesheet" href="/assets/payment-mail.css">
   <script src="/assets/payment-review-desk.js" defer></script>
   <link rel="stylesheet" href="/assets/payment-review-desk.css">
   <script src="/assets/payment-review-log.js" defer></script>
@@ -351,6 +353,11 @@
     <p id="network-error" role="alert" hidden></p>
   </main>
   <dialog id="payment-chat-drawer" aria-labelledby="payment-chat-title" closedby="any"></dialog>
+  <dialog id="payment-mail-dialog" aria-labelledby="payment-mail-name">
+    <header class="dialog-head"><h2 id="payment-mail-name">原始邮件</h2><div data-modal-tools-host></div>
+      <button type="button" class="icon-button" data-close aria-label="关闭原始邮件"><i class="ui-glyph ic-x-lg" aria-hidden="true"></i></button></header>
+    <div id="payment-mail-content" aria-live="polite"></div>
+  </dialog>
   <dialog id="payment-row-dialog" aria-labelledby="payment-row-dialog-title">
     <div class="dialog-head"><h2 id="payment-row-dialog-title">付款行依据</h2>
       <button type="button" class="icon-button" data-close aria-label="关闭付款行依据"><i class="ui-glyph ic-x-lg" aria-hidden="true"></i></button></div>
@@ -436,7 +443,7 @@
         <label>补件说明（选填）<textarea id="supplement-note" maxlength="2000" rows="2"></textarea></label>
       </div>
       <div class="intake-doc-heading"><strong id="upload-file-label">待审资料</strong><details class="intake-requirements"><summary>资料要求</summary><p id="profile-note">核对合同签署、交付验收与付款约定，并勾稽发票及全额结算资料。</p><p>单份不超过 16 MiB，整案最多 12 份、48 MiB、60 页。</p></details></div>
-      <label class="upload-zone"><i class="ui-glyph ic-paperclip" aria-hidden="true"></i><span><strong>选择文件</strong><span id="drop-hint" hidden>或拖入这里</span></span><small>PDF、Word 或图片</small><input id="upload-files" type="file" aria-labelledby="upload-file-label" multiple accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.tif,.tiff,.heic,.heif" required></label>
+      <label class="upload-zone"><i class="ui-glyph ic-paperclip" aria-hidden="true"></i><span><strong>选择文件</strong><span id="drop-hint" hidden>或拖入这里</span></span><small id="payment-file-types">PDF、Word、图片或 EML 邮件</small><input id="upload-files" type="file" aria-labelledby="upload-file-label" multiple accept=".eml,.pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.tif,.tiff,.heic,.heif" required></label>
       <div class="intake-capacity" id="intake-capacity" hidden><output id="intake-count"></output><span id="intake-size"></span><progress max="12" value="0" aria-label="整案文件份数"></progress></div>
       <ul id="chosen-files" aria-label="已选资料" aria-live="polite"></ul>
       <p id="upload-error" role="alert"></p>

@@ -47,7 +47,8 @@ function prepareIntake(parent=null) {
         const check = el('input');
         check.type='checkbox'; check.checked=true; check.value=doc.id; check.dataset.bytes=String(doc.size);
         const label = el('label','','check-label');
-        label.append(check,el('span',doc.name)); $('#retain-files').append(label);
+        label.append(check,el('span',doc.name+(doc.mail_source?' · '+PaymentMail.locationLabel(doc.mail_source):'')));
+        $('#retain-files').append(label);
       }
       profileChanged(); renderIntakeLimits();
     }
@@ -109,6 +110,7 @@ function returnedExpense(caseId,rev,target,editable=false) {
     const details=el('details','','return-source'),summary=el('summary',(label || s.name)+' · 第 '+s.page+' 页第 '+s.line+' 行');
     details.append(summary);
     if(label) details.append(el('small',s.name));
+    if(s.mail_source) details.append(PaymentMail.button(caseId,rev,s.mail_source));
     details.append(el('blockquote',s.quote));
     details.addEventListener('toggle',()=>{
       if(!details.open || details.querySelector('figure')) return;

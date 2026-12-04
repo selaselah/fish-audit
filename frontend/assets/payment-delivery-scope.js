@@ -24,16 +24,20 @@ const PaymentDeliveryScope=(()=>{
     link.setAttribute('aria-label',s.name+' · '+s.label+' · 第 '+s.page+' 页第 '+s.line+' 行');
     return link;
   }
+  function sourceFile(ctx,s) {
+    const source=ctx.bundle.report.graph.documents.find(d=>d.id===s.doc)?.mail_source;
+    return source?box('payment-mail-proof',el('small',s.name),PaymentMail.button(ctx.id,ctx.bundle.rev,source)):el('small',s.name);
+  }
   function evidence(ctx,owner,finding,s,fromReceipt=false) {
     return box('delivery-scope-source',box('delivery-scope-location',el('span',s.label),sourceLink(ctx,owner,finding,s,fromReceipt)),
-      el('blockquote',s.quote),el('small',s.name));
+      el('blockquote',s.quote),sourceFile(ctx,s));
   }
   function receiptTable(ctx,owner,finding,s) {
     const record=el('dl','','receipt-table-values');
     record.append(el('dt','表内结论'),el('dd',s.table.result));
     if(s.table.quantity) record.append(el('dt','表内数量'),el('dd',s.table.quantity));
     if(s.table.note!==undefined) record.append(el('dt','本行备注'),el('dd',s.table.note));
-    const source=box('delivery-scope-source',record,box('delivery-scope-location',el('small',s.name),sourceLink(ctx,owner,finding,s)));
+    const source=box('delivery-scope-source',record,box('delivery-scope-location',sourceFile(ctx,s),sourceLink(ctx,owner,finding,s)));
     source.dataset.receiptRow=s.ref;
     return source;
   }

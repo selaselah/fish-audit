@@ -77,6 +77,7 @@ class Originals:
         if not file or not page or page.get("type")!="page" or self.nodes.get(doc,{}).get("sha256")!=file["sha256"]:
             raise CaseError("原件或页图与这版底稿不一致。",409)
         return {"format":"payment-review-citation/v1","doc":doc,"page":number,"name":file["name"],
+                **({"mail_source":file["mail_source"]} if "mail_source" in file else {}),
                 "source_sha256":file["sha256"],"page_sha256":page["sha256"]}
 
     def expense(self, expense, finding=None):

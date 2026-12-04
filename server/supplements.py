@@ -43,6 +43,7 @@ def reported_lines(report, finding):
             continue
         table_source=acceptance and ("table" in line or line["kind"] in {"table_header","table_issue","table_opinion"})
         result.append({"doc":page["doc"],"name":docs[page["doc"]]["name"],"page":page["page"],"line":line["line"],
+                       **({"mail_source":docs[page["doc"]]["mail_source"]} if "mail_source" in docs[page["doc"]] else {}),
                        **({"section":line["kind"]} if table_source else {}),
                        "quote":line["quote"],"rects":line["rects"],"source_sha256":page["source_sha256"],"page_sha256":page["page_sha256"]})
         if len(result)==3:
@@ -176,6 +177,7 @@ def compare_return(current, previous, signoff, report_hash, retained, note, repl
         old_id, new_id = pair["parent_doc"], pair["doc"]
         before, after = old_docs.get(old_id), new_docs.get(new_id)
         if (not before or not after or old_id in old_ids or new_id in new_ids or
+                before.get("mail_source") != after.get("mail_source") or
                 any(before[k] != after[k] for k in ("name", "ext", "size", "sha256"))):
             raise ValueError("沿用原件与前案签收版本不符")
         old_ids.add(old_id)

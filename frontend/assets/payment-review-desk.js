@@ -37,6 +37,7 @@ const PaymentReviewDesk = (() => {
     const ordinary=(doc,page)=>!scope || scope.pages.get(doc)?.has(page);
     const options=new Map(), files=new Map();
     const nav=el('nav','','payment-file-list');nav.setAttribute('aria-label','付款附件列表');
+    const groups=new Map();
     for (const doc of docs) {
       const pages=OriginalReader.pageNumbers(doc,graph).filter(page=>ordinary(doc.id,page) || observed?.ref===doc.id+'/p'+page || markedPage===doc.id+'/p'+page || submittedDoc===doc.id);
       const first=pages.length?doc.id+'/p'+pages[0]:'';
@@ -50,7 +51,18 @@ const PaymentReviewDesk = (() => {
       button.dataset.paymentFile=doc.id;
       if (first) button.dataset.firstPage=first;
       button.setAttribute('aria-pressed','false');button.setAttribute('aria-controls','payment-original-preview');
-      nav.append(button);files.set(doc.id,{button,pages});
+      let host=nav;
+      if(doc.mail_source) {
+        const src=doc.mail_source;
+        if(!groups.has(src.sha256)) {
+          const group=el('details','','payment-mail-group');group.dataset.mailGroup=src.sha256;group.open=true;
+          group.append(el('summary',src.name),PaymentMail.button(detail.id,bundle?.rev,{name:src.name,sha256:src.sha256},'查看邮件正文'));
+          groups.set(src.sha256,group);nav.append(group);
+        }
+        host=groups.get(src.sha256);
+        button.querySelector('.archive-name small').prepend('第 '+src.part+' 项 · ');
+      }
+      host.append(button);files.set(doc.id,{button,pages});
       for (const page of pages) options.set(doc.id+'/p'+page,{doc,page});
     }
     const extra=observed && !ordinary(observed.doc,observed.page);

@@ -13,6 +13,7 @@ from config import AUDITOR_MODEL, CaseError, MODEL, PROMPT_VERSION
 from contract_effect import expert_rows
 import measurement_spacing
 import inspection_coverage
+import payment_mail
 import payment_execution
 import payment_delivery_scope
 import payment_fee_acceptance
@@ -432,6 +433,8 @@ def audit_graph(graph, controls):
               "relations": relations, "evidence": facts, "eligible_citations": references, "procedures": procedures,
               "methods": {key: SOURCES[key] for key in sorted(method_ids)}}
     scope_refs = {ref for f in controls if (scope:=f.get("delivery_scope")) for ref in (*scope["lines"],*scope["bindings"])}
+    if "payment_mail" in graph:
+        packet["submitted_mail"] = payment_mail.expert_sources(graph)
     if scope_refs:
         packet["delivery_scope_lines"] = {ref:line["quote"] for page in graph[payment_delivery_scope.KEY]["pages"]
                                           for line in page["lines"] if (ref:=payment_delivery_scope.line_key(page,line)) in scope_refs}

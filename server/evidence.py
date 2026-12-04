@@ -198,7 +198,7 @@ def journal(store, case_id):
             pins = payment_categories.pins(db,case_id)
         if pins:
             result["expense_category_pins"] = pins
-        if pins or any(m.requested(case["payment_request"]) for m in (payment_service_period,payment_planned_date,payment_delivery_scope,payment_fee_acceptance)):
+        if pins or any("mail_source" in d for d in case["documents"]) or any(m.requested(case["payment_request"]) for m in (payment_service_period,payment_planned_date,payment_delivery_scope,payment_fee_acceptance)):
             result["documents"] = case["documents"]
     if case["supplement_of"]:
         result["supplement_of"] = case["supplement_of"]
@@ -293,6 +293,19 @@ def check_export_marks(store,case_id,rev,basis,log):
         raise CaseError(f"导出时核对验收选区失败。{error}",409) from error
 
 
+def write_payment_mail(store, report, write, prefix=""):
+    import payment_mail_files as mail
+    case_id = report["case_id"]
+    docs = store.documents(case_id)
+    if mail.has_source(report, docs):
+        folder = store.files / case_id
+        def read(sha):
+            raw = mail.read_saved(folder, sha)
+            write(prefix+"mail-originals/"+sha+".eml", raw, sha)
+            return raw
+        mail.check(report, docs, read, lambda d:mail.read_leaf(folder,d))
+
+
 def write_returned_source(store, report, write):
     supplement = report["supplement"]
     prior = supplement["parent"]
@@ -301,6 +314,7 @@ def write_returned_source(store, report, write):
     write("supplement/report.json", content, supplement["report_hash"])
     write("supplement/signoff.json", encode(signoff).encode(), supplement["signoff_hash"])
     previous = json.loads(content)
+    write_payment_mail(store, previous, write, "supplement/")
     write_peer_source(store, previous, supplement["rev"], write, "supplement/")
     if seal:=signoff.get("review_log_hash"):
         basis=payment_review_log.source({"report":previous,"rev":supplement["rev"],"sha256":supplement["report_hash"]})
@@ -310,9 +324,10 @@ def write_returned_source(store, report, write):
         write("supplement/review/entries.json",encode(log).encode(),seal)
     pages = {(p["doc"],p["number"]):p for p in store.pages(prior)}
     history = None
-    if has_contract_dates(previous):
+    if has_contract_dates(previous) or "payment_mail" in previous["graph"]:
         history = journal(store,prior)
-        check_export_period(store,previous,history,supplement["rev"],pages)
+        if has_contract_dates(previous):
+            check_export_period(store,previous,history,supplement["rev"],pages)
         write("supplement/journal.json",encode(history).encode())
     write_field_sources(store,previous,supplement["rev"],write,folder="supplement/",journal=history)
     graph = previous["graph"]
@@ -356,6 +371,7 @@ def export_bundle(store, case_id, revision, stream):
         payment_categories.verify_pin(report,history["workspace"],history.get("expense_category_pins",[]),revision)
         if (report.get("supplement") or {}).get("point_replies")!=(history.get("supplement_of") or {}).get("point_replies"):
             raise CaseError("导出的逐项补件说明与员工受理记录不符。",409)
+        write_payment_mail(store, report, write)
         write("journal.json", encode(history).encode())
         if report["graph"].get("payment_request"):
             basis=payment_review_log.source(bundle)
@@ -419,6 +435,7 @@ def export_bundle(store, case_id, revision, stream):
             write(root + "/report.json", content, group["report_hash"])
             write(root + "/signoff.json", encode(signoff).encode(), group["signoff_hash"])
             previous = json.loads(content)
+            write_payment_mail(store, previous, write, root+"/")
             write_invoice_approval(store,previous,group["report_hash"],signoff,write,root+"/")
             write_peer_source(store, previous, rev, write, root+"/")
             write_field_sources(store,previous,rev,write,folder=root+"/",selected=group["facts"])

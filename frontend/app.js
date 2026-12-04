@@ -218,6 +218,7 @@ function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,r
     box('zoom-group',rotateLeft,rotateRight,direction)),enlarged);
   const left = box('viewer-original',tools,canvas);
   const right = box('viewer-facts', el('h3', '本页引文'));
+  if(item.mail_source) right.append(PaymentMail.button(state.detail.id,state.bundle?.rev,item.mail_source));
   left.id = 'viewer-original'; right.id = 'viewer-facts';
   left.tabIndex = right.tabIndex = -1;
   const pageFacts = (state.bundle?.report.graph.facts || []).filter(fact => fact.doc === docId && fact.page === pageNumber)
@@ -1941,6 +1942,13 @@ async function refresh() {
             if (!message.isConnected) $('#case-panel').prepend(message);
           }
         }
+      } else if (route.params.has('source_mail')) {
+        if(state.openedCitation!==location.hash) {
+          state.openedCitation=location.hash;
+          const message=state.bundle?.report.graph.payment_mail?.messages.find(m=>m.sha256===route.params.get('source_mail'));
+          if(message && route.params.get('rev')===String(state.bundle.rev)) PaymentMail.open(state.detail.id,state.bundle.rev,message);
+          else alertText(new Error('所选版本没有登记这封付款邮件。'));
+        }
       } else if (route.params.has('transcript_doc')) {
         if(state.openedCitation!==location.hash) {
           state.openedCitation=location.hash;
@@ -2391,20 +2399,31 @@ function fileProblem(file) {
   if (file.size>16*1024**2) return '超过 16 MiB';
   const extension=file.name.match(/\.[^.]+$/)?.[0].toLowerCase();
   if (!fileInput.accept.split(',').includes(extension)) return '不支持此格式';
+  if(PaymentMail.isMail(file)) return PaymentMail.preview(file).error || '';
   return '';
 }
 function renderIntakeLimits() {
   const retained=[...$('#retain-files').querySelectorAll('input:checked')];
   PaymentReturnPoints.refreshFiles(retained,pendingFiles);
-  const count=pendingFiles.length+retained.length;
-  const bytes=pendingFiles.reduce((sum,f)=>sum+f.size,0)+retained.reduce((sum,f)=>sum+Number(f.dataset.bytes),0);
+  const retainedIds=new Set(retained.map(f=>f.value));
+  const envelopes=new Map((state.intakeParent?.documents || []).filter(d=>retainedIds.has(d.id) && d.mail_source)
+    .map(d=>[d.mail_source.sha256,d.mail_source.size]));
+  let count=retained.length,bytes=retained.reduce((sum,f)=>sum+Number(f.dataset.bytes),0);
+  for(const file of pendingFiles) {
+    const mail=PaymentMail.isMail(file) && !fileProblem(file) && PaymentMail.preview(file).data;
+    if(mail) {
+      count+=mail.attachments.length;envelopes.set(mail.sha256,mail.size);
+      bytes+=mail.attachments.reduce((total,a)=>total+a.size,0);
+    } else {count++;bytes+=file.size;}
+  }
+  for(const size of envelopes.values()) bytes+=size;
   const error=count>12?'整案超过 12 份，请移除多余文件。':bytes>48*1024**2?'整案超过 48 MiB，请缩减资料。':
     pendingFiles.some(fileProblem)?'请处理清单中标出的问题文件。':'';
   const capacity=$('#intake-capacity');
   capacity.hidden=!count; capacity.dataset.invalid=String(Boolean(error));
   capacity.querySelector('progress').value=count;
   $('#intake-count').textContent='已选 '+count+' / 12 份'+(retained.length?'，含沿用 '+retained.length+' 份':'');
-  $('#intake-size').textContent=fileSize(bytes)+' / 48 MiB';
+  $('#intake-size').textContent=fileSize(bytes)+' / 48 MiB'+(envelopes.size?'（含原始邮件）':'');
   $('#upload-error').textContent=error;
   return error;
 }
@@ -2424,6 +2443,9 @@ function drawIntakeFiles(files) {
       },'plain');
       remove.setAttribute('aria-label','移除 '+file.name);
       row.append(remove);
+    }
+    if(PaymentMail.isMail(file) && file.size && file.size<=16*1024**2 && fileInput.accept.includes('.eml')) {
+      row.append(PaymentMail.intake(file,renderIntakeLimits));
     }
     return row;
   }));
@@ -2476,6 +2498,9 @@ scopeGroup.closest('fieldset').hidden=false;
 scopeSelect.closest('.intake-fields').classList.add('with-scopes');
 function profileChanged() {
   state.key = null;
+  const payment=!$('#payment-entry').disabled;
+  fileInput.accept=fileInput.accept.split(',').filter(x=>x!=='.eml').concat(payment?['.eml']:[]).join(',');
+  $('#payment-file-types').textContent=payment?'PDF、Word、图片或 EML 邮件':'PDF、Word 或图片';
   scopeGroup.closest('fieldset').disabled=scopeSelect.disabled;
   for (const radio of scopeGroup.querySelectorAll('input')) radio.checked=radio.value===scopeSelect.value;
   $('#profile-note').textContent = IntakeProfiles.find(p=>p.id===scopeSelect.value)?.note || '';
@@ -2498,6 +2523,8 @@ $('#upload-form').addEventListener('submit', async event => {
     const parent = state.intakeParent;
     const retained = parent ? [...$('#retain-files').querySelectorAll('input:checked')] : [];
     if (!(files.length+retained.length)) throw new Error('请选择沿用原件或添加资料。');
+    await Promise.all(files.filter(f=>PaymentMail.isMail(f) && !fileProblem(f)).map(f=>PaymentMail.preview(f).ready));
+    if(!current()) return;
     const problem = renderIntakeLimits();
     if (problem) throw new Error(problem);
     const url=parent?Team.cases()+'/'+parent.id+'/supplements':Desk.tenantPath('payment-requests');

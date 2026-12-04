@@ -1,5 +1,21 @@
 # 本机审计接口
 
+## 付款邮件与所附原件
+
+付款受理及补件支持 EML。员工在本机使用 `/api/employee`，财务使用 `/api`，企业成员使用 `/api/w/{workspace}`。员工只可读取本人提交的单据。企业写请求使用当前会话的 CSRF 令牌。
+
+| 请求 | 返回内容 |
+| --- | --- |
+| `POST /payment-mails/preview` | multipart 的 `file` 为一封 EML。返回信头、正文版本及业务附件清单，含序号、文件名、字节数及 SHA-256。用于提交前核对资料目录。 |
+| `POST /payment-requests` 或 `POST /cases/{id}/supplements` | 原有 `files` 字段接收 EML。依上传顺序展开该邮件中直接随附的 PDF、Word 和图片。纯文本与 HTML 正文保存在原邮件中。每份业务原件的可选 `mail_source` 含 `name, sha256, size, part`。 |
+| `GET /cases/{id}/payment-mails/{sha256}` | 核验原始邮件后返回来源目录。附 `rev` 核对当时底稿。清单中有 `doc` 的附件参加本次审核，补件时未沿用的原附件仅在来源目录中列名。 |
+| 同一路径传 `part=N&line=L` | 返回该正文版本中涵盖指定行的最多 40 行，含正文摘要、行号和总行数。HTML 仅展示文字。 |
+| 同一路径传 `attachment=N` 或 `download=1` | 前者返回本次提交的指定附件，后者下载完整 EML。下载响应附 `X-Original-SHA256`。 |
+
+`part` 从 1 起算，纯文本正文、HTML 正文和附件共用原始 MIME 顺序。同名文件按序号分别引用。未支持的条目或损坏的编码会使整次提交失败。单案最多 12 份展开后的业务原件，单文件最多 16 MiB，48 MiB 的整案额度包含原始邮件与展开的业务文件。
+
+F15「随附邮件的付款说明」按每封邮件出具人工核验事项。专家输入包括每封邮件至多两种正文版本的摘录和已提交附件的摘要。完整邮件与各附件分别归档。财务签收、报告和证据包核对来源关系。证据包以 `mail-originals/{sha256}.eml` 留存原邮件，补件前案使用 `supplement/mail-originals/`。
+
 ## 法务合同登记
 
 本机使用 `/api/contract-reviews`，企业在 `/api/w/{workspace}/contract-reviews` 下使用相同路径与 CSRF 保护。新合同登记时按公司策略默认通过，台账留存该决定、原件和法务追加的签收意见。以下操作都在本地完成，使用合同模块无需模型密钥。

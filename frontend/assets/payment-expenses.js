@@ -209,6 +209,7 @@ const PaymentExpenses = (() => {
     }
     const links=box('expense-source-actions',jump(source.line,'发票原行'));
     if (source.header_quote) links.append(jump(source.header_line,rule?.startsWith('F12-')?'项目表头':'金额表头'));
+    if(doc?.mail_source) links.append(PaymentMail.button(ctx.id,ctx.bundle.rev,doc.mail_source));
     const file=el('small',(doc?.name || '发票')+' · 第 '+source.page+' 页','expense-source-file');
     return box('expense-original',file,el('blockquote',source.quote),links);
   }
@@ -217,6 +218,7 @@ const PaymentExpenses = (() => {
     return value && value!=='0.00'?(value.startsWith('-')?'低于票面 ':'超出票面 ')+money(value.replace(/^-/u,'')):'';
   }
   function ruleSources(ctx,f,showAmount=false) {
+    if (f.rule==='F15') return PaymentMail.rule(ctx,f);
     if (f.rule==='F14') return PaymentDeliveryScope.receipt(ctx,f);
     if (f.rule==='F13') return PaymentDeliveryScope.comparison(ctx,f);
     if (!invoiceRules.has(f.rule)) return [];

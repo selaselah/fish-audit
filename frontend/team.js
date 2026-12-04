@@ -49,7 +49,7 @@ const Team = {
     return anchor;
   },
   apiPath(path) {
-    const local=this.localPaymentEmployee() && /^\/(cases|inbox|payment-requests)(\/|\?|$)/.test(path);
+    const local=this.localPaymentEmployee() && /^\/(cases|inbox|payment-requests|payment-mails)(\/|\?|$)/.test(path);
     return (this.current ? '/api/w/'+this.current.id : local?'/api/employee':'/api')+path;
   },
   cases() { return this.apiPath('/cases'); },

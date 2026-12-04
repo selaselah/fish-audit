@@ -80,6 +80,7 @@ from supplements import compare_return, observations, observations_from_log, poi
 from work_progress import checkpoints, install as install_progress, payment_event, set_activity
 from workbench import prepare_index, project
 import payment_request as payment_instructions
+import payment_mail_files as mail_files
 import payment_review_log
 import payment_categories
 import payment_review_sources
@@ -119,9 +120,19 @@ def stored_page_layout(db, case_id, doc, page):
     return json.loads(saved[0] or "{}") if saved else {}
 
 
+def case_documents(db, case_id):
+    documents = []
+    for row in db.execute("SELECT id,name,ext,size,sha256,pages,mail_source FROM docs WHERE case_id=? ORDER BY id", (case_id,)):
+        doc = dict(row)
+        if raw := doc.pop("mail_source"):
+            doc["mail_source"] = json.loads(raw)
+        documents.append(doc)
+    return documents
+
+
 def period_inputs(db, case_id, revision):
     case = db.execute("SELECT workspace,profile,payment_request FROM cases WHERE id=?", (case_id,)).fetchone()
-    docs = [dict(r) for r in db.execute("SELECT id,name,ext,size,sha256,pages FROM docs WHERE case_id=? ORDER BY id", (case_id,))]
+    docs = case_documents(db, case_id)
     pages = [dict(r) for r in db.execute("""SELECT doc,number,sha256,text,layer,extraction FROM pages
                                          WHERE case_id=? ORDER BY doc,number""", (case_id,))]
     history = {"id":case_id, "workspace":case["workspace"], "profile":case["profile"],
@@ -267,6 +278,8 @@ class Store:
                 db.execute("ALTER TABLE pages ADD COLUMN layer TEXT")
             if "profile" not in {row["name"] for row in db.execute("PRAGMA table_info(cases)")}:
                 db.execute("ALTER TABLE cases ADD COLUMN profile TEXT NOT NULL DEFAULT 'cn-procurement-full-settlement/v1'")
+            if "mail_source" not in {r["name"] for r in db.execute("PRAGMA table_info(docs)")}:
+                db.execute("ALTER TABLE docs ADD COLUMN mail_source TEXT")
             case_columns = {row["name"] for row in db.execute("PRAGMA table_info(cases)")}
             for column, definition in (("workspace", "TEXT NOT NULL DEFAULT 'local'"), ("submitter", "TEXT"),
                                        ("submitter_name", "TEXT"), ("submitter_department", "TEXT"), ("payment_request", "TEXT")):
@@ -399,14 +412,16 @@ class Store:
                 if previous["fingerprint"] != fingerprint:
                     raise CaseError("同一提交编号对应了不同资料，请重新提交。",409)
                 return previous["id"]
-            admit(db, workspace, self.limits, sum(doc["size"] for doc in docs))
+            envelopes = mail_files.groups(docs)
+            admit(db, workspace, self.limits, sum(doc["size"] for doc in docs) + sum(meta["size"] for meta, _ in envelopes.values()))
             db.execute("""INSERT INTO cases(id,title,created,updated,status,stage,progress,message,request_key,fingerprint,
                                             profile,workspace,submitter,submitter_name,submitter_department,payment_request)
                        VALUES(?,?,?,?,'queued','queued',0,'等待审计',?,?,?,?,?,?,?,?)""",
                        (case_id, title, now, now, request_key, fingerprint, profile, workspace, user.get("id"),
                         user.get("name") if user else submitter_name, submitter_department, encode(payment_request) if payment_request else None))
-            db.executemany("INSERT INTO docs(case_id,id,name,ext,size,sha256) VALUES(?,?,?,?,?,?)",
-                           [(case_id, doc["id"], doc["name"], doc["ext"], doc["size"], doc["sha256"]) for doc in docs])
+            db.executemany("INSERT INTO docs(case_id,id,name,ext,size,sha256,mail_source) VALUES(?,?,?,?,?,?,?)",
+                           [(case_id, doc["id"], doc["name"], doc["ext"], doc["size"], doc["sha256"],
+                             encode(doc["mail_source"]) if "mail_source" in doc else None) for doc in docs])
             if supplement:
                 content,signed=self.signed_source(db,case_id,supplement["parent"],supplement["rev"])
                 try:
@@ -506,7 +521,7 @@ class Store:
 
     def documents(self, case_id):
         with self.connect() as db:
-            return [dict(row) for row in db.execute("SELECT id,name,ext,size,sha256,pages FROM docs WHERE case_id=? ORDER BY id", (case_id,))]
+            return case_documents(db, case_id)
 
     def pages(self, case_id):
         with self.connect() as db:
@@ -1401,6 +1416,13 @@ class Store:
         row=db.execute("""SELECT r.content,r.hash,c.payment_request FROM reports r JOIN cases c ON c.id=r.case_id
             WHERE r.case_id=? AND r.rev=? AND (c.payment_request IS NOT NULL OR c.profile=?)""",
                        (case_id,source_rev,payment_instructions.PROFILE)).fetchone()
+        if row:
+            paper = json.loads(row["content"])
+            docs = case_documents(db, case_id)
+            if mail_files.has_source(paper, docs):
+                folder = self.files / case_id
+                mail_files.check(paper, docs, lambda sha:mail_files.read_saved(folder,sha),
+                                 lambda d:mail_files.read_leaf(folder,d))
         source = payment_sources[0][0] if payment_sources else None
         if isinstance(source,ContractDateSources) and (not row or
                 (source.case_id,source.revision,source.report_hash) != (case_id,source_rev,row["hash"])):
@@ -1533,7 +1555,7 @@ class Store:
             detail = dict(case)
             if detail["payment_request"]:
                 detail["payment_request"] = json.loads(detail["payment_request"])
-            detail["documents"] = [dict(row) for row in db.execute("SELECT id,name,ext,size,sha256,pages FROM docs WHERE case_id=? ORDER BY id", (case_id,))]
+            detail["documents"] = case_documents(db, case_id)
             if with_progress:
                 detail["page_progress"] = checkpoints(db, case, detail["documents"])
                 if case["status"] in {"queued","running"} and self.waiting_for_write.is_set():

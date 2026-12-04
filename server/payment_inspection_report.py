@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from flask import Response, g, render_template, request, url_for
 
 from config import CaseError
+import payment_mail_files
 import payment_expenses
 import payment_categories
 import payment_rows
@@ -95,6 +96,11 @@ def issue(bundle, paper):
                 label=s.get("label","原页")
                 url=link(review_finding=f["id"],review_ref=s["ref"],**({"payrow":s["payrow"]} if s.get("payrow") else {}))
             refs.append({"name":position+" · "+label,"quote":s.get("quote"),"url":url})
+        if mail_sha := f.get("mail"):
+            mail = next(m for m in report["graph"]["payment_mail"]["messages"] if m["sha256"] == mail_sha)
+            body = next((b for b in mail["bodies"] if b["excerpt"]),None)
+            refs.append({"name":mail["name"]+(f' · {body["name"]}第 {body["excerpt"][0]} 行' if body else ""),
+                         "quote":body["excerpt"][1] if body else None, "url":link(source_mail=mail_sha)})
         other_holds=[]
         if planned or fee and f["rule"]=="F10":
             period=planned or f["service_period"]
@@ -260,7 +266,9 @@ def markdown(model):
         for field in m["corrected"]:
             output.extend([f'- [{literal(field["name"])}]({field["url"]})',""])
     for d in m["docs"]:
-        output.extend([f'- {literal(d["name"])} · `{d["sha256"]}`',""])
+        source=d.get("mail_source")
+        origin=f' · {literal(source["name"])} 第 {source["part"]} 项' if source else ""
+        output.extend([f'- {literal(d["name"])}{origin} · `{d["sha256"]}`',""])
     return "\n".join(output)
 
 
@@ -281,6 +289,11 @@ def response(store,case_id,rev):
     if g.workspace!="local":
         params["wid"]=g.workspace
     paper=url_for("workpaper",**params)
+    docs = store.documents(case_id)
+    if payment_mail_files.has_source(bundle["report"],docs):
+        folder = store.files/case_id
+        payment_mail_files.check(bundle["report"],docs,lambda sha:payment_mail_files.read_saved(folder,sha),
+                                 lambda d:payment_mail_files.read_leaf(folder,d))
     model=issue(bundle,paper)
     if signoff:
         payment_signed_report.attach(store,bundle,model,paper,signoff,g.workspace)

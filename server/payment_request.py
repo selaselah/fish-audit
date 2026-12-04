@@ -13,6 +13,7 @@ import payment_expense_period
 import payment_expenses
 import payment_categories
 import payment_delivery_scope
+import payment_mail
 import payment_fee_acceptance
 import payment_service_period
 import payment_planned_date
@@ -38,6 +39,7 @@ RULES = {
     "F12": payment_categories.RULE,
     "F13": payment_delivery_scope.RULE,
     "F14": payment_fee_acceptance.RULE,
+    "F15": payment_mail.RULE,
     **payment_expenses.RULES,
 }
 MONEY = re.compile(r"(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?")

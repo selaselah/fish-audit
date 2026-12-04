@@ -62,8 +62,13 @@ const PaymentReturnPoints=(()=>{
   }
   function choices(retained,files) {
     const byId=new Map((state.intakeParent?.documents || []).map(d=>[d.id,d]));
-    return [...retained.map(input=>{const doc=byId.get(input.value);return {key:'retained/'+doc.id,label:'沿用 · '+doc.name,sha:doc.sha256};}),
-      ...files.map(file=>({key:fileKey(file),label:'本次上传 · '+file.name,file}))];
+    return [...retained.map(input=>{const doc=byId.get(input.value);return {key:'retained/'+doc.id,label:'沿用 · '+doc.name+(doc.mail_source?' · '+PaymentMail.locationLabel(doc.mail_source):''),sha:doc.sha256};}),
+      ...files.flatMap(file=>{
+        if(!PaymentMail.isMail(file)) return [{key:fileKey(file),label:'本次上传 · '+file.name,file}];
+        const mail=!fileProblem(file) && PaymentMail.preview(file).data;
+        return (mail?.attachments || []).map(a=>({key:fileKey(file)+'/'+a.part,
+          label:'本次上传 · '+a.name+' · '+mail.name+' 第 '+a.part+' 项',sha:a.sha256}));
+      })];
   }
   function refreshFiles(retained,files) {
     const editors=$('#return-expense').querySelectorAll('[data-reply-entry]');
@@ -111,10 +116,11 @@ const PaymentReturnPoints=(()=>{
     if(reply.attachment) {
       const file=documents.find(d=>d.id===reply.attachment.doc && d.sha256===reply.attachment.sha256);
       if(file) {
-        const open=action(file.name,()=>{selectSource?.();openPage(file.id,1);},'text-button');
+        const name=file.mail_source?file.name+' · '+PaymentMail.locationLabel(file.mail_source):file.name;
+        const open=action(name,()=>{selectSource?.();openPage(file.id,1);},'text-button');
         open.dataset.pointAttachment=file.id;
         if(state.bundle?.report.case_id===caseId && state.bundle.rev===rev) group.append(open);
-        else group.append(link(file.name,Team.cases()+'/'+caseId+'/documents/'+file.id+'/original','source-jump'));
+        else group.append(link(name,Team.cases()+'/'+caseId+'/documents/'+file.id+'/original','source-jump'));
       }
     }
     return group;
