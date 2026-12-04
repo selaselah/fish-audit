@@ -14,10 +14,10 @@ const PaymentChat = (() => {
       !fact && page && (row.cited_pages?.includes(page) || row.facts.some(ref=>ref.startsWith(page+'/'))));
     return matches.length===1?matches[0].key:'';
   }
-  function paperLink(ctx,text,params,cls='chat-link') {
+  function paperLink(ctx,text,params,cls='chat-link',openInPlace) {
     const payrow=sourceRow(ctx,params);
     const query=new URLSearchParams({rev:String(ctx.rev),...(payrow?{payrow}:{}),...params});
-    const a=Team.paperLink(text,ctx.id,cls,query,params.fact?target=>{
+    const a=Team.paperLink(text,ctx.id,cls,query,openInPlace || (params.fact?target=>{
       const route=Team.route(), fact=ctx.index.facts.get(params.fact);
       if (!fact || current?.key!==ctx.key || route.id!==(Team.current?.id || null) || route.page!=='case/'+ctx.id ||
           state.bundle?.sha256!==ctx.bundle.sha256 || (PaymentRows.scope()?.key || '')!==payrow) return false;
@@ -26,8 +26,8 @@ const PaymentChat = (() => {
       state.openedCitation=target;
       openPage(fact.doc,fact.page,fact.id);
       return true;
-    }:undefined);
-    a.addEventListener('click',e=>{
+    }:undefined));
+    if (!openInPlace) a.addEventListener('click',e=>{
       if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && $('#payment-chat-drawer').open) $('#payment-chat-drawer').close();
     });
     return a;
@@ -39,7 +39,11 @@ const PaymentChat = (() => {
   }
   function submittedSources(ctx,f) {
     const sources=[];
+    const owner=PaymentInspection.findingExpense(ctx.bundle,f);
     for (const ref of new Set(f.evidence)) {
+      if (owner?.fee.key===ref && (!ctx.row || ctx.row.key===owner.group.row)) {
+        sources.push(PaymentInspection.expenseSource(owner,'chat-source chat-submitted-source'));continue;
+      }
       const node=ctx.index.nodes.get(ref);
       if (node?.type!=='payment_request' && node?.type!=='payment_recipient') continue;
       const line=node.type==='payment_recipient'?node.line:null;
@@ -69,10 +73,14 @@ const PaymentChat = (() => {
   }
   function originalPages(ctx,finding) {
     const pages=new Map();
+    if (finding.rule==='F10' && !ctx.row) {
+      const owner=PaymentInspection.findingExpense(ctx.bundle,finding);
+      if (owner) ctx=answerContext(ctx,owner.group.row) || ctx;
+    }
     for (const ref of new Set(finding.evidence)) {
       const fact=ctx.index.facts.get(ref);
       const pageRef=fact?fact.doc+'/p'+fact.page:ref;
-      if (!fact && ctx.index.nodes.get(ref)?.type!=='page') continue;
+      if ((!fact || finding.rule==='F10') && ctx.index.nodes.get(pageRef)?.type!=='page') continue;
       if (ctx.row && (fact?!ctx.rowFacts.has(ref):!ctx.rowPages.has(pageRef))) continue;
       const doc=fact?.doc || pageRef.split('/')[0], number=fact?.page || Number(pageRef.slice(doc.length+2));
       const manifest=ctx.index.documents.get(doc);
@@ -82,19 +90,73 @@ const PaymentChat = (() => {
     }
     return [...pages.values()];
   }
-  function originalLink(ctx,page,{ref,fact},includePage) {
-    const params=ctx.inspection && ctx.bundle.report.graph.payment_request?{walktab:'report',preview:fact?ref:page.ref}:
-      fact?{fact:ref}:{walktab:'evidence',preview:page.ref};
-    const link=paperLink(ctx,'',params,'chat-source chat-original-link');
+  function nativePage(ctx,page) {
+    return ctx.index.nodes.get(page.ref)?.layer==='text' && !MandateOriginals.images.has(ctx.index.documents.get(page.doc)?.ext);
+  }
+  function originalLink(ctx,page,{ref,fact},includePage,readerRow,heldLine,periodFinding) {
+    if (readerRow && !nativePage(ctx,page)) {ref=page.ref;fact=null;heldLine=null;}
+    let params;
+    if (heldLine) params={period_finding:periodFinding,walktab:'report',walkdoc:page.doc,walkpage:page.number,walkline:heldLine};
+    else if (readerRow || ctx.inspection && ctx.bundle.report.graph.payment_request) params={walktab:'report',preview:fact?ref:page.ref};
+    else params=fact?{fact:ref}:{walktab:'evidence',preview:page.ref};
+    if (readerRow) params.payrow=readerRow;
+    const link=paperLink(ctx,'',params,'chat-source chat-original-link',readerRow?target=>{
+      if (current?.key!==ctx.key || state.bundle?.sha256!==ctx.bundle.sha256) return false;
+      if (heldLine) {
+        const bound=PaymentInspection.periodLineFromRoute(state.bundle,new URLSearchParams({rev:ctx.rev,...params}));
+        if (!bound || PaymentRows.scope()?.key!==readerRow) return false;
+        if (location.hash!==target) history.pushState(history.state,'',target);
+        state.openedCitation=target;PaymentInspection.openPeriodLine(bound);return true;
+      }
+      PaymentReviewDesk.followInspection(fact,{doc:ctx.index.documents.get(page.doc),page:page.number});
+      openPage(page.doc,page.number,fact?.id);
+      return true;
+    }:undefined);
+    if (readerRow) {link.setAttribute('aria-haspopup','dialog');link.setAttribute('aria-controls','page-dialog');}
     link.dataset.originalRef=ref;
-    const label=fact?.label || fact?.field || '查看整页', line=sourceLine(ctx,fact);
-    const position=line?'第 '+line.number+' 行':'';
+    const label=heldLine?'核对原行':fact?.label || fact?.field || '查看整页', line=heldLine || sourceLine(ctx,fact)?.number;
+    const position=line?'第 '+line+' 行':'';
     const locator=[includePage?page.name+' · 第 '+page.number+' 页':'',position].filter(Boolean).join(' · ');
     const status=fact?.status && (fact.status!=='anchored' || !line)?statusName(fact.status):'';
     link.append(el('span',label),el('small',[locator,status].filter(Boolean).join(' · ')));
     if (!includePage) link.append(el('span',page.name+' · 第 '+page.number+' 页','visually-hidden'));
     link.title=ref;
     return link;
+  }
+  function periodComparison(ctx,f,pages,used=new Set()) {
+    const owner=PaymentInspection.findingExpense(ctx.bundle,f), bindings=new Map(), byPage=new Map(pages.map(p=>[p.ref,p]));
+    const shown=new Set();
+    for (const page of pages) for (const source of page.sources) bindings.set(source.ref,{page,source});
+    return PaymentInspection.servicePeriod(ctx,f,owner,(refs,lines=[])=>{
+      const cited=[...new Set(refs)].map(ref=>bindings.get(ref)).filter(Boolean);
+      for (const {source} of cited) used.add(source.ref);
+      const row=owner.group.row, excerpts=new Map();
+      for (const note of lines || []) {
+        if (!Number.isSafeInteger(note?.page) || !Number.isSafeInteger(note.line) || note.line<1 || typeof note.quote!=='string' || !note.quote.trim()) continue;
+        const page=byPage.get(note.doc+'/p'+note.page);
+        if (!page || !nativePage(ctx,page) || refs.length && !cited.some(b=>b.page===page)) continue;
+        const source=page.sources.find(s=>s.fact?.source_line?.number===note.line && s.fact.source_line.text===note.quote) || {ref:page.ref};
+        const location=page.ref+'/l'+note.line, key=JSON.stringify([location,note.quote]);
+        if (!excerpts.has(key)) {
+          excerpts.set(key,{page,source,note,linked:!shown.has(location)});
+          shown.add(location);shown.add(page.ref);shown.add(source.ref);used.add(page.ref);used.add(source.ref);
+        }
+      }
+      const links=[];
+      for (const {page,source} of cited) {
+        const ref=nativePage(ctx,page)?source.ref:page.ref;
+        used.add(ref);
+        if (!shown.has(ref)) {links.push(originalLink(ctx,page,source,true,row));shown.add(ref);}
+      }
+      if (!excerpts.size) return links;
+      const fold=lazyFold('查看原文（'+excerpts.size+' 条）',()=>[
+        ...[...excerpts.values()].map(({page,source,note,linked})=>box('quality-guide-proof',
+          linked?originalLink(ctx,page,source,true,row,note.line,f.id):el('small',page.name+' · 第 '+page.number+' 页 · 第 '+note.line+' 行'),
+          el('blockquote',note.quote))),...links
+      ]);
+      fold.className='expense-hold-originals';
+      return [fold];
+    });
   }
   function acceptanceSource(ctx,note,marker) {
     const fact=AcceptanceOpinion.observation(note,ctx.bundle.report.graph);
@@ -109,7 +171,19 @@ const PaymentChat = (() => {
     return item;
   }
   function citations(ctx,f) {
-    const sources=[...submittedSources(ctx,f),...PaymentExpenses.ruleSources(ctx,f)], pages=originalPages(ctx,f);
+    const sources=[...submittedSources(ctx,f),...PaymentExpenses.ruleSources(ctx,f)];
+    let pages=originalPages(ctx,f);
+    const readerRow=f.rule==='F10' && PaymentInspection.findingExpense(ctx.bundle,f)?.group.row;
+    if (f.rule==='F10') {
+      const used=new Set(), period=periodComparison(ctx,f,pages,used);
+      if (period) {
+        sources.unshift(period);
+        pages=pages.map(page=>{
+          const remaining=nativePage(ctx,page)?page.sources.filter(s=>!used.has(s.ref)):used.has(page.ref)?[]:[{ref:page.ref}];
+          return {...page,sources:remaining};
+        }).filter(page=>page.sources.length);
+      }
+    }
     if (f.rule==='F03') {
       const graph=ctx.bundle.report.graph;
       for (const [label,notes,marker] of [
@@ -122,11 +196,11 @@ const PaymentChat = (() => {
       }
     }
     const count=pages.reduce((sum,page)=>sum+page.sources.length,0);
-    if (count<=2) return [...sources,...pages.flatMap(page=>page.sources.map(s=>originalLink(ctx,page,s,true)))];
+    if (count<=2) return [...sources,...pages.flatMap(page=>page.sources.map(s=>originalLink(ctx,page,s,true,readerRow)))];
     const group=lazyFold('原件依据',()=>{
       const list=el('ul','','chat-original-list');
       const show=page=>list.replaceChildren(...page.sources.map(source=>{
-        const li=el('li');li.append(originalLink(ctx,page,source,false));return li;
+        const li=el('li');li.append(originalLink(ctx,page,source,false,readerRow));return li;
       }));
       const label=page=>{
         const duplicate=pages.some(other=>other.doc!==page.doc && other.name===page.name);
@@ -174,6 +248,10 @@ const PaymentChat = (() => {
     return fold;
   }
   function guideOriginals(ctx,f) {
+    if(f.rule==='F10') {
+      const period=periodComparison(ctx,f,originalPages(ctx,f));
+      if(period) return [period];
+    }
     function remember(event,parameter,ref) {
       if(event.button!==0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || current?.key!==ctx.key) return;
       current.queue.guideOriginal={parameter,ref,finding:f.id,row:PaymentRows.scope()?.key || '',expense:current.queue.expense};
@@ -230,8 +308,9 @@ const PaymentChat = (() => {
           name.title=observation.quote;
         }
       }
-      const rows=ctx.owners.get(f.id) || [];
-      const where=rows.length===1?'第 '+rows[0]+' 行':rows.length>1?rows.length+' 个付款行':'';
+      const rows=ctx.owners.get(f.id) || [], owner=PaymentInspection.findingExpense(ctx.bundle,f);
+      const where=owner?'收款行 '+owner.group.row+' · 费用 '+owner.fee.number:
+        rows.length===1?'第 '+rows[0]+' 行':rows.length>1?rows.length+' 个付款行':'';
       name.prepend(el('small',[f.rule,where].filter(Boolean).join(' · '),'inspection-rule'));
       if (ctx.bundle.review_log?.states[f.id]?.action==='review') name.append(el('small','已复核','inspection-reviewed'));
     }
@@ -247,7 +326,7 @@ const PaymentChat = (() => {
         }
         fold.append(box('chat-check-body',el('p',f.detail),...citations(ctx,f),...(f.basis?[ruleBasis(ctx,f)]:[]),
           paperLink(ctx,'查看检查 '+f.id,{walktab:'report',finding:f.id},'chat-source')));
-        if (ctx.bundle.review_log && f.status!=='ok') fold.lastElementChild.append(action('查看人工复核',()=>{
+        if (ctx.bundle.review_log && (f.status!=='ok' || PaymentExpenses.isExpenseRule(f.rule))) fold.lastElementChild.append(action('查看人工复核',()=>{
           if (current?.key===ctx.key && state.detail?.id===ctx.id && state.bundle?.sha256===ctx.bundle.sha256) openInspection(f);
         },'text-button'));
       }
@@ -260,10 +339,10 @@ const PaymentChat = (() => {
     const bundle=ctx.bundle, view=ctx.queue, source=view.source, log=bundle.review_log;
     const selectedRow=PaymentRows.scope();
     const payment=!!bundle.report.graph.payment_request;
-    const fee=view.expense && PaymentInspection.expense(bundle,view.expense,selectedRow?.key);
+    const fee=PaymentInspection.expense(bundle,source?.expense || view.expense,selectedRow?.key);
     const rowScope=!source && !view.whole?selectedRow:null;
     const context=source?.row?answerContext(ctx,source.row):rowScope?answerContext(ctx,rowScope.key) || ctx:ctx;
-    const items=source?PaymentDocuments.citing(bundle.report,source.ref,context.findings):fee?fee.fee.checks.map(id=>ctx.findings.get(id)).filter(Boolean):
+    const items=source?PaymentDocuments.citing(bundle.report,source.ref,fee?new Set(fee.fee.checks):context.findings):fee?fee.fee.checks.map(id=>ctx.findings.get(id)).filter(Boolean):
       [...ctx.findings.values()].filter(f=>!rowScope || rowScope.checks.has(f.id));
     const ordered=[...priorityFindings(items),...items.filter(f=>f.status==='ok')];
     const reviewed=f=>log?.states[f.id]?.action==='review';
@@ -376,7 +455,7 @@ const PaymentChat = (() => {
       const edits=bundle.report.graph.facts.filter(f=>f.amendment && (source?f.id===source.ref:fee?refs.has(f.id):rowScope?rowScope.refs.has(f.id) || refs.has(f.id):true));
       if(edits.length) {
         const row=source?source.row:rowScope?.key;
-        const key=!source && fee?fee.fee.key:row?'payment/recipient/'+row:null;
+        const key=fee?.fee.key || (row?'payment/recipient/'+row:null);
         edits.sort((a,b)=>b.amendment.rev-a.amendment.rev);
         card.append(PaymentFieldHistory.button(bundle,edits,'字段更正 · '+edits.length,key));
       }
@@ -399,7 +478,8 @@ const PaymentChat = (() => {
     }
     if (source) {
       const fact=ctx.index.facts.get(source.ref), name=ctx.index.documents.get(fact.doc).name;
-      const clear=action('查看整笔',()=>{
+      const clear=action(source.expense?'返回本费用':'查看整笔',()=>{
+        if(source.expense) {openExpense(source.expense);return;}
         if(payment) PaymentRows.reveal('');
         Object.assign(view,{source:null,expense:null,whole:true,section:'rules',filter:'',status:'',limit:12});
         redrawInspection(ctx);
@@ -430,6 +510,8 @@ const PaymentChat = (() => {
   function syncInspection(ctx,detail) {
     const host=$('#chat-inspection');
     const route=Team.route().params;
+    const owner=PaymentInspection.expense(ctx.bundle,ctx.queue.source?.expense || ctx.queue.expense,PaymentRows.scope()?.key);
+    PaymentReviewDesk.setExpense(owner?.fee);
     const fingerprint=ctx.bundle?JSON.stringify([detail.rev,detail.status,detail.progress,PaymentRows.scope()?.key,route.get('expense'),route.get('expense_rule'),ctx.bundle.review_log?.states,ctx.bundle.review_log?.counts]):
       JSON.stringify([detail.stage,detail.progress,detail.message,detail.error]);
     if (ctx.inspectionKey===fingerprint) return;
@@ -643,8 +725,10 @@ const PaymentChat = (() => {
     const ctx=current;
     if (!ctx || state.bundle!==bundle || ctx.bundle?.sha256!==bundle.sha256 || !ctx.index.facts.has(ref)) return;
     const context=row?answerContext(ctx,row):ctx;
-    if (!context || row && !context.rowFacts.has(ref) || !PaymentDocuments.citing(bundle.report,ref,context.findings).length) return;
-    Object.assign(ctx.queue,{source:{ref,row},section:'rules',expense:null,invalid:false,filter:'all',status:'',limit:12});
+    if (!context || row && !context.rowFacts.has(ref)) return;
+    const owner=PaymentInspection.expense(bundle,ctx.queue.source?.expense || ctx.queue.expense,row);
+    if (!PaymentDocuments.citing(bundle.report,ref,owner?new Set(owner.fee.checks):context.findings).length) return;
+    Object.assign(ctx.queue,{source:{ref,row,expense:owner?.fee.key},section:'rules',expense:null,invalid:false,filter:'all',status:'',limit:12});
     redrawInspection(ctx);$('.chat-scroll').scrollTop=0;
     $('#chat-inspection .inspection-source button').focus({preventScroll:true});
   }
@@ -668,9 +752,9 @@ const PaymentChat = (() => {
     if (!ctx?.bundle || ctx.bundle.sha256!==state.bundle?.sha256 || !ctx.findings.has(finding.id)) return false;
     const reviewed=ctx.bundle.review_log?.states[finding.id]?.action==='review';
     const queue=ctx.queue;
-    const declared=['F08','F09'].includes(finding.rule)?finding.evidence.filter(id=>id.startsWith('payment/expense/')):[];
-    const owner=PaymentInspection.expense(ctx.bundle,feeKey || (declared.length===1?declared[0]:queue.expense));
-    if(feeKey && !owner?.fee.checks.includes(finding.id)) return false;
+    const declared=PaymentInspection.findingExpense(ctx.bundle,finding);
+    const owner=feeKey?PaymentInspection.expense(ctx.bundle,feeKey):declared || PaymentInspection.expense(ctx.bundle,queue.expense);
+    if(feeKey && (!owner?.fee.checks.includes(finding.id) || declared && declared.fee.key!==feeKey)) return false;
     if(owner?.fee.checks.includes(finding.id)) {
       PaymentRows.reveal(owner.group.row);queue.expense=owner.fee.key;
     } else queue.expense=null;

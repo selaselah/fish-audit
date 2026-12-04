@@ -29,6 +29,7 @@ import acceptance_execution
 import acceptance_originals
 import addendum_execution
 import contract_calendar
+from payment_service_period import FIELD_LABELS as SERVICE_PERIOD_LABELS
 import signing_parties
 import inspection_coverage
 import substitution_dates
@@ -79,6 +80,7 @@ RULES = {
     "H05": ("实付日期与合同前提", "按同一合同、回单明列期次及付款日期，核对付款时点已有的履约证据。"),
 }
 LABELS = {
+    **SERVICE_PERIOD_LABELS,
     **REINSPECTION_FIELDS,
     **DELEGATION_FIELDS,
     **ADDENDUM_FIELDS,

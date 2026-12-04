@@ -185,7 +185,7 @@ function openPage(docId, pageNumber, highlight, lineHint, registerPair, rawRef) 
   if (item) OriginalReader.open(item,pageNumber,{highlight,lineHint,registerPair,rawRef});
 }
 
-function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,rawRef,printedSource,walkPoint}, selected, pageUrl, signal) {
+function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,rawRef,printedSource,walkPoint,periodLine}, selected, pageUrl, signal) {
   const docId = item.id;
   const image = el('img', '', 'page-image');
   image.alt = item.name + ' 第 ' + pageNumber + ' 页';
@@ -256,7 +256,7 @@ function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,r
     comparison.append(announce); left.insertBefore(comparison,canvas);
   }
   const rawLines = pageRefs.filter(source => source.rawLine);
-  const initialRaw = rawLines.find(source => source.rawLine === lineHint);
+  const initialRaw = !periodLine && rawLines.find(source => source.rawLine === lineHint);
   let showAllFacts = !initialRaw && !pageFacts.some(f=>f.id===highlight);
   const coverage = state.bundle?.report.graph.delegation_coverage;
   const nameHolds = new Map([...(coverage?.agent_holds || []),...(coverage?.signer_holds || [])]
@@ -527,7 +527,8 @@ function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,r
     if (fact.id === highlight) focusRow = row;
     right.append(row);
   }
-  const gaps = (state.bundle?.report.graph.gaps || []).filter(g => g.doc === docId && g.page === pageNumber && g.quote);
+  const gaps = (state.bundle?.report.graph.gaps || []).filter(g => g.doc === docId && g.page === pageNumber && g.quote && (!periodLine || g.line!==periodLine.line));
+  if (periodLine) gaps.push({line:periodLine.line,quote:periodLine.quote,quality:'service_period_hold'});
   const addenda = state.bundle?.report.graph.quality_addenda;
   if (addenda && lineHint && !gaps.some(g=>g.line===lineHint)) {
     const count = addenda.quantities?.lines.find(s=>s.doc===docId && s.page===pageNumber && s.line===lineHint);
@@ -597,9 +598,10 @@ function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,r
   }
   for (const gap of gaps) {
     const label = {inspection_reference:'设备检验原行',contract_signing_reference:'合同签章原行',payment_release_reference:'放行依据原行',acceptance_opinion_reference:'付款意见原行',payment_amendment_reference:'付款变更所据原行',invoice_receipt_reference:'收票条件所据原行',repair_completion_reference:'整改记录原行',equipment_model_reference:'设备型号核对原行',stage_transfer_reference:'分笔付款所据原行',receipt_page_reference:'验收合订件原行',addendum_reference:'补充协议所据原文',quantity_reference:'交付数量核对原文',signer_reference:'验收签认所据原文',delivery_batch_clause:'分批交付待核原文',effect_reference:'合同生效所据原文',approval_reference:'董事会审批记录原文',warranty_reference:'质保金所据原文',payment_window_reference:'付款时限所据原文',reservation_reference:'验收附注原文',supplier_reference:'供应方核对原文'}[gap.quality] || '待核的原文字层';
+    const held=gap.quality==='service_period_hold';
     const timingRow=timingRefs.find(r=>r.rawLine===gap.line);
-    const raw = rawLines.find(source => source.rawLine === gap.line);
-    const heading=contractRefs.includes(raw) || ['acceptance_clock_source','signer_date_source','payment_execution_source','batch_stamp_source','advance_guarantee_source','warranty_date_source','inspection_use_source','installment_count_source','contract_form_source','measurement_number_source','delivery_register_source','inspection_report_source','payment_expense_line'].includes(raw?.quality)
+    const raw = !held && rawLines.find(source => source.rawLine === gap.line);
+    const heading=held?'服务期间待核条款':contractRefs.includes(raw) || ['acceptance_clock_source','signer_date_source','payment_execution_source','batch_stamp_source','advance_guarantee_source','warranty_date_source','inspection_use_source','installment_count_source','contract_form_source','measurement_number_source','delivery_register_source','inspection_report_source','payment_expense_line'].includes(raw?.quality)
       ? raw.label : timingRow?.label || (gap.quality==='register_reference'?'复验附注':gap.quality==='measurement_precision'?'测量精度说明':label);
     const quote=['batch_stamp_source','advance_guarantee_source','warranty_date_source','inspection_use_source','delivery_register_source','inspection_report_source','payment_expense_line'].includes(raw?.quality)?raw.quote:gap.quote;
     const section = box('evidence-row',el('h4',heading+' · 第 '+gap.line+' 行'),el('blockquote',quote));
@@ -642,7 +644,7 @@ function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,r
     }
     right.append(section);
   }
-  if (!pageFacts.length && !rawLines.length) right.append(el('p', '本页尚无可展示的提取记录。', 'muted'));
+  if (!pageFacts.length && !rawLines.length && !periodLine) right.append(el('p', '本页尚无可展示的提取记录。', 'muted'));
   const submit = action('记录所选引文的核图意见', () => {
     openReview([...selected]);
   }, 'primary');
@@ -723,6 +725,7 @@ function renderOriginalPage(item, pageNumber, {highlight,lineHint,registerPair,r
   if (focusRow) {
     const fact=pageFacts.find(f=>f.id===highlight);
     if (fact || initialRaw) locate(fact, initialRaw);
+    if (periodLine) focusRow.classList.add('located');
     focusRow.scrollIntoView({block: 'nearest'});
   }
 }
@@ -734,6 +737,10 @@ function citation(ref,finding) {
     return Team.paperLink(label,prior.case_id,'button ref',new URLSearchParams({rev:String(prior.rev),fact:prior.fact}));
   }
   const source = index?.nodes.get(ref);
+  if (ref.startsWith('payment/expense/')) {
+    const owner=PaymentInspection.expense(state.bundle,ref);
+    return owner?PaymentInspection.expenseSource(owner,'ref'):el('span','费用行待核','small');
+  }
   if (source?.type==='payment_request' || source?.type==='payment_recipient') {
     const row=source.type==='payment_recipient';
     if (!row && finding?.rule==='F06') return action('核对申请费用期间',PaymentDocuments.openPeriod,'ref period-source');
@@ -998,7 +1005,13 @@ function findingTitle(item) {
 }
 
 function findingDetails(item,rowScope,sources) {
-  const node = box('finding-body',el('p', item.detail, 'finding-detail'),el('p', '执行依据 · ' + item.basis, 'muted'),...sources);
+  const detail=el('p',item.detail,'finding-detail'), basis=el('p','执行依据 · '+item.basis,'muted');
+  const node=box('finding-body');
+  if (item.rule==='F10' && sources.some(source=>source.classList.contains('expense-period-comparison'))) {
+    node.append(...sources,fold('核对说明',detail,basis));
+    return finishFinding(item,node);
+  }
+  node.append(detail,basis,...sources);
   if (item.rule==='F06') node.append(citation('payment/request',item));
   if (item.rule==='F05') {
     const accounts=PaymentRows.accountTable(item,state.bundle.report.graph);
@@ -1720,10 +1733,11 @@ async function refresh() {
       if (epoch !== state.epoch) return;
       state.detail = data; state.bundle = rev ? bundle : null;
       const reviewOriginal=route.params.has('review_finding') || route.params.has('review_ref');
-      const requestedFinding = reviewOriginal?null:route.params.get('finding');
-      const requestedView=reviewOriginal?null:route.params.get('view');
-      const savedTab=reviewOriginal?null:route.params.get('walktab');
-      const walkTab=reviewOriginal?null:route.params.has('preview') && !bundle?.report.graph.payment_request?'evidence':
+      const periodOriginal=route.params.has('period_finding'), boundOriginal=reviewOriginal || periodOriginal;
+      const requestedFinding = boundOriginal?null:route.params.get('finding');
+      const requestedView=boundOriginal?null:route.params.get('view');
+      const savedTab=boundOriginal?null:route.params.get('walktab');
+      const walkTab=boundOriginal?null:route.params.has('preview') && !bundle?.report.graph.payment_request?'evidence':
         (savedTab==='graph'?'report':savedTab) || (route.params.has('preview')?'evidence':null);
       let focusFinding, inspectionFinding;
       if (state.bundle && Object.hasOwn(tabs,walkTab) && !requestedView && !requestedFinding && state.openedCitation!==location.hash) {
@@ -1733,7 +1747,8 @@ async function refresh() {
       }
       const requestedScope=requestedView?.endsWith('-checks') && state.bundle &&
         PerformanceIndex.groups(bundle.report.findings).find(g=>g.id+'-checks'===requestedView);
-      if (requestedFinding && state.openedCitation!==location.hash && state.bundle?.report.findings.some(f=>f.id===requestedFinding)) {
+      if (periodOriginal) state.tab='report';
+      else if (requestedFinding && state.openedCitation!==location.hash && state.bundle?.report.findings.some(f=>f.id===requestedFinding)) {
         state.openedCitation=location.hash; state.traceKey=data.id+'@'+rev; state.traceId=requestedFinding;
         if (savedTab!=='report' && graphIndex(bundle.report.graph).nodes.has('finding/'+requestedFinding)) {
           state.tab='trace'; focusFinding='#trace-select';
@@ -1861,11 +1876,26 @@ async function refresh() {
       }
       const target = route.params.get('fact');
       const rawExpense=route.params.get('walkraw')?.startsWith('expense-item/') || route.params.has('expense') || route.params.has('expense_rule');
-      if (target && !rawExpense && !reviewOriginal && state.openedCitation !== location.hash && state.bundle) {
+      if (target && !rawExpense && !boundOriginal && state.openedCitation !== location.hash && state.bundle) {
         const fact = state.bundle.report.graph.facts.find(f => f.id === target);
         if (fact) { state.openedCitation = location.hash; openPage(fact.doc,fact.page,fact.id); }
       }
-      if (reviewOriginal) {
+      if (periodOriginal) {
+        if (state.openedCitation!==location.hash) {
+          const source=PaymentInspection.periodLineFromRoute(state.bundle,route.params);
+          if (source) {
+            state.openedCitation=location.hash;
+            PaymentChat.openInspection(source.finding);
+            PaymentInspection.openPeriodLine(source);
+          } else {
+            if ($('#page-dialog').open) $('#page-dialog').close();
+            PaymentChat.closeInspectionDrawer();
+            const message=$('#payment-sheet .payment-row-message') || el('p','','note');
+            message.textContent='这版费用检查未引用该收款行的原文位置。';message.hidden=false;
+            if (!message.isConnected) $('#case-panel').prepend(message);
+          }
+        }
+      } else if (reviewOriginal) {
         if (state.openedCitation!==location.hash) {
           const original=await PaymentReviewLog.fromRoute(state.bundle,route.params);
           if (epoch!==state.epoch) return;

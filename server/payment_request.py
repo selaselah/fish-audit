@@ -11,6 +11,7 @@ from decimal import Decimal
 import payment_identity
 import payment_expense_period
 import payment_expenses
+import payment_service_period
 
 PROFILE = "cn-payment-request/v1"
 REQUEST = "payment/request"
@@ -28,6 +29,7 @@ RULES = {
     "F04": ("付款前提逐项核实", "合同生效、履约和分期条件须能归属至本次申请的收款行；跨合同或其他付款依据由审核人逐项核实。"),
     "F05": ("不同收款人填报相同账号", "逐行比较本次提单的收款人全称和所填账号。名称不同而账号相同时，核查账户户名及收款授权。"),
     "F06": payment_expense_period.RULE,
+    "F10": payment_service_period.RULE,
     **payment_expenses.RULES,
 }
 MONEY = re.compile(r"(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?")
@@ -52,6 +54,16 @@ def name(value, label, *, required=True):
     return cleaned
 
 
+def calendar_date(value,label):
+    try:
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}",value):
+            raise ValueError
+        date.fromisoformat(value)
+    except ValueError:
+        raise ValueError(f"{label}须为有效的年月日。") from None
+    return value
+
+
 def application_details(raw):
     labels={"purpose":"付款事由","category":"费用类别","cost_center":"成本中心","method":"计划结算方式",
             "accrual_ref":"关联预提单号","planned_on":"计划付款日","period_start":"费用期间起日","period_end":"费用期间止日"}
@@ -63,12 +75,7 @@ def application_details(raw):
         if not value:
             continue
         if key in ("planned_on","period_start","period_end"):
-            try:
-                if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}",value):
-                    raise ValueError
-                date.fromisoformat(value)
-            except ValueError:
-                raise ValueError(f"{labels[key]}须为有效的年月日。") from None
+            calendar_date(value,labels[key])
         details[key]=value
     if "period_start" in details and "period_end" in details and details["period_start"]>details["period_end"]:
         raise ValueError("费用期间止日早于起日。")
@@ -96,12 +103,18 @@ def normalize(raw):
         if items:
             normalized = []
             for item in items:
-                if not isinstance(item,dict) or not {"description","amount"}<=item.keys() or item.keys()-{"description","amount","invoice_id"}:
+                if not isinstance(item,dict) or not {"description","amount"}<=item.keys() or item.keys()-{"description","amount","invoice_id","service_start","service_end"}:
                     raise ValueError("每条费用明细须填写费用项目和金额。")
                 line = {"description":name(item["description"],"费用项目"), "amount":amount(item["amount"])}
                 number = name(item.get("invoice_id",""),"费用行发票号码",required=False)
                 if number:
                     line["invoice_id"] = number
+                for field,label in (("service_start","服务起日"),("service_end","服务止日")):
+                    value=name(item.get(field,""),label,required=False)
+                    if value:
+                        line[field]=calendar_date(value,label)
+                if "service_start" in line and "service_end" in line and line["service_start"]>line["service_end"]:
+                    raise ValueError("费用行的服务止日早于服务起日。")
                 normalized.append(line)
             recipients[-1]["expenses"] = normalized
     if sum(len(r.get("expenses",[])) for r in recipients)>100:
@@ -170,7 +183,8 @@ def entries(request):
         edges.append({"from":REQUEST,"to":ident,"type":"allocates_payment","evidence":[REQUEST,ident]})
         for number,item in enumerate(row.get("expenses",[]),1):
             ref=payment_expenses.expense_id(index,number)
-            nodes.append({"id":ref,"type":"payment_expense","label":item["description"],"amount":item["amount"],"recipient":index,"line":number})
+            nodes.append({"id":ref,"type":"payment_expense","label":item["description"],"amount":item["amount"],"recipient":index,"line":number,
+                          **{k:item[k] for k in ("service_start","service_end") if k in item}})
             edges.append({"from":ident,"to":ref,"type":"itemizes_payment","evidence":[ident,ref]})
     return nodes,edges
 
@@ -233,6 +247,8 @@ def attach(graph,request,read_text=None):
         graph[payment_expenses.SOURCE_KEY] = payment_expenses.sources(graph,read_text)
     if payment_expense_period.requested(request):
         graph[payment_expense_period.KEY]=payment_expense_period.sources(graph,read_text)
+    if payment_service_period.requested(request):
+        graph[payment_service_period.KEY]=payment_service_period.sources(graph,read_text)
 
 
 def verify(graph,request,version="",*,signing=False,findings=None,read_text=None):
@@ -244,6 +260,7 @@ def verify(graph,request,version="",*,signing=False,findings=None,read_text=None
     shared=[e for e in graph["edges"] if e["type"]=="payment_shared_account"]
     issued=[f for f in (findings or []) if f["rule"]=="F05"]
     if request is None:
+        payment_service_period.verify(graph,findings,version,read_text=read_text)
         if (nodes or edges or shared or issued or links or any(f["rule"] in ("F06",*payment_expenses.RULES) for f in findings or []) or
                 any(k in graph for k in ("payment_request_sha256","payment_account_comparison","payment_contract_scope",payment_expense_period.KEY,payment_expenses.SOURCE_KEY))):
             raise ValueError("付款节点缺少提单原记录。")
@@ -285,6 +302,7 @@ def verify(graph,request,version="",*,signing=False,findings=None,read_text=None
     elif signing and groups:
         raise ValueError("该付款申请中不同收款人填报了相同账号，请重新执行审核后核对账户归属。")
     payment_expense_period.verify(graph,findings,version,identities,signing=signing,read_text=read_text)
+    payment_service_period.verify(graph,findings,version,read_text=read_text)
     if findings is not None:
         if not strict and (version>=LITERAL_ACCOUNT_SINCE or signing):
             verify_contract_accounts(graph,request,findings,version,read_text)

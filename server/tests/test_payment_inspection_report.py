@@ -21,6 +21,18 @@ def digest(data):
 
 
 class InspectionReportTests(unittest.TestCase):
+    def test_copied_period_clause_link_preserves_its_revision_finding_payee_and_line(self):
+        path="/workpaper/"+self.cid
+        params={"rev":"2","payrow":"1","period_finding":"F10-13","walktab":"report",
+                "walkdoc":"d02","walkpage":"1","walkline":"15"}
+        response=self.client.get(path,query_string=params)
+        self.assertEqual(response.status_code,302)
+        fragment=urlsplit(response.headers["Location"]).fragment
+        self.assertEqual(parse_qs(fragment.split("?",1)[1]),{k:[v] for k,v in params.items()})
+        for key,value in (("period_finding","F06-13"),("walkline","0"),("payrow","101"),("walkdoc","d02/p1"),("walktab","activity")):
+            with self.subTest(key=key):
+                self.assertEqual(self.client.get(path,query_string={**params,key:value}).status_code,400)
+
     def setUp(self):
         tmp=TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

@@ -7,6 +7,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from backup import MARKER
@@ -82,6 +83,8 @@ import payment_request as payment_instructions
 import payment_review_log
 import payment_review_sources
 import payment_expense_period
+import payment_service_period
+from evidence import has_service_period, verify_service_period
 
 
 BACKGROUND_WRITER = ContextVar("fish_audit_background_writer",default=None)
@@ -110,6 +113,30 @@ def stored_page_layout(db, case_id, doc, page):
     saved = db.execute("SELECT layer FROM pages WHERE case_id=? AND doc=? AND number=?",
                        (case_id, doc, page)).fetchone()
     return json.loads(saved[0] or "{}") if saved else {}
+
+
+def period_inputs(db, case_id, revision):
+    case = db.execute("SELECT workspace,profile,payment_request FROM cases WHERE id=?", (case_id,)).fetchone()
+    docs = [dict(r) for r in db.execute("SELECT id,name,ext,size,sha256,pages FROM docs WHERE case_id=? ORDER BY id", (case_id,))]
+    pages = [dict(r) for r in db.execute("""SELECT doc,number,sha256,text,layer,extraction FROM pages
+                                         WHERE case_id=? ORDER BY doc,number""", (case_id,))]
+    history = {"id":case_id, "workspace":case["workspace"], "profile":case["profile"],
+               "payment_request":json.loads(case["payment_request"] or "null"),
+               "attestations":[source_row(r) for r in db.execute("""SELECT fact,decision,reviewer,actor,note,time,rev,source_check
+                    FROM attestations WHERE case_id=? AND rev<? ORDER BY seq""",(case_id,revision))],
+               "amendments":[a for a in Store.amendment_rows(db,case_id) if a["rev"] < revision]}
+    return docs, pages, history
+
+
+@dataclass
+class ServicePeriodSources(FieldSources):
+    inputs_hash: str = ""
+
+    def guard(self, db):
+        super().guard(db)
+        inputs = period_inputs(db, self.case_id, self.revision)
+        if hashlib.sha256(encode(inputs).encode()).hexdigest() != self.inputs_hash:
+            raise CaseError("核对服务期期间，付款申请、原页或人工核图记录发生变化。",409)
 
 
 def source_hashes(content, signoff):
@@ -793,22 +820,77 @@ class Store:
             del row["total"]
         return {"count":count,"matches":rows}
 
-    def approval_sources(self, case_id, revision, actor, *, peer=False):
+    def period_signoff_inputs(self, db, case_id, revision, paper, read_original):
+        docs, pages, history = inputs = period_inputs(db, case_id, revision)
+        calls = {(c["doc"],c["page"]):c for c in paper["calls"]["pages"]}
+        registered = {(p["doc"],p["number"]):p for p in pages}
+        if history["profile"] != payment_instructions.PROFILE or docs != paper["graph"]["documents"] or calls.keys() != registered.keys():
+            raise ValueError("服务期所据原件或原页清单与本案入库记录不符。")
+        for address, page in registered.items():
+            trace = json.loads(page["extraction"] or "{}")
+            call = calls[address]
+            for saved, issued in ((trace,call), (trace.get("check") or {},call.get("check") or {})):
+                if any(saved.get(k) != issued.get(k) for k in ("output","input","response_id")):
+                    raise ValueError("服务期原页的模型抄录或核图记录与留存底稿不一致。")
+        def read_revision(rev):
+            previous = self.report(case_id,rev)
+            return previous["sha256"], previous["report"]
+        documents = verify_service_period(paper, history, revision, lambda d,n: registered[d,n]["text"], read_original, read_revision,
+                                          read_layout=lambda d,n: json.loads(registered[d,n]["layer"] or "{}"))
+        return documents, hashlib.sha256(encode(inputs).encode()).hexdigest()
+
+    def checked_signoff_files(self, db, case_id, revision, checksum, paper, originals, fields, period_hash):
+        graph = paper["graph"]
+        pages = {(p["doc"],p["page"]) for p in paper["calls"]["pages"] if p["doc"] in originals}
+        registered = {(r["doc"],r["number"]) for r in db.execute("SELECT doc,number FROM pages WHERE case_id=?",(case_id,))
+                      if r["doc"] in originals}
+        if pages != registered or {doc for doc,_ in pages} != originals:
+            raise CaseError("合同及履约附件的原页清单与入库记录不一致。",409)
+        source_class = ServicePeriodSources if period_hash else FieldSources
+        source = source_class.from_graph(db,self.files/case_id,case_id,revision,checksum,graph,fields,pages,check_text=True)
+        if period_hash:
+            source.inputs_hash = period_hash
+        self.check_graph_field_history(case_id,revision,graph,set(fields))
+        try:
+            source.read_files()
+        except SourceFileError as error:
+            doc = next(d["name"] for d in graph["documents"] if d["id"]==error.path.parent.name)
+            raise CaseError(f"签收前核对 R{revision}《{doc}》失败。{error}",409) from error
+        return [(source,None)]
+
+    def approval_sources(self, case_id, revision, actor, *, peer=False, decision="approve"):
         # Read each distinct source file before opening the signature's write transaction.
         with self.connect() as db:
             db.execute("BEGIN")
             authorize_case_write(db,case_id,actor)
-            row = db.execute("""SELECT r.content,r.hash,r.created,c.profile FROM cases c JOIN reports r ON r.case_id=c.id AND r.rev=c.rev
+            row = db.execute("""SELECT r.content,r.hash,r.created,c.profile,c.payment_request FROM cases c JOIN reports r ON r.case_id=c.id AND r.rev=c.rev
                               WHERE c.id=? AND c.rev=? AND c.status=?""",
                              (case_id,revision,"in_review" if peer else "ready")).fetchone()
             if row is None:
                 return None
+            if decision != "approve" and row["profile"] != payment_instructions.PROFILE and row["payment_request"] is None:
+                return None
+            try:
+                paper = json.loads(row["content"])
+                active = has_service_period(paper, json.loads(row["payment_request"] or "null"))
+            except (ValueError,KeyError,TypeError) as error:
+                raise CaseError("待签收底稿或付款申请原记录损坏。",409) from error
+            if decision != "approve" and not active:
+                return None
             if hashlib.sha256(row["content"].encode()).hexdigest()!=row["hash"]:
                 raise CaseError("待签收底稿与留存的版本摘要不符。",409)
-            paper = json.loads(row["content"])
             graph = paper["graph"]
             def read_original(doc):
                 return (self.files / case_id / doc["id"] / ("original" + doc["ext"])).read_bytes()
+            period_docs, period_hash = set(), None
+            if active:
+                try:
+                    period_docs, period_hash = self.period_signoff_inputs(db,case_id,revision,paper,read_original)
+                except (ValueError,OSError,KeyError,TypeError,CaseError) as error:
+                    raise CaseError(f"签收前核对费用服务期失败。{error}",409) from error
+                if decision != "approve":
+                    fields = [f["id"] for f in graph["facts"] if f["doc"] in period_docs]
+                    return self.checked_signoff_files(db,case_id,revision,row["hash"],paper,period_docs,fields,period_hash)
             try:
                 verify_pdf_execution(paper, read_original, signing=True)
                 verify_acceptance_pdf(paper, read_original, signing=True)
@@ -901,6 +983,8 @@ class Store:
                 expense_docs={p["doc"] for p in graph.get(payment_expense_period.KEY,{}).get("pages",[])}
                 if expense_docs:
                     checks.extend(f for f in paper["findings"] if f["rule"]=="F06")
+                if active:
+                    checks.extend(f for f in paper["findings"] if f["rule"]=="F10")
                 checks.extend(f for f in paper["findings"] if f.get("delegations") and f not in full_page_checks)
                 packets = graph.get("receipt_packet_sources",{}).get("packets",[])
                 timing_pages = graph.get("reinspection_wait_sources", {}).get("pages", [])
@@ -915,6 +999,7 @@ class Store:
                 units = {d["id"]:d.get("source", d["id"]) for d in graph.get("audit_documents", graph["documents"])}
                 originals = {units[unit] for finding in checks for unit in finding["scope"]}
                 originals.update(expense_docs)
+                originals.update(period_docs)
                 use=graph.get(inspection_use.KEY,{})
                 approval_required = bool(use.get("approver_changes")) or any(r["kind"]=="approval" for r in use.get("rows",()))
                 report_required = graph.get(signature_purposes.KEY,{}).get("format") == signature_purposes.REFERENCE_FORMAT
@@ -929,20 +1014,9 @@ class Store:
                 originals.update(p["doc"] for p in timing_pages)
                 originals.update(p["doc"] for p in folio_pages)
                 full_pages = bool(packets or full_page_checks)
-                fields = [f["id"] for f in graph["facts"] if f["id"] in named or (full_pages or timing_pages) and f["doc"] in originals]
-                pages = {(p["doc"],p["page"]) for p in paper["calls"]["pages"] if p["doc"] in originals}
-                registered = {(r["doc"],r["number"]) for r in db.execute("SELECT doc,number FROM pages WHERE case_id=?",(case_id,))
-                              if r["doc"] in originals}
-                if pages!=registered or {doc for doc,_ in pages}!=originals:
-                    raise CaseError("合同及履约附件的原页清单与入库记录不一致。",409)
-                source = FieldSources.from_graph(db,self.files/case_id,case_id,revision,row["hash"],graph,fields,pages,check_text=True)
-                self.check_graph_field_history(case_id,revision,graph,set(fields))
-                try:
-                    source.read_files()
-                except SourceFileError as error:
-                    doc = next(d["name"] for d in graph["documents"] if d["id"]==error.path.parent.name)
-                    raise CaseError(f"签收前核对 R{revision}《{doc}》失败。{error}",409) from error
-                return [(source,None)]
+                fields = [f["id"] for f in graph["facts"] if f["id"] in named or f["doc"] in period_docs
+                          or (full_pages or timing_pages) and f["doc"] in originals]
+                return self.checked_signoff_files(db,case_id,revision,row["hash"],paper,originals,fields,period_hash)
             pages = {(p["doc"],p["page"]) for p in paper["calls"]["pages"]}
             registered = {(r["doc"],r["number"]) for r in db.execute("SELECT doc,number FROM pages WHERE case_id=?",(case_id,))}
             documents = {r[0] for r in db.execute("SELECT id FROM docs WHERE case_id=?",(case_id,))}
@@ -1157,13 +1231,18 @@ class Store:
         multi_transfers = any(f.get("stage_payments") for f in paper["findings"])
         packets_checked = bool(graph.get("receipt_packet_sources",{}).get("packets")) and any(f["rule"]=="H02" for f in paper["findings"])
         expense_checked=bool(graph.get(payment_expense_period.KEY,{}).get("pages"))
-        if graph.get("profile")!=BANK and (expense_checked or contract_comments_checked or comments_checked or folios_checked or changed or named_acceptance or chronology or batches or packets_checked or multi_transfers or invoice_terms_checked or guarantee_checked or model_checked or inspection_checked or bank_sources_checked or purpose_checked or execution_checked or effect_checked or warranty_checked or windows_checked or reservations_checked or any(f.get("delegations") for f in paper["findings"])):
+        period_checked = payment_service_period.KEY in graph
+        if graph.get("profile")!=BANK and (period_checked or expense_checked or contract_comments_checked or comments_checked or folios_checked or changed or named_acceptance or chronology or batches or packets_checked or multi_transfers or invoice_terms_checked or guarantee_checked or model_checked or inspection_checked or bank_sources_checked or purpose_checked or execution_checked or effect_checked or warranty_checked or windows_checked or reservations_checked or any(f.get("delegations") for f in paper["findings"])):
             if not payment_sources or len(payment_sources)!=1:
                 raise CaseError("签收前需重新核对合同及所据履约附件原件。",409)
             source = payment_sources[0][0]
             if (source.case_id,source.revision,source.report_hash)!=(case_id,revision,row["hash"]):
                 raise CaseError("履约原件所据的签收版已变化。",409)
+            if period_checked and not isinstance(source,ServicePeriodSources):
+                raise CaseError("签收前需重新核对费用服务期所据的合同原页。",409)
             source.guard(db)
+            if period_checked:
+                event(db,case_id,"service_period_sources",f"签收前核对 R{revision} 费用服务期所据合同原件、页图及字段引文。")
             if expense_checked:
                 event(db,case_id,"expense_period_sources",f"签收前核对 R{revision} 费用期间检查的发票原件、页图和发生日原行。")
             if purpose_checked:
@@ -1204,7 +1283,7 @@ class Store:
                 event(db,case_id,"acceptance_signature_sources",f"签收前核对 R{revision} 的具名条款、验收签字及相关页图，共 {len(source.files)} 个文件。")
             if changed:
                 event(db,case_id,"addendum_sources",f"签收前核对 R{revision} 合同、补充协议、验收原件和相关页图，共 {len(source.files)} 个文件。")
-            elif not expense_checked and not bank_roles and not contract_comments_checked and not comments_checked and not folios_checked and not named_acceptance and not chronology and not batches and not packets_checked and not multi_transfers and not execution_checked and not effect_checked and not warranty_checked and not windows_checked and not reservations_checked and not invoice_terms_checked and not guarantee_checked:
+            elif not period_checked and not expense_checked and not bank_roles and not contract_comments_checked and not comments_checked and not folios_checked and not named_acceptance and not chronology and not batches and not packets_checked and not multi_transfers and not execution_checked and not effect_checked and not warranty_checked and not windows_checked and not reservations_checked and not invoice_terms_checked and not guarantee_checked:
                 event(db,case_id,"mandate_sources",f"签收前核对 R{revision} 的合同签字、委托书及相关页图，共 {len(source.files)} 个文件。")
         if graph.get("profile") == PERFORMANCE:
             return None
@@ -1265,11 +1344,22 @@ class Store:
             raise CaseError("底稿生成后出现了新的已签收付款线索。请在执行记录中选择「保留此版并重新审计」，核对最新凭证后再通过。", 409)
 
     def prepare_signoff(self, db, signoff, source_rev, *, peer=False, payment_sources=None):
+        case_id=signoff["case_id"]
+        row=db.execute("""SELECT r.content,r.hash,c.payment_request FROM reports r JOIN cases c ON c.id=r.case_id
+            WHERE r.case_id=? AND r.rev=? AND (c.payment_request IS NOT NULL OR c.profile=?)""",
+                       (case_id,source_rev,payment_instructions.PROFILE)).fetchone()
+        source = payment_sources[0][0] if payment_sources else None
+        if isinstance(source,ServicePeriodSources) and (not row or
+                (source.case_id,source.revision,source.report_hash) != (case_id,source_rev,row["hash"])):
+            raise CaseError("费用服务期所据底稿已变化，请重新核对原页。",409)
+        if signoff["decision"] != "approve" and (isinstance(source,ServicePeriodSources) or
+                row and has_service_period(json.loads(row["content"]),json.loads(row["payment_request"] or "null"))):
+            if not isinstance(source,ServicePeriodSources):
+                raise CaseError("签收前需重新核对费用服务期所据的合同原页。",409)
+            source.guard(db)
+            event(db,case_id,"service_period_sources",f"签收前核对 R{source_rev} 费用服务期所据合同原件、页图及字段引文。")
         if signoff["decision"] in ("approve","return"):
-            case_id=signoff["case_id"]
-            row=db.execute("""SELECT r.content,r.hash FROM reports r JOIN cases c ON c.id=r.case_id
-                WHERE r.case_id=? AND r.rev=? AND c.payment_request IS NOT NULL""",(case_id,source_rev)).fetchone()
-            if row:
+            if row and row["payment_request"] is not None:
                 log=payment_review_log.archive(db,case_id,source_rev,row["hash"])
                 try:
                     paper=json.loads(row["content"])
@@ -1481,7 +1571,7 @@ class Store:
         if visibility is not None and (decision!="confirm" or fact_ids is None):
             raise CaseError("请在确认回单引文时记录流水展示范围。",400)
         sources = self.check_field_sources(case_id,revision,fact_ids,None,actor,visibility=visibility) if fact_ids is not None and decision=="confirm" else None
-        payment_sources = self.approval_sources(case_id,revision,actor) if fact_ids is None and decision=="approve" else None
+        payment_sources = self.approval_sources(case_id,revision,actor,decision=decision) if fact_ids is None else None
         with self.connect(True) as db:
             workspace = authorize_case_write(db, case_id, actor)
             if fact_ids is not None:
@@ -1533,7 +1623,7 @@ class Store:
                       WHERE id=? AND rev=? AND status='closed'""", key)
 
     def resolve_referral(self, case_id, revision, report_hash, signoff_hash, reviewer, note, decision, findings, actor=None):
-        payment_sources = self.approval_sources(case_id,revision,actor,peer=True) if decision=="approve" else None
+        payment_sources = self.approval_sources(case_id,revision,actor,peer=True,decision=decision)
         with self.connect(True) as db:
             authorize_case_write(db, case_id, actor)
             referral = db.execute("""SELECT f.*,c.rev AS latest,c.status FROM case_referrals f JOIN cases c ON c.id=f.case_id

@@ -247,7 +247,7 @@ const PaymentReviewLog=(()=>{
       edit.bundle.review_log=log;
       $('#finding-review-dialog').close();
       renderCase(true);
-      if (edit.fromChat && (edit.selected.size || edit.rule)) {
+      if (edit.fromChat && (edit.selected.size || edit.rule || PaymentExpenses.isExpenseRule(edit.procedure))) {
         PaymentChat.openInspection(edit.bundle.report.findings.find(f=>f.id===edit.finding));
         const history=$('#chat-inspection [data-handling-history="'+CSS.escape(edit.finding)+'"]');
         if (history) history.open=true;
@@ -296,7 +296,7 @@ const PaymentReviewLog=(()=>{
     if (writable(bundle)) {
       const next=entry?.action==='review'?'reopen':'review';
       const start=(event,kind)=>open(item,kind,undefined,!!event.currentTarget.closest('#payment-chat-content'));
-      if (item.status!=='ok' || ['F08','F09'].includes(item.rule)) {
+      if (item.status!=='ok' || PaymentExpenses.isExpenseRule(item.rule)) {
         const button=action(names[next],event=>start(event,next),'outline');button.dataset.reviewFinding=item.id;
         controls.append(button);
       }

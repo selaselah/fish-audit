@@ -13,6 +13,7 @@ from flask import Response, g, render_template, request, url_for
 from config import CaseError
 import payment_expenses
 import payment_rows
+import payment_service_period
 from payment_review_sources import Originals
 
 
@@ -49,7 +50,7 @@ def issue(bundle, paper):
     checks=[]
     for f in findings.values():
         row,fee=owners.get(f["id"],(None,None))
-        sources=originals.expense(fee["key"],f) if fee else originals.choices(f).values()
+        sources=originals.expense(fee["key"],f) if fee and f["rule"] in payment_expenses.INVOICE_RULES else originals.choices(f).values()
         pages_with_lines={(s["doc"],s["page"]) for s in sources if "line" in s}
         refs=[]
         for s in sources:
@@ -66,8 +67,29 @@ def issue(bundle, paper):
                 label=s.get("label","原页")
                 url=link(review_finding=f["id"],review_ref=s["ref"],**({"payrow":s["payrow"]} if s.get("payrow") else {}))
             refs.append({"name":position+" · "+label,"quote":s.get("quote"),"url":url})
+        other_holds=[]
+        if fee and f["rule"]=="F10":
+            period=f["service_period"]
+            if period["expense"]!=fee["key"]:
+                raise CaseError("服务期间检查与费用行不一致。",409)
+            ledger=report["graph"][payment_service_period.KEY]
+            lines={(p["doc"],p["page"],r["line"]):r["quote"] for p in ledger["pages"]
+                   if p["unit"] in f["scope"] and p["native"] for r in p["lines"]}
+            seen={(s["doc"],s["page"],s["line"]) for s in sources if "line" in s}
+            for hold in period["holds"]:
+                if hold["reason"] not in f["detail"]:
+                    other_holds.append(hold["reason"])
+                for source in hold.get("lines",()):
+                    doc,page,line=source["doc"],source["page"],source["line"]
+                    address=(doc,page,line)
+                    if lines.get(address)!=source["quote"] or f"{doc}/p{page}" not in hold["refs"]:
+                        raise CaseError("服务期间的待核引文与所据合同原行不一致。",409)
+                    if address not in seen:
+                        seen.add(address)
+                        refs.append({"name":f'{originals.docs[doc]["name"]} · {page} 页 {line} 行 · 期间条款',"quote":source["quote"],
+                                     "url":link(payrow=row,period_finding=f["id"],walktab="report",walkdoc=doc,walkpage=page,walkline=line)})
         checks.append({"id":f["id"],"title":f["title"],"status":STATUS.get(f["status"],"状态待核"),"key":f["status"],
-                       "version":f.get("version"),"detail":f["detail"],"basis":f.get("basis"),"refs":refs,"fee":fee["key"] if fee else None,
+                       "version":f.get("version"),"detail":f["detail"],"holds":other_holds,"basis":f.get("basis"),"refs":refs,"fee":fee["key"] if fee else None,
                        "url":link(walktab="report",finding=f["id"],**({"payrow":row} if row else {}))})
     result=report["result"]
     corrected=[{"name":(f.get("label") or f["field"])+" · "+originals.docs[f["doc"]]["name"]+f' 第 {f["page"]} 页',
@@ -104,8 +126,10 @@ def markdown(model):
         output.append("")
     output.extend(["## 规则与依据",""])
     for f in m["checks"]:
-        output.extend([f'### {literal(f["id"])} · {literal(f["title"])} · {f["status"]}',"",literal(f["detail"]),"",
-                       "执行依据 · "+literal(f["basis"] or "本版未归档"),"",
+        output.extend([f'### {literal(f["id"])} · {literal(f["title"])} · {f["status"]}',"",literal(f["detail"]),""])
+        for reason in f.get("holds",()):
+            output.extend(["- "+literal(reason),""])
+        output.extend(["执行依据 · "+literal(f["basis"] or "本版未归档"),"",
                        "规则版本 "+literal(f["version"] or "未留存")+f' · [查看检查与原件]({f["url"]})',""])
         for ref in f["refs"]:
             output.extend([f'[{literal(ref["name"])}]({ref["url"]})',""])

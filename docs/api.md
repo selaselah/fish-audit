@@ -1143,6 +1143,16 @@ H04/H05 继续返回原有的 `warranty_check` 和逐单期间状态。v3、v4 �
 
 带 `?basis=<页图摘要>&text=1` 可取回页内原文及在正向页图上的万分比坐标。响应同时给出文件、页图与文字定位的摘要。文字定位仅列出排版文字层中能在简单页面上唯一定位到单个文本框的原行。其余内容可以在页图上手动框选。财务沿用 `document`、可选的 `part`、`page`、`page_sha256` 和可选的 `region` 签收。服务端自行生成落在该唯一选区的 `visual.printed_text` 及 `visual.office`。员工可在同一费用行的 `receipt` 版次取回已归档的页图、选区和文字定位，即使本机随后更换字体或排版组件。
 
+## 付款费用的服务期间
+
+付款提单的 `recipients[].expenses[]` 可选填 `service_start`、`service_end`，采用 `YYYY-MM-DD`。例如安装费可填 `{"description":"安装费","amount":"1200.00","service_start":"2027-10-01","service_end":"2027-11-01"}`。任一端有值即触发该项费用的 F10。只填一端会保留申报值并出具待补证结果。日期不存在或止日早于起日时，提单返回 400。整单的 `application.period_start` 和 `application.period_end` 仍供 F06 核对票面费用发生日。
+
+自 `2026.12.04.01` 起，F10 用付款主体、收款人及该行的合同编号定位原件，在含首尾日的区间内逐项比较。原件同时列明服务周期和合同有效期时，申报必须落在两者内。多份同号同双方的合同、相互冲突的读数、续期或终止条件、可能适用的补充协议以及未读全的影像会进入人工核对。签署日单独不足以确定整个合同期间。
+
+在该版 `findings[].service_period` 中，`expense` 是费用键，`start` 和 `end` 是提单日期，`contract` 是唯一匹配的原件或合订材料章节。缺失值为 `null`。`ranges[]` 的 `kind` 分为 `service` 和 `validity`，每组包含起止日及字段引用。两方端点齐全且超界时，`days_before` 或 `days_after` 给出起日提前或止日延后的自然日数。`holds[]` 给出待核原因、原件或提单引用，有可逐行核验的条款时还给出 `lines[].{doc,page,line,quote}`。合同原页与文字摘要保存在 `graph.payment_service_period_sources`。可能涉及期间的未分类附件标记为 `unclassified` 并交人工判断。审核报告及离线包沿用本版提单和证据，未填服务期的历史费用沿用原版检查。
+
+续期等待核条款的原行链接携带 `rev`、`payrow`、`period_finding`、`walktab=report`、`walkdoc`、`walkpage` 与 `walkline`。例如 `period_finding=F10-13` 指向该版实际出具的发现。新标签页会核对收款人、费用、条款引文及所据原页，再打开这条原文。
+
 ## 读取某一版付款审核报告
 
 `GET /api/cases/<case_id>/reports/<rev>/inspection-report?basis=<sha256>` 返回 HTML。企业版路径以 `/api/w/<wid>/cases/` 开头，同样校验工作区、单据和审核权限。摘要取自相同版次的底稿接口。传 `format=md` 可下载 UTF-8 Markdown。报告正文只使用出具时归档的付款申请、规则执行结果和来源引用。没有拆分费用的旧提单按原来的收款行呈现。

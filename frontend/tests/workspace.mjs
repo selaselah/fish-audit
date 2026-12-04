@@ -83,6 +83,8 @@ const walkthroughLocal=process.argv.includes('--walkthrough-local');
 const companyLocal=process.argv.includes('--company-local'),companyTeam=process.argv.includes('--company-team');
 const itemized=process.argv.includes('--itemized-payment'),itemizedTeam=process.argv.includes('--itemized-team');
 const fieldHistory=(itemized || itemizedTeam) && process.argv.includes('--corrections');
+const servicePeriod=(itemized || itemizedTeam) && process.argv.includes('--service-period');
+const periodFixtureEnv=servicePeriod?{OPENAI_API_KEY:'offline-regression',PYTHONDONTWRITEBYTECODE:'1',AUDIT_DATA_DIR:join(scratch,'data')}:{};
 const walkthroughTeam=process.argv.includes('--walkthrough-team');
 const publicPurchase=process.argv.includes('--public-purchase-preview');
 const publicPeriod=process.argv.includes('--public-guarantee-period');
@@ -245,11 +247,15 @@ try {
   let walkthroughCase,pointWorkspace,manyRows,itemizedCase;
   if (itemized || itemizedTeam) {
     const args=['frontend/tests/itemized-fixture.py',join(scratch,'data')];
+    if(servicePeriod) {
+      assert.ok(!seeded && root==='http://127.0.0.1:'+port && ![8000,8010].includes(port));
+      args.push('--service-period');
+    }
     if(process.argv.includes('--inspection')) args.push('--inspection');
     if(fieldHistory) args.push('--corrections');
     if (itemizedTeam) args.push('--team');
     itemizedCase=JSON.parse(execFileSync(process.env.AUDIT_PYTHON || 'server/.venv/bin/python',args,
-      {encoding:'utf8',env:{...process.env,AUDIT_ACCESS_MODE:itemizedTeam?'saas':'local',AUDIT_PUBLIC_ORIGIN:''}}));
+      {encoding:'utf8',env:{...process.env,...periodFixtureEnv,AUDIT_ACCESS_MODE:itemizedTeam?'saas':'local',AUDIT_PUBLIC_ORIGIN:''}}));
   }
   if (walkthroughLocal || walkthroughTeam) {
     const args=['frontend/tests/walkthrough-fixture.py',join(scratch,'data')];
@@ -259,8 +265,9 @@ try {
     if (walkthroughLocal) ({case:walkthroughCase,many_rows:manyRows}=JSON.parse(result));
     else pointWorkspace=JSON.parse(result);
   }
-  const serverArgs=fieldHistory?['frontend/tests/itemized-fixture.py',join(scratch,'data'),'--corrections','--serve']:['server/main.py'];
-  if (!seeded) start(process.env.AUDIT_PYTHON || 'server/.venv/bin/python', serverArgs, {...process.env,
+  const serverArgs=servicePeriod || fieldHistory?['frontend/tests/itemized-fixture.py',join(scratch,'data'),
+    servicePeriod?'--service-period':'--corrections','--serve']:['server/main.py'];
+  if (!seeded) start(process.env.AUDIT_PYTHON || 'server/.venv/bin/python', serverArgs, {...process.env,...periodFixtureEnv,
     PORT:String(port), AUDIT_BIND:'127.0.0.1', AUDIT_ACCESS_MODE:walkthroughLocal || itemized || companyLocal?'local':'saas', AUDIT_PUBLIC_ORIGIN:walkthroughLocal || itemized || companyLocal?'':root,
     AUDIT_DATA_DIR:join(scratch, 'data')});
   await until(async () => (await fetch(root+'/api/health')).ok,'service');
@@ -279,20 +286,20 @@ try {
     if (pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
     if (msg.method === 'Runtime.exceptionThrown') faults.push(msg.params.exceptionDetails.exception?.description || 'Browser exception');
   });
-  async function call(method, params={}) {
+  async function call(method, params={}, sessionId) {
     const id = ++sequence;
     const result = new Promise(resolve => pending.set(id, resolve));
-    ws.send(JSON.stringify({id,method,params}));
+    ws.send(JSON.stringify({id,method,params,sessionId}));
     const msg = await result;
     if (msg.error) throw new Error(msg.error.message);
     return msg.result;
   }
-  const evaluate = async expression => {
-    const reply = await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+  const evaluate = async (expression,sessionId) => {
+    const reply = await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},sessionId);
     if (reply.exceptionDetails) throw new Error(reply.exceptionDetails.exception?.description);
     return reply.result.value;
   };
-  const wait = (expr,label,ms) => until(()=>evaluate(expr),label,ms);
+  const wait = (expr,label,ms,sessionId) => until(()=>evaluate(expr,sessionId),label,ms);
   const entry = async (values) => {
     await evaluate('Object.entries('+JSON.stringify(values)+').forEach(([k,v]) => document.querySelector("#account-panel input[name="+k+"]").value = v)');
     await evaluate('document.querySelector("#account-panel input[name=password]").form.requestSubmit()');
@@ -322,6 +329,9 @@ try {
     assert.ok(!seeded && !['8000','8010'].includes(new URL(root).port));
     const {checkCompanySystems}=await import('./company-systems.mjs');
     await checkCompanySystems({root,call,evaluate,wait},companyTeam);
+  } else if (servicePeriod) {
+    const {checkServicePeriod}=await import('./payment-service-period.mjs');
+    await checkServicePeriod({root,call,evaluate,wait},itemizedCase);
   } else if (itemized || itemizedTeam) {
     assert.ok(!seeded && !['8000','8010'].includes(new URL(root).port));
     if (itemizedTeam) {

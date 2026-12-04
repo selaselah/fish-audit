@@ -5,6 +5,7 @@ import json
 import payment_review_log
 import payment_expense_period
 import payment_expenses
+import payment_service_period
 import tempfile
 import zipfile
 from datetime import datetime
@@ -12,6 +13,8 @@ from pathlib import Path
 
 from calculations import CalculationEvidence, SUPPORTED, normalized
 from conclusions import verify_result
+from evidence import has_service_period, verify_service_period
+from config import CaseError
 from field_receipts import verify_field_sources
 from invoice_approval import FORMAT as INVOICE_APPROVAL_FORMAT, LEGACY_FORMAT as LEGACY_APPROVAL, PROFILES as INVOICE_PROFILES, validate as validate_invoice_approval
 from invoice_comparison import FORMAT as INVOICE_LOOKUP, archived_identity, check_history as check_invoice_history, code_relations, lookup_numbers, screen
@@ -276,12 +279,33 @@ def verify_transcription(fact, page_calls, nodes, subject, *, note_policy=None):
             require(decision.get("source_check"),subject+"缺少当时的人工核图回执")
 
 
-def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,submitted=None,signed=None):
-    verify_performance(report)
-    verify_order_evidence(report)
+def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,submitted=None,signed=None,
+                            journal=None,revision=None,folder=""):
     def page_text(doc, page):
         return bundle.read(f"{page_dir}/{doc}/{page}.txt").decode()
     graph=report["graph"]
+    def read_original(doc):
+        path = originals[doc["id"]] if originals is not None else "originals/" + doc["id"] + doc["ext"]
+        return bundle.read(path)
+    if has_service_period(report, (journal or {}).get("payment_request")):
+        require(journal is not None and type(revision) is int, "费用服务期缺少提单或出具时的核图日志")
+        docs = graph["documents"]
+        paths = originals or {d["id"]:"originals/"+d["id"]+d["ext"] for d in docs}
+        local = folder+"originals/"
+        require({p for p in hashes if p.startswith(local)} == {p for p in paths.values() if p.startswith(local)},
+                "费用服务期所据提交原件与包内清单不一致")
+        issued_pages = {f"{page_dir}/{p['doc']}/{p['page']}.{ext}" for p in report["calls"]["pages"] for ext in ("jpg","txt")}
+        require({p for p in hashes if p.startswith(page_dir+"/")} == issued_pages,
+                "费用服务期所据页图、页文与包内清单不一致")
+        def read_revision(rev):
+            path = folder + f"field-checks/r{rev}/report.json"
+            return hashes[path], json.loads(bundle.read(path))
+        try:
+            verify_service_period(report,journal,revision,page_text,read_original,read_revision)
+        except (CaseError,ImportError) as error:
+            raise ValueError(f"费用服务期原件分页核对失败，请使用服务端 Python 环境。{error}") from error
+    verify_performance(report)
+    verify_order_evidence(report)
     if graph.get("payment_request"):
         payment_expenses.verify_sources(graph,page_text)
     verify_page_geometry(report["calls"]["pages"],payment_expenses.source_numbers(graph),{},
@@ -298,9 +322,6 @@ def verify_workpaper_sources(bundle, hashes, report, page_dir, originals=None,*,
     verify_stage_payments(report,page_text)
     verify_equipment_models(report,page_text)
     verify_delivery_batches(report,page_text)
-    def read_original(doc):
-        path = originals[doc["id"]] if originals is not None else "originals/" + doc["id"] + doc["ext"]
-        return bundle.read(path)
     verify_contract_effect(report,page_text,read_original=read_original)
     try:
         verify_pdf_execution(report, read_original)
@@ -490,8 +511,17 @@ def verify_returned_source(bundle, hashes, report, journal):
         old = doc["id"]
         prefix = "originals/" + retained[old] if old in retained else "supplement/originals/" + old
         originals[old] = prefix + doc["ext"]
-    verify_workpaper_sources(bundle, hashes, parent, "supplement/pages", originals,signed=signoff["time"])
-    verify_field_sources(bundle,hashes,parent,snapshot["rev"],folder="supplement/",pages="supplement/pages/",originals=originals)
+    parent_history = None
+    if has_service_period(parent) or "supplement/journal.json" in hashes:
+        parent_history = json.loads(bundle.read("supplement/journal.json"))
+        require(parent_history["workspace"] == journal["workspace"] and
+                journal_decision(parent_history,snapshot["rev"]) == signoff and
+                any(r["rev"]==snapshot["rev"] and r["hash"]==snapshot["report_hash"] for r in parent_history["revisions"]),
+                "服务期所据前案核图日志与企业、签收决定或版本不符")
+    verify_workpaper_sources(bundle, hashes, parent, "supplement/pages", originals,signed=signoff["time"],
+                             journal=parent_history,revision=snapshot["rev"],folder="supplement/")
+    verify_field_sources(bundle,hashes,parent,snapshot["rev"],folder="supplement/",pages="supplement/pages/",
+                         originals=originals,journal=parent_history)
 
 
 def verify_peer_source(bundle, hashes, report, signoff, folder=""):
@@ -518,6 +548,7 @@ def render_addendum_sources(bundle, report, nodes):
     selected.update(p["doc"] for p in graph.get("contract_folio_sources",{}).get("pages",[]))
     selected.update(p["doc"] for p in graph.get("reinspection_wait_sources",{}).get("pages",[]))
     selected.update(p["doc"] for p in graph.get(payment_expenses.SOURCE_KEY,{}).get("pages",[]) if p["lines"])
+    selected.update(p["doc"] for p in graph.get(payment_service_period.KEY,{}).get("pages",[]))
     selected.update(p["doc"] for p in graph.get("payment_acceptance_sources",{}).get("pages",[]))
     selected.update(r["doc"] for r in graph.get(retest_reference.KEY,{}).get("rows",[]))
     selected.update(r["doc"] for r in graph.get(inspection_use.KEY,{}).get("rows",[]))
@@ -687,7 +718,7 @@ def verify(source, strict_rules=False, *, rule_checker=None, render_addenda=Fals
         if report["policy"].get("archived_methods"):
             for name, expected in report["policy"]["code_sha256"].items():
                 require(hashes.get("methods/" + name) == expected, "执行程序版本不符：" + name)
-        nodes = verify_workpaper_sources(bundle, hashes, report, "pages",submitted=journal["created"])
+        nodes = verify_workpaper_sources(bundle, hashes, report, "pages",submitted=journal["created"],journal=journal,revision=revision)
         if render_addenda:
             count = render_addendum_sources(bundle,report,nodes)
             print(f"已独立从提交原件重现 {count} 页，页图、文字、引文位置及页面版式一致。")

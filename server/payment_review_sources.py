@@ -106,7 +106,7 @@ class Originals:
         owners = [row for row in self.locations if finding["id"] in row["checks"] or finding["id"] in row.get("terms",())]
         row = owners[0] if len(owners)==1 else None
         for ref in finding["evidence"]:
-            if ref.startswith("payment/expense/") and finding["rule"] in payment_expenses.DIRECT:
+            if ref.startswith("payment/expense/") and finding["rule"] in payment_expenses.INVOICE_RULES:
                 for entry in self.expense(ref,finding):
                     result[key(entry)] = entry
         for ref in finding["evidence"]:

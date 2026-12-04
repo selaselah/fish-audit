@@ -233,8 +233,12 @@ const OriginalReader = (() => {
       const list=box('reader-citing-checks');
       for (const item of source.checks) {
         const label=[item.stage?.name,item.title].filter(Boolean).join(' · ');
-        const link=Team.paperLink(label,bundle.report.case_id,'source-jump',new URLSearchParams({rev:bundle.rev,finding:item.id}));
-        link.append(el('small',statusName(item.status)+' · '+item.id));
+        const owner=PaymentInspection.findingExpense(bundle,item);
+        const params=new URLSearchParams({rev:bundle.rev,finding:item.id});
+        if (owner) {params.set('payrow',owner.group.row);params.set('walktab','report');}
+        const link=Team.paperLink(label,bundle.report.case_id,'source-jump',params);
+        const fee=owner?'收款行 '+owner.group.row+' · 费用 '+owner.fee.number:'';
+        link.append(el('small',[fee,statusName(item.status),item.id].filter(Boolean).join(' · ')));
         link.addEventListener('click',event=>{
           if (!event.button && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) dialog.close();
         });

@@ -74,8 +74,7 @@ const PaymentApplication = {
     for (const id of ['upload-submitter','upload-department']) $('#'+id).addEventListener('input',()=>{state.key=null;});
     this.reset();
   },
-  period() {
-    const start=$('[data-application=period_start]'), end=$('[data-application=period_end]');
+  period(start=$('[data-application=period_start]'),end=$('[data-application=period_end]')) {
     end.min=start.value;
     end.setCustomValidity(start.value && end.value && end.value<start.value?'费用期间止日早于起日。':'');
   },

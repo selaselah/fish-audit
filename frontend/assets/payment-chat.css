@@ -242,4 +242,18 @@ button.chat-more,#chat-older { min-height:34px; padding:3px 1px; font-size:.8rem
 .inspection-list .finding-body { min-width:0; }
 .inspection-list .finding-body > * + * { margin-block-start:8px; }
 .inspection-list .finding-body table { display:block; max-width:100%; overflow-x:auto; }
+.expense-period-comparison { min-width:0; padding-block:3px; }
+.expense-period-comparison h4 { margin:0 0 5px; font-size:.85rem; }
+.expense-period-comparison h4 small { display:block; color:var(--secondary); font-size:.73rem; font-weight:400; overflow-wrap:anywhere; }
+.expense-period-comparison table,.inspection-list .expense-period-comparison table { display:table; width:100%; border-collapse:collapse; font-size:.76rem; }
+.expense-period-comparison :is(th,td) { padding:4px 3px; text-align:start; border-block-end:1px solid var(--line); }
+.expense-period-comparison thead th { color:var(--secondary); font-weight:500; }
+.expense-period-comparison tbody th { font-weight:600; }
+.expense-period-comparison time { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.expense-period-comparison .expense-period-delta { display:block; color:var(--attention); font-size:.72rem; line-height:1.4; font-weight:600; font-variant-numeric:tabular-nums; }
+.expense-period-comparison .period-missing { color:var(--muted); }
+.expense-period-comparison .chat-original-link { line-height:1.35; }
+.expense-period-holds { margin:6px 0 0; padding-inline-start:1.15em; color:var(--attention); font-size:.79rem; overflow-wrap:anywhere; }
+.expense-hold-originals > summary { width:fit-content; padding-block:4px; color:var(--accent); cursor:pointer; }
+.expense-hold-originals .quality-guide-proof { margin-inline:0; }
 .inspection-list .expert-group .chat-disclosure { padding-inline-start:8px; }

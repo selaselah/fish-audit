@@ -31,7 +31,7 @@ def declared_rows(graph, findings, facts, request):
     known = set(recipients)
     checks = defaultdict(list)
     for finding in findings:
-        if finding["rule"] in ("F02", "F03", "F04", "F05", "F06", "F07", "F08", "F09"):
+        if finding["rule"] in ("F02", "F03", "F04", "F05", "F06", "F07", "F08", "F09", "F10"):
             addressed = known.intersection(finding["evidence"])
             if len(addressed) == 1 or finding["rule"] == "F05":
                 for recipient in addressed:
@@ -71,9 +71,12 @@ def declared_rows(graph, findings, facts, request):
         pages = dict.fromkeys(ref for finding in direct if finding["rule"]=="F03"
                               for ref in finding["evidence"] if ref in acceptance_pages and acceptance_pages[ref] in finding.get("scope", ()))
         expense_pages = {f"{p['doc']}/p{p['page']}": p["unit"] for p in graph.get("payment_expense_sources", {}).get("pages", [])}
+        period_pages = {f"{p['doc']}/p{p['page']}": p["unit"] for p in graph.get("payment_service_period_sources", {}).get("pages", [])}
         for f in direct:
             if f["rule"] in ("F08", "F09"):
                 pages.update(dict.fromkeys(ref for ref in f["evidence"] if ref in expense_pages and expense_pages[ref] in f["scope"]))
+            if f["rule"]=="F10":
+                pages.update(dict.fromkeys(ref for ref in f["evidence"] if ref in period_pages and period_pages[ref] in f["scope"]))
         if pages:
             row["cited_pages"] = list(pages)
         rows.append(row)

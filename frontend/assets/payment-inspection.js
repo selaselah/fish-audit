@@ -1,17 +1,112 @@
 // Navigation for one issued payment. A fee only owns the checks assigned in the archived hierarchy.
 const PaymentInspection = (() => {
   const sections={attention:'注意事项',rules:'全部规则',guidance:'审核提示'};
-  const tasks={F01:'核对付款主体及总额',F02:'核对收款人',F05:'核对收款账户',F08:'核对票面费用项目',F09:'核对费用金额',
+  const tasks={F01:'核对付款主体及总额',F02:'核对收款人',F05:'核对收款账户',F08:'核对票面费用项目',F09:'核对费用金额',F10:'核对费用服务期间',
     H01:'核对合同签署和生效条件',H02:'核对验收及履约记录',H03:'核对付款约定',H04:'核对本期付款条件',
     H05:'核对实付时点',H06:'核对回单金额'};
   function expense(bundle,key,row) {
     if(!key) return null;
-    for(const group of bundle.expense_review?.groups || []) {
+    for(const group of bundle?.expense_review?.groups || []) {
       if(row && group.row!==row) continue;
       const fee=group.lines.find(line=>line.key===key);
       if(fee) return {group,fee};
     }
     return null;
+  }
+  function findingExpense(bundle,finding) {
+    if(!PaymentExpenses.isExpenseRule(finding.rule)) return null;
+    const keys=[...new Set(finding.evidence.filter(ref=>ref.startsWith('payment/expense/')))];
+    const owner=keys.length===1?expense(bundle,keys[0]):null;
+    return owner?.fee.checks.includes(finding.id)?owner:null;
+  }
+  function expenseSource(owner,className) {
+    const {group,fee}=owner;
+    const button=action('返回本费用 · '+fee.description,()=>PaymentChat.openExpense(fee.key),className);
+    button.dataset.paymentSource=fee.key;button.title='收款行 '+group.row+' · 费用 '+fee.number;
+    return button;
+  }
+  function periodLineFromRoute(bundle,params) {
+    const keys=['rev','payrow','period_finding','walktab','walkdoc','walkpage','walkline'];
+    if(!bundle || params.size!==keys.length || keys.some(key=>params.getAll(key).length!==1) ||
+       params.get('rev')!==String(bundle.rev) || params.get('walktab')!=='report') return null;
+    const finding=bundle.report.findings.find(f=>f.rule==='F10' && f.id===params.get('period_finding'));
+    const owner=finding && findingExpense(bundle,finding), row=params.get('payrow'), period=finding?.service_period;
+    if(!owner || owner.group.row!==row || owner.fee.key!==period?.expense || !finding.evidence.includes('payment/recipient/'+row)) return null;
+    const key=params.get('walkdoc'), page=Number(params.get('walkpage')), line=Number(params.get('walkline'));
+    if(!Number.isSafeInteger(page) || page<1 || String(page)!==params.get('walkpage') ||
+       !Number.isSafeInteger(line) || line<1 || String(line)!==params.get('walkline')) return null;
+    const graph=bundle.report.graph, index=graphIndex(graph), doc=index.documents.get(key), pageRef=key+'/p'+page;
+    const payee=bundle.payment_rows?.find(r=>r.key===row);
+    if(!doc || page>doc.pages || MandateOriginals.images.has(doc.ext) || index.nodes.get(pageRef)?.layer!=='text' || !payee) return null;
+    const rowFields=(payee.facts || []).map(ref=>index.facts.get(ref)).filter(f=>f?.doc===key && f.page===page);
+    const fields=rowFields.filter(f=>finding.evidence.includes(f.id));
+    const refs=new Set(fields.map(f=>f.id));
+    if(finding.evidence.includes(pageRef) && (rowFields.length || payee.cited_pages?.includes(pageRef))) refs.add(pageRef);
+    if(!refs.size) return null;
+    const ledger=graph.payment_service_period_sources;
+    const archived=ledger?.pages?.find(p=>p.doc===key && p.page===page && p.native);
+    const quotes=new Set();
+    for(const hold of period.holds || []) {
+      if(hold.refs?.length && !hold.refs.some(ref=>refs.has(ref))) continue;
+      for(const note of hold.lines || []) {
+        if(note.doc===key && note.page===page && note.line===line && typeof note.quote==='string' && note.quote.trim() &&
+           (!ledger || archived?.lines?.some(l=>l.line===line && l.quote===note.quote))) quotes.add(note.quote);
+      }
+    }
+    if(quotes.size!==1) return null;
+    const [quote]=quotes, fact=fields.find(f=>f.source_line?.number===line && f.source_line.text===quote);
+    return {finding,doc,page,line,quote,fact};
+  }
+  function openPeriodLine(source) {
+    PaymentReviewDesk.followInspection(source.fact,source);
+    OriginalReader.open(source.doc,source.page,{lineHint:source.line,highlight:source.fact?.id,periodLine:source});
+  }
+  function servicePeriod(ctx,finding,owner,originals) {
+    const period=finding.service_period;
+    if(finding.rule!=='F10' || !owner || period?.expense!==owner.fee.key ||
+       !finding.evidence.includes('payment/recipient/'+owner.group.row) || ctx.row && ctx.row.key!==owner.group.row) return null;
+    const panel=el('section','','expense-period-comparison');
+    panel.dataset.servicePeriod=period.expense;panel.setAttribute('aria-label','服务期间对照');
+    const heading=el('h4','服务期间对照');
+    const contract=ctx.index.documents.get(period.contract)?.name || ctx.index.nodes.get(period.contract)?.label;
+    const fee=ctx.queue.expense===owner.fee.key?'':'收款行 '+owner.group.row+' · 费用 '+owner.fee.number+' '+owner.fee.description;
+    const caption=[fee,contract].filter(Boolean).join(' / ');
+    if(caption) heading.append(el('small',caption));
+    const table=el('table'), head=table.createTHead().insertRow(), body=table.createTBody();
+    table.setAttribute('aria-label','申报与合同期间');
+    for(const label of ['期间','起日','止日']) {
+      const th=el('th',label);th.scope='col';head.append(th);
+    }
+    function dates(label,range,missing) {
+      const row=body.insertRow(), th=el('th',label);th.scope='row';row.append(th);
+      const bounds=[[range.start,period.start,range.days_before,'申报起日早'],[range.end,period.end,range.days_after,'申报止日晚']];
+      for(const [value,submitted,days,difference] of bounds) {
+        const cell=row.insertCell();
+        if(value) {
+          const date=el('time',value);date.dateTime=value;cell.append(date);
+          if(range.kind && submitted && Number.isSafeInteger(days) && days>0)
+            cell.append(el('small',difference+' '+days+' 天','expense-period-delta'));
+        }
+        else cell.append(el('span',missing,'period-missing'));
+      }
+      const links=originals(range.refs || []);
+      if(links.length) {
+        const cell=body.insertRow().insertCell();cell.colSpan=3;cell.append(...links);
+      }
+    }
+    dates('本项申报',period,'未填');
+    const labels={service:'合同服务期',validity:'合同有效期'};
+    for(const range of period.ranges || []) if(Object.hasOwn(labels,range.kind)) dates(labels[range.kind],range,'待核');
+    if(!period.ranges?.length) dates('合同期间',{},'待核');
+    panel.append(heading,table);
+    if(period.holds?.length) {
+      const list=el('ul','','expense-period-holds');list.setAttribute('aria-label','待核事项');
+      for(const hold of period.holds) {
+        const item=el('li',hold.reason);item.append(...originals(hold.refs || [],hold.lines));list.append(item);
+      }
+      panel.append(list);
+    }
+    return panel;
   }
   function scopePicker(bundle,row,key,choose) {
     const select=el('select');select.setAttribute('aria-label','质检范围');
@@ -94,7 +189,7 @@ const PaymentInspection = (() => {
     if(ctx.qualityLocation===token) return;
     const previous=ctx.qualityLocation;ctx.qualityLocation=token;
     if(!params.has('quality_fee') && !params.has('quality_tab')) {
-      if(previous && new URLSearchParams(previous).has('quality_tab') && !['walkraw','fact','preview','review_ref'].some(k=>params.has(k)))
+      if(previous && new URLSearchParams(previous).has('quality_tab') && !['walkraw','fact','preview','review_ref','period_finding'].some(k=>params.has(k)))
         Object.assign(ctx.queue,{section:null,expense:null,invalid:false,filter:'',status:'',limit:12});
       return;
     }
@@ -105,5 +200,5 @@ const PaymentInspection = (() => {
     Object.assign(ctx.queue,{invalid:!valid,section:valid?tab:'attention',expense:valid?fee:null,whole:false,source:null,filter:'',status:'',limit:12});
     ctx.inspectionKey=null;
   }
-  return {expense,scopePicker,groups,guidance,navigation,pin,restore};
+  return {expense,findingExpense,expenseSource,servicePeriod,periodLineFromRoute,openPeriodLine,scopePicker,groups,guidance,navigation,pin,restore};
 })();

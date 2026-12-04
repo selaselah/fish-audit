@@ -3,8 +3,17 @@
 #expense-entry-count,.expense-sheet small,.expense-tree small,.expense-input-group output { color:var(--muted,#56637a); }
 .expense-input-group { padding:8px 0; }
 .expense-input-head,.expense-sheet-head,.expense-tree-head,.expense-common > summary { display:flex; align-items:center; justify-content:space-between; gap:10px; }
-.expense-input-line { display:grid; grid-template-columns:1.2fr .8fr 1.2fr auto; align-items:end; gap:8px; padding-block:5px; }
+.expense-input-line { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr) minmax(0,1.2fr) auto; align-items:end; gap:8px; padding-block:5px; }
 .expense-input-line label,.expense-input-line input { min-width:0; width:100%; }
+.expense-input-actions { display:flex; align-items:center; gap:6px; }
+.expense-period-toggle { display:inline-flex; align-items:center; gap:3px; white-space:nowrap; }
+.expense-period-toggle[data-filled=true] { color:var(--accent); font-weight:650; }
+.expense-period-toggle[aria-expanded=true] i { transform:rotate(180deg); }
+.expense-period-fields:not([hidden]) { grid-column:1/-1; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) auto; align-items:end;
+  gap:6px 12px; padding:8px 10px; background:var(--soft); border-inline-start:2px solid var(--accent-line); }
+.expense-copy-period { justify-self:start; }
+.expense-sheet-period > summary { cursor:pointer; }
+.expense-sheet-period small { display:block; font-weight:400; font-variant-numeric:tabular-nums; }
 .expense-input-group output { font-size:.8rem; display:block; margin-top:4px; }
 .expense-input-group output[hidden] { display:none; }
 .expense-sheet { padding-top:8px; min-width:0; }
@@ -47,6 +56,9 @@
 .expense-source-actions a:hover { background:#edf3ff; border-color:#afc4e6; }
 @media(max-width:620px) {
   .expense-input-line { grid-template-columns:minmax(0,1fr) minmax(0,1fr); border-block-start:1px solid #d5dce7; }
+  .expense-period-fields:not([hidden]) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .expense-period-fields .expense-copy-period { grid-column:1/-1; }
+  .expense-input-actions { flex-wrap:wrap; gap:2px 6px; }
   .expense-sheet .payment-grid { min-width:24rem; }
   .expense-source-actions a { min-height:44px; }
   .expense-rule,.expense-branch > summary,.expense-jump,.expense-common > summary { min-height:40px; }

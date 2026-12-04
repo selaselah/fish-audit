@@ -1,9 +1,9 @@
 // Keep the submitted payment, the original page and the human decision accessible on every workpaper tab.
 const PaymentReviewDesk = (() => {
-  let sourceKey, outcomeKey, stream, selectPage;
+  let sourceKey, outcomeKey, stream, selectPage, fields;
 
   function clear() {
-    stream?.dispose();stream=null;selectPage=null;sourceKey=null;outcomeKey=null;
+    stream?.dispose();stream=null;selectPage=null;fields=null;sourceKey=null;outcomeKey=null;
     const info=$('#payment-information');
     if (info.closest('#payment-original')) $('#payment-original').after(info);
     $('#payment-review-desk').classList.remove('combined');
@@ -21,7 +21,7 @@ const PaymentReviewDesk = (() => {
     sourceKey=key;stream?.dispose();stream=null;selectPage=null;delete panel.dataset.reviewPage;delete panel.dataset.reviewFact;
     const info=$('#payment-information');info.hidden=!desk;info.replaceChildren();
     if (!desk && panel.contains(info)) panel.after(info);
-    const fields=desk?PaymentDocuments.panel(bundle,detail,scope,(doc,page,fact)=>{
+    fields=desk?PaymentDocuments.panel(bundle,detail,scope,(doc,page,fact)=>{
       selectPage?.(doc+'/p'+page,fact,true);
       viewport.focus({preventScroll:true});viewport.scrollIntoView({block:'nearest'});
     },{workbench:true}):null;
@@ -146,9 +146,9 @@ const PaymentReviewDesk = (() => {
     const ref=$('#attachment-preview')?.dataset.preview?.split('/').slice(0,2).join('/');
     if (ref && $('#payment-original')?.dataset.reviewPage!==ref) selectPage?.(ref);
   });
-  function followInspection(fact,invoice) {
+  function followInspection(fact,source) {
     if(fact) selectPage?.(fact.doc+'/p'+fact.page,fact);
-    else if(invoice) selectPage?.(invoice.doc.id+'/p'+invoice.page,null,false,false,invoice);
+    else if(source) selectPage?.(source.doc.id+'/p'+source.page,null,false,false,source.rawLine?source:null);
   }
-  return {render,clear,followInspection};
+  return {render,clear,followInspection,setExpense:fee=>fields?.setExpense(fee)};
 })();

@@ -64,7 +64,7 @@ const PaymentDocuments=(()=>{
     readings.dataset.documentReadings='';
     application.dataset.applicationView='';
     tabs.append(...(workbench?[readings,application]:[application,readings]));root.append(tabs,content);
-    let page,active,original,selected;
+    let page,active,original,selected,expense,allowedChecks=scope?.checks;
     const byPage=new Map();
     if (workbench) for (const f of graph.facts) {
       if (scope && !scope.refs.has(f.id)) continue;
@@ -146,8 +146,11 @@ const PaymentDocuments=(()=>{
         const title=el('dt',label),dd=el('dd');
         title.append(tag(f.status));dd.append(el('strong',value));
         const actions=box('page-field-actions',jump);
-        if(f.amendment) actions.append(PaymentFieldHistory.button(bundle,[f],'更正记录',scope?.key?'payment/recipient/'+scope.key:null));
-        const checks=citing(bundle.report,f.id,scope?.checks);
+        const checks=citing(bundle.report,f.id,allowedChecks);
+        if(f.amendment) {
+          const key=expense && checks.length?expense.key:scope?.key?'payment/recipient/'+scope.key:null;
+          actions.append(PaymentFieldHistory.button(bundle,[f],'更正记录',key));
+        }
         if (detail.can_review!==false && checks.length) {
           const related=action(checks.length+' 项质检',()=>{
             read(f.doc,f.page,f);PaymentChat.inspectField(bundle,f.id,scope?.key);
@@ -190,7 +193,12 @@ const PaymentDocuments=(()=>{
       }
     }
     view(workbench?'readings':'application');
-    return {root,follow};
+    function setExpense(fee) {
+      if(expense?.key===fee?.key) return;
+      expense=fee;allowedChecks=fee?new Set(fee.checks):scope?.checks;
+      if(page==='readings') view(page);
+    }
+    return {root,follow,setExpense};
   }
   return {panel,openPeriod,citing};
 })();

@@ -24,6 +24,10 @@ acceptance=[*parties,("acceptance_result","验收结论","不合格，安装待�
 documents={"d01":("invoice","增值税普通发票",[*parties,("invoice_id","发票号码",INVOICE)]),
            "d02":("contract","设备采购合同",contract),"d03":("acceptance","设备验收单",acceptance)}
 corrections="--corrections" in sys.argv
+service_period="--service-period" in sys.argv
+if service_period:
+    from service_period_fixture import add_contracts, browser_intake
+    add_contracts(documents)
 
 def extract(page):
     kind,title,items=documents[page.parent.name]
@@ -42,7 +46,7 @@ def extract(page):
 folder=Path(sys.argv[1])
 store=Store(folder)
 def audit(graph,findings):
-    if "--serve" in sys.argv:
+    if corrections and "--serve" in sys.argv:
         deadline=time.monotonic()+30
         while not (folder.parent/"release-recalculation").is_file():
             if time.monotonic()>deadline: raise RuntimeError("browser did not observe recalculation")
@@ -52,7 +56,7 @@ worker=Worker(store,extract,audit)
 app=create_app(store,worker)
 if "--serve" in sys.argv:
     from waitress import serve
-    assert corrections and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
+    assert (corrections or service_period) and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
     worker.start()
     serve(app,host="127.0.0.1",port=int(os.environ["PORT"]))
     raise SystemExit
@@ -61,14 +65,6 @@ if "--inspection" in sys.argv or corrections:
     req["recipients"].append({"name":"南桥演练维保公司","amount":"180.00","reference":"NT-WB-082","account":"0001800000002002",
                               "expenses":[{"description":"安装费","amount":"180.00"}]})
     req["total"]="5380.00"
-files=[(BytesIO(path.read_bytes()),path.name)]
-for _,title,items in (documents["d02"],documents["d03"]):
-    pdf=BytesIO()
-    sheet=canvas.Canvas(pdf,pagesize=(595,842),invariant=1)
-    draw_pdf_page(sheet,title,[(label,value) for _,label,value in items],font=embedded_font("ExpenseReviewSources"),spacing=29)
-    sheet.save()
-    pdf.seek(0)
-    files.append((pdf,title+".pdf"))
 client=submitter=app.test_client()
 team="--team" in sys.argv
 prefix="/api"
@@ -93,6 +89,17 @@ if team:
     submitter,_,employee_headers=members["employee"]
     client,_,review_headers=members["auditor"]
     headers.update(employee_headers)
+if service_period:
+    print(json.dumps({"workspace":workspace,**browser_intake(req,path,documents)}))
+    raise SystemExit
+files=[(BytesIO(path.read_bytes()),path.name)]
+for _,title,items in (documents["d02"],documents["d03"]):
+    pdf=BytesIO()
+    sheet=canvas.Canvas(pdf,pagesize=(595,842),invariant=1)
+    draw_pdf_page(sheet,title,[(label,value) for _,label,value in items],font=embedded_font("ExpenseReviewSources"),spacing=29)
+    sheet.save()
+    pdf.seek(0)
+    files.append((pdf,title+".pdf"))
 form={"title":TITLE,"submitter_department":"演练财务部","payment_request":json.dumps(req),
       "files":files}
 if not team:
