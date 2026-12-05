@@ -89,14 +89,19 @@ const PaymentSignoffChecks=(()=>{
       if(!fold.open || items.childElementCount) return;
       const groups=new Map(),rev=bundle.review_log?.rev ?? bundle.rev,id=bundle.report.case_id;
       for(const f of checks) {
-        const where=locationOf(bundle,f);
-        if(!groups.has(where.key)) {
-          const group=el('li'),head=el('div',where.label,'signoff-scope');
-          if(where.payee) head.append(el('small',where.payee));
-          group.append(head);groups.set(where.key,group);items.append(group);
+        const where=locationOf(bundle,f),shared=f.shared_invoice;
+        const key=shared?'invoice/'+shared.doc+'/p'+shared.page+'/l'+shared.line:where.key;
+        if(!groups.has(key)) {
+          const group=el('li'),head=el('div',shared?'共用票面行 · 第 '+shared.page+' 页第 '+shared.line+' 行':where.label,'signoff-scope');
+          if(shared) {
+            group.dataset.sharedHold=key;
+            head.append(el('small',where.owner.group.name+' · 合计超出票面 ¥'+PaymentApplication.display(PaymentApplication.cents(shared.difference))));
+          } else if(where.payee) head.append(el('small',where.payee));
+          group.append(head);groups.set(key,group);items.append(group);
         }
         const params=new URLSearchParams({rev,walktab:'report',finding:f.id});
-        const check=Team.paperLink(f.rule+' · '+reason(f,where),id,'signoff-check',params);
+        const label=shared?where.label+' · ¥'+PaymentApplication.display(PaymentApplication.cents(where.owner.fee.amount)):reason(f,where);
+        const check=Team.paperLink(f.rule+' · '+label,id,'signoff-check',params);
         check.title=f.title;
         check.dataset.signoffCheck=f.id;
         if(separate) {
@@ -111,7 +116,7 @@ const PaymentSignoffChecks=(()=>{
           const refs=el('details','','signoff-originals');
           refs.append(el('summary','依据原文 · '+links.length+' 处'),...links);row.append(refs);
         }
-        groups.get(where.key).append(row);
+        groups.get(key).append(row);
       }
     });
     return fold;

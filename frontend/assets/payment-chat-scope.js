@@ -47,6 +47,14 @@ const PaymentChatScope=(()=>{
     button.setAttribute('aria-label','拟整单退回补件 · '+owner.fee.description+' · '+owner.group.name);
     return button;
   }
+  function sharedAnswer(ctx,finding,place) {
+    const panel=PaymentExpenses.sharedInvoice(ctx,finding,place.part?.key || null);
+    if(panel) {
+      const draft=returnButton(ctx,finding);
+      if(draft) panel.append(draft);
+    }
+    return panel;
+  }
   function card(ctx,answer,place) {
     const card=box('chat-answer scoped-chat-card');
     if(answer.kind==='summary') {
@@ -61,7 +69,8 @@ const PaymentChatScope=(()=>{
     card.append(el('strong',original?'票面项目与本次分配':'提单中的收款分配','scoped-chat-title'));
     if(!original && place.whole) card.append(el('small','整单申报 '+money(ctx.bundle.report.graph.payment_request.total)));
     if(!original && place.line && !place.part) card.append(el('small','本费用申报 '+money(place.line.amount)));
-    const records=[];
+    const records=[],sharedRows=new Set();
+    let represented=0;
     for(const [i,item] of (answer.items || []).entries()) {
       const entry=locate(ctx.bundle,item.key),owner=PaymentInspection.expense(ctx.bundle,item.key);
       if(!owner || !entry?.part || place.part && entry.part.key!==place.part.key || place.line && entry.line.key!==place.line.key) continue;
@@ -75,7 +84,16 @@ const PaymentChatScope=(()=>{
         const printed=fee.sources.find(r=>r.doc===s.doc && r.page===s.page && r.line===s.line && r.quote===s.quote);
         if(!printed || finding?.rule!=='F09' || !fee.checks.includes(finding.id) || !finding.evidence.includes(page?.id) ||
            s.expense!==part.key || doc?.sha256!==s.source_sha256 || page?.sha256!==s.page_sha256 || place.doc && doc.id!==place.doc.id ||
-           fee.comparison?.invoice_amount!==item.invoice_amount) continue;
+           (finding.shared_invoice?finding.shared_invoice.invoice_amount!==item.shared_invoice?.invoice_amount:
+             fee.comparison?.invoice_amount!==item.invoice_amount)) continue;
+        if(finding.shared_invoice) {
+          const panel=sharedAnswer(ctx,finding,place);
+          if(!panel || panel.dataset.sharedInvoice!==s.doc+'/p'+s.page+'/l'+s.line) continue;
+          represented++;
+          if(sharedRows.has(panel.dataset.sharedInvoice)) continue;
+          sharedRows.add(panel.dataset.sharedInvoice);
+          records.push(panel);continue;
+        }
         const rule=Team.paperLink('',ctx.id,'scoped-chat-rule',new URLSearchParams({
           rev:ctx.rev,payrow:owner.group.row,walktab:'report',finding:finding.id}));
         rule.setAttribute('aria-label','查看费用 '+line.number+' · '+part.name+'的金额检查 '+finding.id);
@@ -90,11 +108,11 @@ const PaymentChatScope=(()=>{
         if(draft) sources.append(draft);
         record.append(sources);
       }
-      record.dataset.answerAllocation=part.key;records.push(record);
+      record.dataset.answerAllocation=part.key;records.push(record);represented++;
     }
     if(!records.length) card.append(el('p','这版底稿无法定位所选记录。'));
     else {
-      if(answer.available>records.length) card.append(el('small','本次列出 '+records.length+' 项 · 本范围共 '+answer.available+' 项'));
+      if(answer.available>represented) card.append(el('small','本次列出 '+represented+' 项 · 本范围共 '+answer.available+' 项'));
       card.append(...records.slice(0,3));
       if(records.length>3) {
         const more=el('details');more.append(el('summary','其余 '+(records.length-3)+' 项'),...records.slice(3));card.append(more);
@@ -102,5 +120,5 @@ const PaymentChatScope=(()=>{
     }
     return card;
   }
-  return {locate,sync,selected,card,returnButton};
+  return {locate,sync,selected,card,returnButton,sharedAnswer};
 })();

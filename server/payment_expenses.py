@@ -1,6 +1,6 @@
 """Compare independently declared expenses against attributable invoice items."""
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from decimal import Decimal
 import re
 
@@ -11,12 +11,13 @@ from payment_identity import PaymentIdentities, bound_reading, literal
 RULES = {
     "F07": ("费用明细分摊合计", "按分加总该收款行填报的各项费用，与本次付给该收款人的金额核对。"),
     "F08": ("费用项目与发票对应", "按所填票号、购销双方及票面费用项目核对本项费用。"),
-    "F09": ("费用行含税金额", "将本次填报金额与唯一对应的发票项目人民币含税金额逐分比较。少付须核实分期或部分付款。"),
+    "F09": ("费用行含税金额", "将申报与可定位的发票项目人民币含税金额逐分比较。同一票面行由多笔分配共用时合并申报金额并核实分摊依据。少付须核实分期或部分付款。"),
 }
 INVOICE_RULES = {"F08", "F09", "F12"}
 DIRECT = INVOICE_RULES | {"F10", "F13", "F14", "F17"}
 SOURCE_KEY = "payment_expense_sources"
 FORMAT = "invoice-expense-lines/1"
+SHARED_ROW_SINCE = "2026.12.05.08"
 LABELS = {"invoice_id": {"发票号码", "发票号", "票号", "数电票号码"},
           "subject": {"项目名称", "服务项目", "服务内容", "采购标的", "货物名称", "商品名称", "货物或应税劳务、服务名称"}}
 ITEM = re.compile(r"^(?:费用明细|费用项目|项目名称|商品名称)\s*:\s*([^|]+?)(?:\s*\|\s*(.*))?$")
@@ -175,7 +176,32 @@ def invoice_index(graph):
     return numbers, by_number, subjects, linked
 
 
-def issued(graph):
+def shared_row_amount(claims, match):
+    page, line, price = match
+    total = split_total(claims)
+    difference = total - price
+    return {"doc":page["doc"], "page":page["page"], "line":line["line"],
+            "members":[claim["key"] for claim in claims], "invoice_amount":format(price,".2f"),
+            "claimed_total":format(total,".2f"), "difference":format(difference,".2f")}
+
+
+def shared_row_note(shared):
+    difference = Decimal(shared["difference"])
+    delta = (f"合计超出票面 {difference:,.2f} 元" if difference > 0 else
+             f"合计低于票面 {-difference:,.2f} 元" if difference < 0 else "合计与票面相符")
+    return (f'{len(shared["members"])} 笔分配共同引用第 {shared["page"]} 页第 {shared["line"]} 行。'
+            f'申报合计 {Decimal(shared["claimed_total"]):,.2f} 元，票面该行 {Decimal(shared["invoice_amount"]):,.2f} 元，'
+            f'{delta}。请核实各笔分摊依据。')
+
+
+def shared_finding_row(shared_rows, rule, evidence):
+    if shared_rows and rule=="F09":
+        return next((shared_rows[key] for key in evidence if key in shared_rows),None)
+    return None
+
+
+def issued(graph, shared_rows=None):
+    """A supplied mapping records shared native lines for the editions that audit their combined amount."""
     request = graph.get("payment_request") or {}
     recipients = request.get("recipients", [])
     if not any(row.get("expenses") for row in recipients):
@@ -183,7 +209,11 @@ def issued(graph):
     numbers, by_number, subjects, linked = invoice_index(graph)
     parents = payment_batch.parent_lines(request)
     identities = PaymentIdentities(graph)
-    uses = Counter((literal(item.get("invoice_id","")), literal(item["description"])) for row in recipients for item in row.get("expenses", []))
+    claims_by_item = defaultdict(list)
+    for i, recipient in enumerate(recipients,1):
+        for j, item in enumerate(recipient.get("expenses",[]),1):
+            claims_by_item[literal(item.get("invoice_id","")),literal(item["description"])].append(
+                {"key":expense_id(i,j), "name":literal(recipient["name"]), "amount":item["amount"]})
     pages = defaultdict(list)
     for p in graph[SOURCE_KEY]["pages"]:
         pages[p["unit"]].append(p)
@@ -227,8 +257,18 @@ def issued(graph):
                         project_state, project_note = "ok", "所填票号、购销双方及费用项目与原件相符。"
                     else:
                         project_note = "已定位发票，尚缺该费用项目的原文。"
-                    if uses[number,project]!=1 or len(matches)!=1 or not all(p["readable"] for p in pages[unit]):
+                    claims = claims_by_item[number,project]
+                    if len(matches)!=1 or not all(p["readable"] for p in pages[unit]):
                         amount_note = "无法将该发票的项目金额唯一归属本行，请逐项核验。"
+                    elif len(claims)>1:
+                        amount_note = "无法将该发票的项目金额唯一归属本行，请逐项核验。"
+                        if shared_rows is not None and matches[0][2] is not None and all(c["name"]==seller for c in claims):
+                            if ref not in shared_rows:
+                                summary = shared_row_amount(claims,matches[0])
+                                shared_rows.update(dict.fromkeys(summary["members"],summary))
+                            shared = shared_rows[ref]
+                            amount_state = "issue" if Decimal(shared["difference"])>0 else "missing"
+                            amount_note = shared_row_note(shared)
                     elif matches[0][2] is None:
                         amount_note = "项目原行缺少明确的人民币含税金额。"
                     else:
@@ -272,7 +312,7 @@ def hierarchy(report, rows):
                          f"{p['doc']}/p{p['page']}" in amount_rule.get("evidence",[]) for s in p["lines"]
                          if read_row(s)[0]==literal(item["description"])]
             line = {"key":key,"number":j, **item,"checks":checks,"sources":citations,"result":conclusion(results)}
-            if amount_rule.get("status") in ("ok","risk","issue") and len(citations)==1:
+            if not amount_rule.get("shared_invoice") and amount_rule.get("status") in ("ok","risk","issue") and len(citations)==1:
                 _, price = read_row(citations[0])
                 if price is not None:
                     line["comparison"] = {"invoice_amount":format(price,".2f"),"difference":format(Decimal(item["amount"])-price,".2f")}

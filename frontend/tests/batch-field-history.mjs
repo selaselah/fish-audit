@@ -13,7 +13,7 @@ export async function checkBatchFields(ctx,fixture,{app,workpaper,signedIn,uploa
   const {workspace,request,files}=fixture;
   const lineOnly=process.argv.includes('--from-expense-line');
   assert.ok(!['8000','8010'].includes(new URL(root).port));
-  await fill('#upload-title','合成批量付款 · 同票两项费用');
+  await fill('#upload-title',process.argv.includes('--shared-invoice')?'合成批量付款 · 两笔现场服务费共用票面行':'合成批量付款 · 同票两项费用');
   for(const [i,line] of request.expense_lines.slice(1).entries()) {
     await click('#add-batch-expense');
     const form='[data-batch-line]:nth-child('+(i+2)+')';
@@ -44,6 +44,10 @@ export async function checkBatchFields(ctx,fixture,{app,workpaper,signedIn,uploa
   await call('Page.navigate',{url:paper+'?rev=1&expense_line=2&quality_tab=rules'});
   await wait('state.bundle?.rev===1 && PaymentRows.line()?.number===2','second submitted expense in R1');
   const first=await evaluate('state.bundle');
+  if(process.argv.includes('--shared-invoice')) {
+    const {checkSharedInvoice}=await import('./shared-invoice.mjs');
+    await checkSharedInvoice(ctx,fixture,first,{id,paper,api,app,signedIn});return;
+  }
   if(process.argv.includes('--batch-chat-scope')) {
     const {checkScopeChat}=await import('./batch-chat-scope.mjs');
     await checkScopeChat(ctx,fixture,first,{id,paper,api,app,signedIn,upload,designate,workpaper});return;

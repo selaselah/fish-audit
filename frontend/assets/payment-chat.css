@@ -224,6 +224,14 @@ button.chat-more,#chat-older { min-height:34px; padding:3px 1px; font-size:.8rem
 .scoped-chat-rule { display:inline-flex; align-items:center; min-height:28px; text-decoration:none; }
 .scoped-chat-rule .ui-glyph { margin-inline-start:3px; font-size:.68rem; }
 .scoped-chat-rule:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.shared-invoice-card { min-width:0; padding:10px; border:1px solid var(--line); border-radius:6px; background:var(--surface); }
+.shared-invoice-title,.shared-invoice-members a { display:flex; align-items:center; gap:6px; justify-content:space-between; }
+.shared-invoice-card .scoped-chat-amounts { margin-block:10px 4px; }
+.shared-invoice-difference { display:block; color:var(--attention); font-size:.8rem; }
+.shared-invoice-members { margin:8px 0; padding:0; list-style:none; }
+.shared-invoice-members a { min-height:36px; border-block-start:1px solid var(--line); color:var(--accent); text-decoration:none; font-size:.8rem; }
+.shared-invoice-members a[aria-current="true"] span { font-weight:650; }
+.shared-invoice-members strong { margin-inline-start:auto; font-variant-numeric:tabular-nums; }
 .scoped-chat-payee { color:var(--secondary); }
 .scoped-chat-amounts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin:3px 0; }
 .scoped-chat-amounts dt { color:var(--muted); font-size:.74rem; }

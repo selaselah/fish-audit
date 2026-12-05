@@ -679,8 +679,19 @@ const PaymentChat = (() => {
           el('p','¥'+PaymentApplication.display(PaymentApplication.cents(row.amount))+(row.reference?' · '+row.reference:'')));
       }
     } else if (answer.kind==='findings' || answer.kind==='basis') {
+      const sharedRows=new Set();
       for (const id of answer.findings) {
         const f=ctx.findings.get(id);if (!f) continue;
+        if(place && f.shared_invoice) {
+          const panel=PaymentChatScope.sharedAnswer(ctx,f,place);
+          if(panel) {
+            const source=panel.dataset.sharedInvoice;
+            if(sharedRows.has(source)) continue;
+            sharedRows.add(source);
+            if(f.basis) panel.append(ruleBasis(ctx,f,answer.kind==='basis'));
+            panel.dataset.chatFinding=f.id;card.append(panel);continue;
+          }
+        }
         const check=box('chat-answer-check',findingLink(ctx,f));
         if(answer.shared?.[id]) check.prepend(el('small',answer.shared[id]));
         if (answer.kind==='findings') check.append(el('p',f.detail),...citations(ctx,f));

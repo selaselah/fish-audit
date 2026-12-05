@@ -219,6 +219,39 @@ const PaymentExpenses = (() => {
     const value=line.comparison?.difference;
     return value && value!=='0.00'?(value.startsWith('-')?'低于票面 ':'超出票面 ')+money(value.replace(/^-/u,'')):'';
   }
+  function sharedInvoice(ctx,finding,selectedKey) {
+    const shared=finding.shared_invoice,owner=PaymentInspection.findingExpense(ctx.bundle,finding);
+    if(!shared || !owner || !shared.members.includes(owner.fee.key)) return null;
+    const source=owner.fee.sources.find(s=>s.doc===shared.doc && s.page===shared.page && s.line===shared.line);
+    if(!source || !finding.evidence.includes(source.doc+'/p'+source.page)) return null;
+    const panel=el('section','','shared-invoice-card');
+    panel.dataset.sharedInvoice=source.doc+'/p'+source.page+'/l'+source.line;
+    panel.append(box('shared-invoice-title',el('strong','共用同一票面行'),tag(finding.status)),
+      el('small',owner.group.name+' · '+owner.fee.description,'scoped-chat-payee'));
+    const amounts=el('dl','','scoped-chat-amounts');
+    for(const [label,value] of [['票面该行',shared.invoice_amount],['申报合计',shared.claimed_total]]) {
+      amounts.append(box('',el('dt',label),el('dd',money(value))));
+    }
+    const delta=shared.difference,below=delta.startsWith('-');
+    panel.append(amounts,el('strong',delta==='0.00'?'合计相符 · 分摊依据待核':
+      (below?'合计低于票面 ':'合计超出票面 ')+money(below?delta.slice(1):delta),'shared-invoice-difference'));
+    const members=el('ul','','shared-invoice-members'),keys=new Set(shared.members);
+    for(const line of ctx.bundle.expense_review.expense_lines) {
+      line.allocations.forEach((part,index)=>{
+        if(!keys.has(part.key)) return;
+        const peer=line.checks.map(id=>ctx.findings.get(id)).find(f=>f?.rule==='F09' && f.evidence.includes(part.key));
+        if(!peer?.shared_invoice?.members.includes(owner.fee.key)) return;
+        const link=Team.paperLink('',ctx.id,'',new URLSearchParams({rev:ctx.bundle.rev,payrow:part.row,walktab:'report',finding:peer.id}));
+        link.append(el('span','费用 '+line.number+' · 分配 '+(index+1)),el('strong',money(part.amount)),glyph('chevron-right'));
+        link.dataset.sharedExpense=part.key;
+        if(part.key===(selectedKey===undefined?owner.fee.key:selectedKey)) link.setAttribute('aria-current','true');
+        const li=el('li');li.append(link);members.append(li);
+      });
+    }
+    if(members.children.length!==keys.size) return null;
+    panel.append(members,original(ctx,source,owner.group,owner.fee,finding.id));
+    return panel;
+  }
   function ruleSources(ctx,f,showAmount=false) {
     if (f.rule==='F15') return PaymentMail.rule(ctx,f);
     if (f.rule==='F17') return PaymentDeliveryScope.roster(ctx,f);
@@ -243,11 +276,13 @@ const PaymentExpenses = (() => {
     for (const group of ctx.bundle.expense_review?.groups || []) {
       const line=group.lines.find(item=>item.checks.includes(f.id));
       if (line) {
-        const items=(line.sources || []).filter(s=>f.evidence.includes(s.doc+'/p'+s.page)).map(source=>original(ctx,source,group,line,f.id));
+        const shared=f.shared_invoice && sharedInvoice(ctx,f);
+        const items=shared?[shared]:(line.sources || []).filter(s=>f.evidence.includes(s.doc+'/p'+s.page)).map(source=>original(ctx,source,group,line,f.id));
         const amount=showAmount && f.rule==='F09' && difference(line);
         if(amount && items.length) items.unshift(el('strong',amount,'expense-difference'));
         if(['F08','F09'].includes(f.rule) && ctx.bundle.expense_review?.allocation_returns && f.status!=='ok' && canReviewCurrentPaper()) {
-          const button=action('按此分配退回补件',()=>draftSupplement('请补充'+line.description+'付给'+group.name+'的凭证，核对本次分配 ¥'+line.amount+'。',f,null,ctx.answerBundle),'outline');
+          const button=shared?action('拟整单退回补件',()=>draftSupplement('',f,null,ctx.bundle),'outline'):
+            action('按此分配退回补件',()=>draftSupplement('请补充'+line.description+'付给'+group.name+'的凭证，核对本次分配 ¥'+line.amount+'。',f,null,ctx.answerBundle),'outline');
           button.dataset.returnAllocation=line.key;items.push(button);
         }
         return [...review,...items];
@@ -299,5 +334,5 @@ const PaymentExpenses = (() => {
     if (!rowKey && !feeKey) {const common=shared(ctx,'整单共用检查',review.common);if (common) tree.append(common);}
     return tree;
   }
-  return {periodEditor,declaredTerms,editor,remove,refresh,read,groups,sheet,hierarchy,isExpenseRule,ruleSources,locate,fromRoute,difference};
+  return {periodEditor,declaredTerms,editor,remove,refresh,read,groups,sheet,hierarchy,isExpenseRule,ruleSources,locate,fromRoute,difference,sharedInvoice};
 })();

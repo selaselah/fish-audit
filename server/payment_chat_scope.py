@@ -55,11 +55,13 @@ def project(report, rows, key):
             selected[fee["key"]]=entry
             checks.update(f["id"] for f in direct)
             for f in direct:
-                if f["rule"]!="F09" or "comparison" not in fee:
+                shared_row=f.get("shared_invoice")
+                if f["rule"]!="F09" or not (shared_row or fee.get("comparison")):
                     continue
                 sources=[s for s in originals.expense(fee["key"],f) if s["kind"]=="expense_line" and (not doc or s["doc"]==doc["id"])]
                 if len(sources)==1:
-                    invoices[f["id"]]={**entry,**fee["comparison"],"source":sources[0]}
+                    amounts={"shared_invoice":shared_row} if shared_row else fee["comparison"]
+                    invoices[f["id"]]={**entry,**amounts,"source":sources[0]}
     if not label:
         raise CaseError("本版没有所选费用、分配或附件。",404)
     if whole:

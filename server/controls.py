@@ -137,12 +137,14 @@ def execute(graph, profile=PROFILE, payment_lookup=None):
         if edge["type"] in FIELDS:
             linked[(edge["from"], edge["type"])].extend(facts[ref] for ref in edge["evidence"])
 
-    def record(rule, status, observation, refs, scope=None, *, invoice_lookup=None):
+    def record(rule, status, observation, refs, scope=None, *, invoice_lookup=None, shared_invoice=None):
         findings.append({"id": f"{rule}-{len(findings)+1}", "rule": rule, "version": RULE_VERSION,
                          "title": CATALOG[rule][0], "basis": CATALOG[rule][1], "status": status,
                          "detail": observation, "evidence": list(dict.fromkeys(refs)), "scope": scope or []})
         if invoice_lookup is not None:
             findings[-1]["invoice_lookup"] = invoice_lookup
+        if shared_invoice is not None:
+            findings[-1]["shared_invoice"] = shared_invoice
         calculations = evidence.formulas(findings[-1],chain.get("final"))
         if calculations:
             findings[-1]["calculations"] = calculations
@@ -183,7 +185,7 @@ def execute(graph, profile=PROFILE, payment_lookup=None):
         return findings
 
     if profile==payment_request.PROFILE:
-        payment_request.check(graph,linked,record,FULL_TERMS,FULL_ACCEPTANCE)
+        payment_request.check(graph,linked,record,FULL_TERMS,FULL_ACCEPTANCE,version=RULE_VERSION)
         for f in payment_service_period.issued(graph):
             record(f["rule"],f["status"],f["detail"],f["evidence"],f["scope"])
             findings[-1]["service_period"]=f["service_period"]

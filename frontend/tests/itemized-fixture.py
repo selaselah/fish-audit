@@ -39,7 +39,8 @@ receipt_marks=mail_reply or "--receipt-marks" in sys.argv
 run_progress="--run-progress" in sys.argv
 workbook_roster="--workbook-roster" in sys.argv
 chat_mismatch="--batch-chat-discrepancy" in sys.argv
-batch_chat=chat_mismatch or "--batch-chat-scope" in sys.argv
+shared_invoice="--shared-invoice" in sys.argv
+batch_chat=shared_invoice or chat_mismatch or "--batch-chat-scope" in sys.argv
 batch_fields=batch_chat or "--batch-field-history" in sys.argv
 acceptance_identity="--acceptance-identity" in sys.argv
 supplier_acceptance=acceptance_identity or "--supplier-acceptance" in sys.argv
@@ -199,6 +200,8 @@ if "--serve" in sys.argv:
             data=json.loads(content[0]["text"])
             if "整笔" in data["question"]:
                 answer={"kind":"payment","refs":list(data["rows"])[:3]}
+            elif shared_invoice and "重复引用" in data["question"]:
+                answer={"kind":"findings","refs":list(data["invoice_items"])}
             elif "全部" in data["question"]:
                 answer={"kind":"invoice_inventory"}
             elif "合同" in data["question"]:
@@ -244,7 +247,15 @@ if team:
     client,_,review_headers=members["auditor"]
     headers.update(employee_headers)
 if batch_fields:
-    print(json.dumps({"workspace":workspace,"request":application(),"files":split_files[:2],"supplement_files":split_files[2:]}))
+    request=application()
+    if shared_invoice:
+        service,extra=request["expense_lines"][1:]
+        extra["description"]=service["description"]
+        if "--balanced" in sys.argv:
+            service["allocations"][1]["amount"]="1200"
+            service["amount"]="4200"
+            request["total"]="5600"
+    print(json.dumps({"workspace":workspace,"request":request,"files":split_files[:2],"supplement_files":split_files[2:]}))
     raise SystemExit
 if supplier_acceptance:
     print(json.dumps({"workspace":workspace,"request":application(),"files":split_files[:5],"corrected_receipt":split_files[5],

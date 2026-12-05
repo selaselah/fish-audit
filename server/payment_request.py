@@ -424,8 +424,19 @@ def verify(graph,request,version="",*,signing=False,findings=None,read_text=None
     payment_expenses.verify_sources(graph,read_text)
     if findings is not None:
         archived=[(f["rule"],f["status"],f["detail"],f["evidence"],f["scope"]) for f in findings if f["rule"] in payment_expenses.RULES]
-        if archived!=payment_expenses.issued(graph):
+        amount_version=version or next((f.get("version","") for f in findings if f["rule"]=="F09"),"")
+        shared_rows={} if amount_version>=payment_expenses.SHARED_ROW_SINCE else None
+        if archived!=payment_expenses.issued(graph,shared_rows):
             raise ValueError("费用行的核对结果或所引凭证与本版不一致。")
+        for finding in findings:
+            shared_row=payment_expenses.shared_finding_row(shared_rows,finding["rule"],finding["evidence"])
+            if finding.get("shared_invoice")!=shared_row:
+                raise ValueError("共用票面行、关联分配或合计与原始申报不一致。")
+        if signing and shared_rows is None and payment_batch.payment_type(request["recipients"])=="batch":
+            legacy_shares={}
+            payment_expenses.issued(graph,legacy_shares)
+            if any(Decimal(s["difference"])>0 for s in legacy_shares.values()):
+                raise ValueError("旧版未列出多笔分配合计超出票面的差额，请重新执行付款审核后整单处理。")
     if signing and any(r.get("expenses") and payment_expenses.split_total(r["expenses"])!=Decimal(r["amount"]) for r in request["recipients"]):
         raise ValueError("费用明细合计与对应收款行金额不符，请退回更正。")
     scope=graph.get("payment_contract_scope")
@@ -591,7 +602,7 @@ def verify_row_basis(graph, findings, read_text, identities, version, *, legacy,
             if type(n) is not int or not 1 <= n <= len(pages[page]) or pages[page][n-1] != line["text"]:
                 raise ValueError("付款依据所引原行与本版页文不一致。")
     expected = []
-    def collect(rule, status, detail, evidence, scope=()):
+    def collect(rule, status, detail, evidence, scope=(), **_):
         if rule in ("F02","F03"):
             expected.append((rule, status, detail, list(dict.fromkeys(evidence)), list(scope)))
     check(graph, linked, collect, FULL_TERMS, FULL_ACCEPTANCE, identities=identities,version=version)
@@ -745,5 +756,10 @@ def check(graph, linked, record, full_terms, accepted, *, identities=None, versi
     payment_expense_period.check(graph,identities,record)
     for finding in payment_batch.checks(request):
         record(*finding)
-    for finding in payment_expenses.issued(graph):
-        record(*finding)
+    shared_rows={} if version>=payment_expenses.SHARED_ROW_SINCE else None
+    for rule,status,detail,evidence,scope in payment_expenses.issued(graph,shared_rows):
+        row=payment_expenses.shared_finding_row(shared_rows,rule,evidence)
+        if row:
+            record(rule,status,detail,evidence,scope,shared_invoice=row)
+        else:
+            record(rule,status,detail,evidence,scope)

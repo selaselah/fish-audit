@@ -4,6 +4,7 @@ from decimal import Decimal
 from hashlib import sha256
 
 from payment_history import canonical
+from payment_expenses import shared_row_note
 from payment_fee_acceptance import identity_requirement
 from payment_review_sources import Originals, period_hold_lines
 
@@ -59,6 +60,8 @@ def options(report, selected=None, *, include_difference=False):
             continue
         requirement = MATERIALS[f["rule"]]
         sources = sources_for(originals, f, expense, part["row"])
+        if f["rule"] == "F09" and f.get("shared_invoice"):
+            requirement = shared_row_note(f["shared_invoice"]) + "请逐笔说明分摊或更正申报，并补交对应凭证。"
         if f["rule"] == "F09" and f["status"] == "issue" and sources and expense in comparisons:
             comparison = comparisons[expense]
             difference = Decimal(comparison["difference"])
