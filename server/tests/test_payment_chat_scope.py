@@ -5,6 +5,7 @@ from unittest.mock import patch
 import batch_field_fixture as fixture
 import test_payment_attachment_citations as citations
 import test_payment_batch as batch
+from payment_chat_scope import TRANSFER_STATE_QUESTION, transfer_answer
 
 
 class ScopedChatTests(unittest.TestCase):
@@ -17,10 +18,10 @@ class ScopedChatTests(unittest.TestCase):
         self.member="payment/expense/2/1"
         self.transcript=[]
 
-    def ask(self,scope,question,kind,refs,**overrides):
+    def ask(self,scope,question,kind,refs,*,record=None,**overrides):
         def pick(model,instruction,content,schema,name):
             self.transcript.append(json.loads(content[0]["text"]))
-            return {"answer":{"kind":kind,"refs":refs}},{"model":"fixture","response_id":"scope-test"}
+            return {"answer":{"kind":kind,"refs":refs},**({"requested_record":record} if record else {})},{"model":"fixture","response_id":"scope-test"}
         data={"key":f"scope-question-{len(self.transcript):04d}","question":question}
         if scope:
             data.update(scope=scope,basis=self.bundle["sha256"])
@@ -114,3 +115,40 @@ class ScopedChatTests(unittest.TestCase):
         summary=self.ask("payment/expense/2/2","这笔分配有哪些检查？","summary",[]).json["turn"]["answer"]
         self.assertIsNone(summary["scope_verdict"])
         self.assertGreater(summary["counts"]["issue"],0)
+
+    def test_a_selected_invoice_or_account_check_cannot_establish_a_bank_transfer(self):
+        self.prepare()
+        check=next(f["id"] for f in self.bundle["report"]["findings"] if f["rule"]=="F09" and self.member in f["evidence"])
+        for kind,refs in (("summary",[]),("findings",[check]),("invoice_items",[check])):
+            answer=self.ask(self.member,"这笔 2,000 元已经转给乙方了吗？",kind,refs).json["turn"]["answer"]
+            self.assertEqual((answer["kind"],answer["reason"],answer["facts"],answer["findings"]),("unsupported","bank_execution",[],[]))
+        for question in ("计划付款日期？","实际付款金额与票面差额是多少？","哪个是实际付款人？"):
+            self.assertIsNone(TRANSFER_STATE_QUESTION.search(question))
+        for purpose in ("bank_status","bank_history"):
+            answer=self.ask(self.member,"乙方那边见到钱了吗？","findings",[check],record=purpose).json["turn"]["answer"]
+            self.assertEqual((answer["kind"],answer["reason"]),("unsupported","bank_execution"))
+
+    def test_recorded_transfer_status_must_belong_to_the_selected_receipt_and_allocation(self):
+        target="payment/expense/2/1"
+        facts={k:{"doc":"d01","unit":unit,"field":"transfer_status","status":state}
+               for k,unit,state in (("valid","unit/d01/2","anchored"),("invoice","unit/d01/1","anchored"),("pending","unit/d01/2","candidate"))}
+        report={"graph":{"documents_by_kind":{"bank_receipt":["unit/d01/2"]},"payment_request":{"total":"6400.00"}}}
+        checks={"B05-2":{"rule":"B05","evidence":[target,"valid"]},"F02-4":{"rule":"F02","evidence":[target]}}
+        def pick(scope,kind,refs,question="该笔转账是否成功？"):
+            focus={"key":scope,"rows":{target:{}} if scope==target else {}}
+            return transfer_answer(report,focus,None,question,kind,refs,facts,checks)
+        self.assertEqual(pick("document/d01","evidence",list(facts)),("evidence",["valid"]))
+        self.assertEqual(pick("document/d02","evidence",["valid"]),("unsupported",[]))
+        self.assertEqual(pick(target,"findings",list(checks)),("findings",["B05-2"]))
+        self.assertEqual(pick(target,"evidence",["valid"]),("evidence",["valid"]))
+        self.assertEqual(pick("payment/expense/2/2","evidence",["valid"]),("unsupported",[]))
+        self.assertEqual(pick("payment/request","evidence",["valid"]),("unsupported",[]))
+        multi={"key":"payment/expense-line/2","rows":{target:{},"payment/expense/1/2":{}}}
+        self.assertEqual(transfer_answer(report,multi,None,"都已打款吗？","evidence",["valid"],facts,checks),("unsupported",[]))
+        self.assertEqual(pick(target,"evidence",["valid"],"过去 180 天实际转账几次？"),("unsupported",[]))
+        graph=report["graph"]
+        graph["payment_execution_sources"]={"units":[{"bank":True,"unit":"unit/d01/2","state":"return_noted"}]}
+        self.assertEqual(pick("document/d01","evidence",["valid"]),("unsupported",[]))
+        del graph["payment_execution_sources"]
+        graph["facts"]=[{**facts["valid"],"value":value} for value in ("交易成功","交易失败")]
+        self.assertEqual(pick(target,"findings",["B05-2"]),("unsupported",[]))

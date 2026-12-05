@@ -2604,6 +2604,8 @@ $('#upload-form').addEventListener('submit', async event => {
       const uses=await PaymentAttachmentForm.read();
       if(!current()) return;
       if(uses.length || parent) instruction.attachment_uses=uses;
+      const links=parent && ReturnAllocationForm.read(parent);
+      if(links) instruction.allocation_links=links;
       data.append('payment_request',JSON.stringify(instruction));
     }
     const url=parent?Team.cases()+'/'+parent.id+'/supplements':Desk.tenantPath('payment-requests');

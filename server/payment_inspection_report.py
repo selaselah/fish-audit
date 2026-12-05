@@ -28,6 +28,53 @@ LINE_VERDICT={"pass":"相符","review":"待核验","reject":"发现问题"}
 SECTIONS={"report-outcome","report-fees","report-rules","report-originals"}
 
 
+def allocation_followups(report, paper, rev):
+    prior = report.get("supplement") or {}
+    follow = prior.get("return_items_followup") or prior.get("peer_return_followup") or {}
+    rows = follow.get("items", []) if "expense_followup" not in prior else [prior["expense_followup"]]
+    groups = {}
+    for change in rows:
+        d = change.get("declaration")
+        if not d:
+            continue
+        old = change.get("returned") or change["target"]
+        if old["expense"] not in groups:
+            fields={"account":"收款账号","reference":"合同编号","invoice_id":"发票号码","service_start":"服务起日",
+                    "service_end":"服务止日","payer":"付款主体","category":"费用类别"}
+            details=[]
+            for c in d["changes"]:
+                if c["field"] not in fields:
+                    continue
+                before,after=c["before"] or "未填",c["after"] or "未填"
+                values=f"{before} → {after}"
+                if c["field"]=="account":
+                    values=f"两版尾号均为 {after}" if before==after else f"尾号 {before} → 尾号 {after}"
+                details.append(fields[c["field"]]+"变更 · "+values)
+            groups[old["expense"]]={"route":f'原费用 {d["previous_line"]} / 分配 {d["previous_allocation"]} → 本次费用 {d["expense_line"]} / 分配 {d["allocation"]}',
+                "before":f'{old["description"]} · {old["payee"]} · {old["amount"]} 元',
+                "after":f'{d["description"]} · {d["payee"]} · {d["amount"]} 元',"changes":details,"checks":[]}
+        group=groups[old["expense"]]
+        old_paper = paper.rsplit("/",1)[0]+"/"+prior["parent"]
+        versions=[("退回时",old_paper,follow.get("source_rev",prior["rev"]),old["expense"],old["finding"],old["sources"])]
+        if change.get("finding"):
+            current = change.get("expense") or change["current"]["expense"]
+            versions.append(("本次",paper,rev,current,change["finding"],change["sources"]))
+        links=[]
+        for label,path,version,key,finding,sources in versions:
+            if sources:
+                s=sources[0]
+                ref=s.get("ref")
+                if not ref:
+                    prefix={"F08":"expense-item","F09":"expense-item","F13":"delivery-scope","F14":"fee-acceptance","F17":"payment-roster"}[old["rule"]]
+                    ref=f'{prefix}/{s["doc"]}/p{s["page"]}/l{s["line"]}'
+                source=payment_signed_report.source_link(path,version,finding,{**s,"ref":ref,"expense":key,"payrow":key.split("/")[2]})
+                links.append({"label":f'{label} · {s["name"]} · 第 {s["page"]} 页第 {s["line"]} 行',"url":source["url"]})
+            else:
+                links.append({"label":f'{label} · {finding}',"url":path+"?"+urlencode({"rev":version,"payrow":key.split("/")[2],"walktab":"report","finding":finding})})
+        group["checks"].append({"rule":old["rule"],"status":STATUS.get(change.get("status"),"未出具对应检查"),"links":links})
+    return list(groups.values())
+
+
 def issue(bundle, paper):
     report=bundle["report"]
     request_data=report["graph"].get("payment_request")
@@ -164,6 +211,7 @@ def issue(bundle, paper):
     return {"rev":rev,"sha256":bundle["sha256"],"created":bundle["created"],"issued_at":issued_at.strftime("%Y-%m-%d %H:%M:%S 北京时间"),"payer":request_data["payer"],
             "total":format(Decimal(request_data["total"]),",f"),"currency":request_data["currency"],"groups":groups,"checks":checks,
             "expense_lines":line_reports,"fee_heading":"费用与收款分配" if line_reports else "收款与费用",
+            "allocation_followups":allocation_followups(report,paper,rev),
             "type_label":"批量付款" if hierarchy["payment_type"]=="batch" else "通用付款",
             "verdict":VERDICT.get(result.get("verdict"),"本版未留存建议"),
             "human":{True:"需人工校验",False:"无专项待核项"}.get(result.get("human_required"),"人工校验要求待核"),
@@ -259,6 +307,15 @@ def markdown(model):
         if not group["fees"]:
             output.append("原提单未拆分费用。")
         output.append("")
+    if m.get("allocation_followups"):
+        output.extend(["### 提单人指定的补件分配",""])
+        for row in m["allocation_followups"]:
+            output.extend([literal(row["route"]),"","退回时申报 · "+literal(row["before"]),"","本次申报 · "+literal(row["after"]),""])
+            for detail in row["changes"]:
+                output.extend([literal(detail),""])
+            for check in row["checks"]:
+                links=" · ".join(f'[{literal(a["label"])}]({a["url"]})' for a in check["links"])
+                output.extend([f'- {check["rule"]} 本次检查 · {check["status"]} · '+links,""])
     output.extend(["## 规则与依据",""])
     for f in m["checks"]:
         output.extend([f'### {literal(f["id"])} · {literal(f["title"])} · {f["status"]}',""])

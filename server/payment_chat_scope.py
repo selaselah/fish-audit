@@ -1,7 +1,7 @@
 """Bound chat choices to the submitted expense, its allocation, or a specific original."""
 
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 
 from config import CaseError
 from payment_request import checksum
@@ -9,6 +9,49 @@ from payment_review_sources import Originals
 
 
 KEY = re.compile(r"payment/(?:request|expense-line/[1-9][0-9]{0,2}|expense/[1-9][0-9]{0,2}/[1-9][0-9]{0,2})|document/d[0-9]{2,8}")
+TRANSFER_STATE_QUESTION = re.compile(
+    r"(?:已经?|实际|确实|曾经|有没有|是否已)(?:实际|成功)?(?:向[^，。？\s]{1,16})?(?:转[账给出入]|打款|汇[给出入款]|付给|到账|入账|划款)"
+    r"|(?:已经?|实际|是否已)(?:付款|支付)(?!日|时间|金额|条件|依据|主体|人|方|账户|计划|期限|流程)"
+    r"|(?:是否|有没有)(?:到账|汇出|转出)|(?:转账|汇款|交易|打款)(?:是否|有没有|已经?)?(?:成功|完成|到账)"
+    r"|(?:收款人|对方|乙方).{0,6}收到(?:了)?(?:款|转账)|(?:收到(?:了)?|实际发生).{0,6}(?:笔|次)转账"
+    r"|\b(?:actually (?:paid|transferred)|(?:payment|transfer) (?:settled|went through)|funds (?:received|settled))\b",re.I)
+
+
+def transfer_answer(report, focus, row, question, kind, refs, facts, findings):
+    """Only a recorded bank status can answer a question about settlement."""
+    if re.search(r"(?:过去|最近|历史|近\s*\d+\s*[天月年]|几次|几笔|多少次|多少笔|两次|次数)",question):
+        return "unsupported",[]
+    graph=report["graph"]
+    banks=set(graph.get("documents_by_kind",{}).get("bank_receipt",()))
+    banks.difference_update(u["unit"] for u in graph.get("payment_execution_sources",{}).get("units",()) if u["bank"])
+    states=defaultdict(set)
+    for fact in graph.get("facts",()):
+        unit=fact.get("unit",fact["doc"])
+        if unit in banks and fact["field"]=="transfer_status":
+            states[unit].add(fact["value"] if fact["status"] in {"anchored","confirmed"} else None)
+    banks.difference_update(unit for unit,values in states.items() if len(values)!=1 or None in values)
+    status_ids={key for key,f in facts.items() if f["field"]=="transfer_status" and f["status"] in {"anchored","confirmed"}
+                and f.get("unit",f["doc"]) in banks}
+    targets=set()
+    if focus and focus["key"].startswith("document/"):
+        status_ids={key for key in status_ids if facts[key]["doc"]==focus["key"].split("/")[1]}
+    elif focus:
+        targets={focus["key"]}
+        if focus["key"].startswith("payment/expense-line/") and len(focus["rows"])==1:
+            targets.update(focus["rows"])
+    elif row:
+        targets={"payment/recipient/"+row["key"]}
+    elif report["graph"].get("payment_request"):
+        targets={"payment/request"}
+    if targets:
+        status_ids.intersection_update(ref for f in findings.values() if targets.intersection(f["evidence"]) for ref in f["evidence"])
+    if kind=="evidence":
+        refs=[key for key in refs if key in status_ids]
+    elif kind=="findings":
+        refs=[key for key in refs if findings[key]["rule"]=="B05" and status_ids.intersection(findings[key]["evidence"])]
+    else:
+        refs=[]
+    return (kind,refs) if refs else ("unsupported",[])
 
 
 def project(report, rows, key):

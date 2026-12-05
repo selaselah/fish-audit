@@ -98,6 +98,10 @@ export async function checkSharedInvoice(ctx,fixture,first,{id,paper,api,app,sig
       assert.match(item.requirement,/申报合计 2,800.00 元，票面该行 2,000.00 元，合计超出票面 800.00 元/);
       assert.deepEqual(item.sources.map(s=>[s.doc,s.page,s.line]),[['d02',1,6],['d02',1,5]]);
     }
+    if(process.argv.includes('--link-supplement')) {
+      const {checkLinkedSupplement}=await import('./linked-supplement.mjs');
+      await checkLinkedSupplement(ctx,{id,paper,api,app,signedIn,items,issued:first.sha256,signoff,workspace:fixture.workspace});return;
+    }
     await writeFile(join(screenshotDir,'pins.json'),JSON.stringify({issued:first.sha256,signoff,items:items.map(i=>i.finding)}));
   }
   console.log('PASS · 同一票面行的两个费用、合计、原行和质检对话 · '+(balanced?'合计相符待核':'超额整单退回')+' · '+(fixture.workspace?'企业':'本机'));

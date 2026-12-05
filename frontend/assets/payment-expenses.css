@@ -148,6 +148,11 @@ dialog.invoice-number-editing { width:min(920px,96vw); }
 .initial-return-picker > summary::-webkit-details-marker {display:none}
 .return-allocation + .return-allocation {padding-top:.55rem;border-block-start:1px solid var(--field-line)}
 .return-allocation > p {margin-bottom:.35rem}
+.return-link-picker {display:grid;gap:.25rem;margin-block:.35rem;max-width:100%;color:var(--secondary);font-size:.8rem}
+.return-link-picker select {width:100%;min-width:0;min-height:38px}
+.return-declaration {display:grid;gap:.15rem;padding:.4rem .6rem;border-inline-start:2px solid var(--accent);overflow-wrap:anywhere;font-size:.84rem}
+.return-declaration small {color:var(--secondary)}
+.return-prior-note > summary {color:var(--secondary);min-height:32px;align-content:center;cursor:pointer;font-size:.82rem}
 .optional-return-items > summary {min-height:36px;align-content:center;color:var(--accent);cursor:pointer;font-size:.83rem}
 .employee-return-check {display:grid;gap:.25rem;border-block-start:1px solid var(--line);padding-block:.4rem}
 .employee-return-check > strong {font-weight:550}

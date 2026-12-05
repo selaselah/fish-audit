@@ -63,6 +63,17 @@ def parent_lines(request):
     return {address: n for n, members in enumerate(groups, 1) for address in members}
 
 
+def allocation_addresses(request):
+    """Map the submitted fee and split numbers to the corresponding workpaper expense."""
+    if "expense_lines" in request:
+        _, groups = distribute(request["expense_lines"])
+    else:
+        groups = [[(i, j)] for i, row in enumerate(request["recipients"], 1)
+                  for j, _ in enumerate(row.get("expenses", ()), 1)]
+    return {(line, part): f"payment/expense/{i}/{j}" for line, members in enumerate(groups, 1)
+            for part, (i, j) in enumerate(members, 1)}
+
+
 def fee_label(parents, row, item, description, payee):
     if parents:
         return f"费用 {parents[row,item]}「{description}」 · 付给{payee}"

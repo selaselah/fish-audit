@@ -52,6 +52,7 @@ const PaymentApplication = {
     const out=$('#payment-balance');out.dataset.mismatch=String(complete && delta!==null && delta!==0n);
     out.textContent='已分配 ¥'+this.display(sum)+(complete && delta!==null && delta!==0n?' · 差额 ¥'+this.display(delta):'');
     PaymentExpenses.refresh(rows);
+    if(state.intakeParent) ReturnAllocationForm.refresh();
     $('#add-payee').disabled=rows.length>=100;
   },
   reset(request) {

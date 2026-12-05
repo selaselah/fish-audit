@@ -31,6 +31,7 @@ const PaymentAttachmentForm=(()=>{
       options.push({key,binding:name,text:prefix,target:{expense:number}});
       for(const [i,{node,payee,account}] of parts.entries()) {
         options.push({key:'part/'+keyFor(node),parent:key,binding:JSON.stringify([name,payee,account]),text:prefix+' / '+(payee || '收款分配 '+(i+1)),
+          amount:node.querySelector('[data-batch-field=amount],[data-expense-field=amount]').value,
           target:{expense:number,allocation:i+1}});
       }
     }
@@ -153,5 +154,5 @@ const PaymentAttachmentForm=(()=>{
     }
     return result;
   }
-  return {bind,reset,restore,refresh,read};
+  return {bind,reset,restore,refresh,read,choices};
 })();

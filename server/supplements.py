@@ -221,7 +221,47 @@ def roster_identity(row, account):
     return None
 
 
-def compare_target(current,previous,target):
+def allocation_values(request, key):
+    _, _, row, item = key.split("/")
+    recipient = request["recipients"][int(row)-1]
+    fee = recipient["expenses"][int(item)-1]
+    return {"payer":request["payer"], "description":fee["description"], "payee":recipient["name"], "amount":fee["amount"],
+            "account":recipient.get("account",""), "reference":recipient.get("reference",""),
+            **{k:fee.get(k,"") for k in ("invoice_id","service_start","service_end","category")}}
+
+
+def declared_allocations(request, previous, signoff, basis):
+    links = (request or {}).get("allocation_links")
+    if links is None:
+        return {}
+    if (signoff["decision"] != "return" or links["parent"] != previous["case_id"] or links["parent"] != signoff["case_id"]
+            or links["rev"] != signoff["rev"] or links["basis"] != basis):
+        raise ValueError("补件分配所指的付款单、版本或底稿摘要与退回签收不符。")
+    eligible = {item["expense"] for item in peer_payment_returns.signed_items(previous,signoff)}
+    target = signoff.get("return_target") or {}
+    if "expense" in target:
+        eligible.add(target["expense"])
+    old_request = previous["graph"]["payment_request"]
+    old_positions = {key:pos for pos,key in payment_batch.allocation_addresses(old_request).items()}
+    new_addresses = payment_batch.allocation_addresses(request)
+    result = {}
+    for row in links["items"]:
+        old = row["previous"]
+        if old not in eligible or old not in old_positions:
+            raise ValueError("只能对应本次财务已签收退回的费用分配。")
+        current = new_addresses[row["expense"],row["allocation"]]
+        before,after = allocation_values(old_request,old),allocation_values(request,current)
+        changes = [{"field":key, "before":before[key][-4:] if key=="account" else before[key],
+                    "after":value[-4:] if key=="account" else value}
+                   for key,value in after.items() if before[key] != value]
+        line,part = old_positions[old]
+        result[old] = {"expense":current, "declaration":{"previous_line":line, "previous_allocation":part,
+                       "expense_line":row["expense"], "allocation":row["allocation"], "description":after["description"],
+                       "payee":after["payee"], "amount":after["amount"], "changes":changes}}
+    return result
+
+
+def compare_target(current,previous,target,declared=None):
     identity=("payer","payee","reference","description","invoice_id","service_start","service_end")
     identifiable=target["reference"] and (target["invoice_id"] or target.get("service_start") and target.get("service_end"))
     if "expense_line" in target:
@@ -235,18 +275,32 @@ def compare_target(current,previous,target):
         if roster:
             return [r for r in expense_rows(report) if roster_identity(r,r.get("account","")) == roster]
         return [r for r in expense_rows(report) if all(literal(r.get(k,""))==literal(target.get(k,"")) for k in identity)]
-    before,after=related(previous),related(current)
-    if len(before)!=1 or len(after)!=1 or not identifiable:
-        return {"target":target,"state":"ambiguous" if len(before)>1 or len(after)>1 else "unmatched"}
-    item=after[0]
-    finding=fee_finding(current,item["expense"],target["rule"])
+    link=(declared or {}).get(target["expense"])
+    result={"target":target}
+    if link:
+        item=next(row for row in expense_rows(current) if row["expense"]==link["expense"])
+        result["declaration"]=link["declaration"]
+    else:
+        before,after=related(previous),related(current)
+        if len(before)!=1 or len(after)!=1 or not identifiable:
+            return {**result,"state":"ambiguous" if len(before)>1 or len(after)>1 else "unmatched"}
+        item=after[0]
+        if any(v["expense"]==item["expense"] for v in (declared or {}).values()):
+            return {**result,"state":"ambiguous"}
+    if link and target["rule"] in {"F08","F09","F17"}:
+        matches=[f for f in current["findings"] if f["rule"]==target["rule"] and item["expense"] in f["evidence"]]
+        finding=matches[0] if len(matches)==1 else None
+    else:
+        finding=fee_finding(current,item["expense"],target["rule"])
     if not finding:
-        return {"target":target,"state":"unchecked","current":item}
-    return {"target":target,"state":"matched","current":item,"finding":finding["id"],"status":finding["status"],
-            "detail":finding["detail"],"sources":reported_lines(current,finding)}
+        return {**result,"state":"unchecked","current":item}
+    sources=(peer_payment_returns.sources_for(Originals(current),finding,item["expense"],item["expense"].split("/")[2])
+             if link else reported_lines(current,finding))
+    return {**result,"state":"matched","current":item,"finding":finding["id"],"status":finding["status"],
+            "detail":finding["detail"],"sources":sources}
 
 
-def compare_return_items(current,previous,items):
+def compare_return_items(current,previous,items,declared=None):
     def index(report, for_roster=False):
         recipients=(report["graph"].get("payment_request") or {}).get("recipients",[])
         by_key,by_identity={},{}
@@ -268,17 +322,32 @@ def compare_return_items(current,previous,items):
         _,new=index(current,mode)
         comparisons[mode]=keys,old,new
     originals=Originals(current)
-    found={(ref,f["rule"]):f for f in current["findings"] if f["rule"] in peer_payment_returns.MATERIALS
-           for ref in f["evidence"] if ref.startswith("payment/expense/")}
+    found={}
+    for f in current["findings"]:
+        if f["rule"] in peer_payment_returns.MATERIALS:
+            for ref in f["evidence"]:
+                if ref.startswith("payment/expense/"):
+                    found.setdefault((ref,f["rule"]),[]).append(f)
+    declared=declared or {}
+    claimed={value["expense"] for value in declared.values()}
     result=[]
     for item in items:
         old_keys,before,after=comparisons[item["rule"] == "F17"]
         key=old_keys.get(item["expense"])
         old,new=before.get(key,()),after.get(key,())
         change={"returned":item,"state":"ambiguous" if len(old)>1 or len(new)>1 else "unmatched"}
-        if len(old)==len(new)==1:
-            expense=new[0]
-            check=found.get((expense,item["rule"]))
+        expense=None
+        if link:=declared.get(item["expense"]):
+            expense=link["expense"]
+            change["declaration"]=link["declaration"]
+        elif len(old)==len(new)==1:
+            if new[0] in claimed:
+                change["state"]="ambiguous"
+            else:
+                expense=new[0]
+        if expense:
+            matches=found.get((expense,item["rule"]),[])
+            check=matches[-1] if matches and (not link or len(matches)==1) else None
             change.update(expense=expense,state="matched" if check else "unchecked")
             if check:
                 payrow=expense.split("/")[2]
@@ -317,20 +386,21 @@ def compare_return(current, previous, signoff, report_hash, retained, note, repl
             comparisons[finding["rule"]]["after"].append({k: finding[k] for k in ("id", "status")})
     verify_target(previous,report_hash,signoff)
     target=signoff.get("return_target")
+    declared=declared_allocations(current["graph"].get("payment_request"),previous,signoff,report_hash)
     answers=point_replies(target,replies if replies is not None else [],new_docs.values())
     followup={}
     peer=previous.get("peer_review",{})
     if items:=peer.get("return_items"):
         if signoff.get("return_items_sha256")!=peer_payment_returns.digest(peer["source_hash"],items):
             raise ValueError("前案发给提单人的补件清单与复核签收摘要不符。")
-        followup["peer_return_followup"]={"source_rev":peer["source_rev"],"items":compare_return_items(current,previous,items)}
+        followup["peer_return_followup"]={"source_rev":peer["source_rev"],"items":compare_return_items(current,previous,items,declared)}
     if target:
         if target.get("kind")==peer_payment_returns.ITEMS:
-            followup["return_items_followup"]={"source_rev":signoff["rev"],"items":compare_return_items(current,previous,target["items"])}
+            followup["return_items_followup"]={"source_rev":signoff["rev"],"items":compare_return_items(current,previous,target["items"],declared)}
         elif target.get("kind")=="mail_lines":
             followup["mail_followup"]=target
         else:
-            followup["expense_followup"]=compare_target(current,previous,target)
+            followup["expense_followup"]=compare_target(current,previous,target,declared)
     return {**followup,
             **({"point_replies":answers} if answers else {}),
             "format": "returned-workpaper-v1", "parent": parent, "rev": signoff["rev"], "title": signoff["title"], "report_hash": report_hash,

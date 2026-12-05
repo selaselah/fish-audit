@@ -57,6 +57,7 @@ const PaymentBatchForm=(()=>{
   }
   function refresh() {
     if($('#attachment-use-editor').open) PaymentAttachmentForm.refresh();
+    if(state.intakeParent) ReturnAllocationForm.refresh();
     const lines=[...host().children];
     const count=lines.reduce((n,line)=>n+splits(line).length,0);
     let declared=0n,paid=0n;

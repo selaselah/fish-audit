@@ -877,6 +877,8 @@ def verify(source, strict_rules=False, *, rule_checker=None, render_addenda=Fals
         if "payment_history" in graph:
             verify_payment_history(bundle,hashes,report,journal,issued_at=next(r["created"] for r in journal["revisions"] if r["rev"]==revision))
         require(("supplement" in report) == ("supplement_of" in journal), "底稿与受理记录中的补件归属不符")
+        if (graph.get("payment_request") or {}).get("allocation_links"):
+            require("supplement" in report,"补件分配缺少所据的签收退回底稿")
         if "supplement" in report:
             verify_returned_source(bundle, hashes, report, journal)
         if strict_rules:

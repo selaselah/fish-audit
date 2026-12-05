@@ -711,6 +711,8 @@ const PaymentChat = (() => {
           el('blockquote',f.field.includes('account')?'账号见原页':line?.text || f.quote),
           originalLink(ctx,page,{ref:f.id,fact:f},true));card.append(item);
       }
+    } else if(answer.reason==='bank_execution') {
+      card.append(el('strong','实际转账情况待核实'),el('p','当前范围的银行凭证不足以确认所问的转账情况。请核对相应流水和交易状态。'));
     } else card.append(el('p',place?'当前提问范围内缺少回答这个问题的依据。':'这版底稿中没有足以回答这个问题的依据。'));
     return card;
   }

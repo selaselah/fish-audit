@@ -23,6 +23,7 @@ import payment_planned_date
 PROFILE = "cn-payment-request/v1"
 REQUEST = "payment/request"
 ATTACHMENT_USES_SINCE = "2026.12.05.01"
+ALLOCATION_LINKS_SINCE = "2026.12.05.09"
 ATTACHMENT_KINDS = {"contract": "合同", "invoice": "发票", "acceptance": "验收资料", "roster": "具名清单",
                     "voucher": "汇总凭证", "authorization": "收款授权", "combined": "组合资料", "other": "其他凭证"}
 SCOPE_FORMAT = "payment-recipient-contract/1"
@@ -195,9 +196,31 @@ def retained_attachment_uses(previous, current, retained):
             if u["doc"] in remap and (same or not u["targets"])]
 
 
+def allocation_links(value, request):
+    if (not isinstance(value, dict) or set(value) != {"parent","rev","basis","items"}
+            or not isinstance(value["parent"], str) or not re.fullmatch(r"[0-9a-f]{32}", value["parent"])
+            or type(value["rev"]) is not int or not 1 <= value["rev"] <= 999999999
+            or not isinstance(value["basis"], str) or not re.fullmatch(r"[0-9a-f]{64}", value["basis"])
+            or not isinstance(value["items"], list) or not 1 <= len(value["items"]) <= 100):
+        raise ValueError("补件分配须引用已签收的退回版本。")
+    addresses = payment_batch.allocation_addresses(request)
+    rows, taken = {}, set()
+    for row in value["items"]:
+        if (not isinstance(row, dict) or set(row) != {"previous","expense","allocation"}
+                or not isinstance(row["previous"], str) or not re.fullmatch(r"payment/expense/[1-9][0-9]{0,2}/[1-9][0-9]{0,2}", row["previous"])
+                or type(row["expense"]) is not int or type(row["allocation"]) is not int):
+            raise ValueError("请为退回的分配选择本次费用和收款分配。")
+        address = row["expense"], row["allocation"]
+        if address not in addresses or address in taken or row["previous"] in rows:
+            raise ValueError("同一分配只能对应一次，请选择本单中有效的收款分配。")
+        rows[row["previous"]] = dict(row)
+        taken.add(address)
+    return {**value, "items": sorted(rows.values(), key=lambda row: (row["expense"], row["allocation"]))}
+
+
 def normalize(raw):
     if (not isinstance(raw,dict) or not {"payer","currency","total"}<=raw.keys()
-            or not raw.keys() & {"recipients","expense_lines"} or raw.keys()-{"payer","currency","total","recipients","expense_lines","payment_type","scope","application","attachment_uses"}):
+            or not raw.keys() & {"recipients","expense_lines"} or raw.keys()-{"payer","currency","total","recipients","expense_lines","payment_type","scope","application","attachment_uses","allocation_links"}):
         raise ValueError("一笔付款申请须填写一个付款主体、币种、总额和收款明细。")
     if raw["currency"]!="CNY":
         raise ValueError("当前支持人民币付款申请。")
@@ -240,6 +263,8 @@ def normalize(raw):
         uses = attachment_uses(raw["attachment_uses"], request)
         if uses:
             request["attachment_uses"] = uses
+    if "allocation_links" in raw:
+        request["allocation_links"] = allocation_links(raw["allocation_links"], request)
     details=application_details(raw.get("application",{}))
     if details:
         request["application"]=details
@@ -410,6 +435,8 @@ def verify(graph,request,version="",*,signing=False,findings=None,read_text=None
         raise ValueError("所选规则版本无法核对费用行的收款分配。")
     if version and version < ATTACHMENT_USES_SINCE and "attachment_uses" in request:
         raise ValueError("所选底稿版本未支持付款附件用途申报。")
+    if version and version < ALLOCATION_LINKS_SINCE and "allocation_links" in request:
+        raise ValueError("所选底稿版本未支持补件分配对应。")
     if normalize(request)!=request or checksum(request)!=graph.get("payment_request_sha256") or entries(request)!=(nodes,edges):
         raise ValueError("付款申请、收款行或其摘要与所据记录不一致。")
     check_attachment_uses(request, graph.get("documents", ()))

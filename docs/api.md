@@ -84,6 +84,16 @@ F15「随附邮件的付款说明」按每封邮件出具人工核验事项。�
 
 员工自己的付款详情在 `decisions[].return_items` 返回签收时选中的事项，每项包含费用序号、收款人、分配金额、账号尾号及已有的原件行。员工用 `return_rev`、`return_item`、`return_line` 打开该项所引的原页。补件底稿的 `supplement.return_items_followup` 按原来的每笔分配、每条规则返回新旧依据。相同费用和收款信息存在歧义时，匹配状态为 `ambiguous`，需要财务核实。两项费用即使引用同一规则，也分别保留结果。
 
+从 `2026.12.05.09` 起，员工在补件时可以指定哪笔新分配对应原退回项。读取已签收决定的 `rev` 和 `return_basis`，在本次 `payment_request` 中提交可选的 `allocation_links`。
+
+| 字段 | 来源和含义 |
+| --- | --- |
+| `parent`、`rev`、`basis` | 退回付款单 ID、签收版次和该版底稿的 SHA-256。第二人复核退回时取复核签收版 |
+| `items[].previous` | 已签发的 `return_items[].expense` 或单项 `return_target.expense`。同一分配有多条退回规则时填一次 |
+| `items[].expense`、`items[].allocation` | 本次提交的费用序号，以及该费用下的分配序号，均从 1 开始。一笔旧分配最多指定一笔新分配，每笔新分配只能被指定一次 |
+
+员工在补件详情的 `submitted_allocations` 查看自己的申报回执。财务在 `return_items_followup`、`peer_return_followup` 或单项 `expense_followup` 查看 `declaration`、本次实际执行的规则状态及原件位置。`declaration.changes` 记录两版申报字段的差异，账号保留尾号。已指定分配但本版没有相应检查时，状态为 `unchecked`。未指定的事项按原有身份字段核对，无法唯一对应时保留人工核验。签收决定仍针对整张付款单。
+
 ### 提单人申报的附件用途
 
 从 `2026.12.05.01` 起，提单和补件接受可选的 `payment_request.attachment_uses` 数组。每份原件最多填一项。财务工作台和本版 HTML、Markdown 报告均可查看归属。质检卡的证据仍取自该版规则实际引用的原页。

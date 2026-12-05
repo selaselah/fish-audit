@@ -32,7 +32,13 @@
     {% for group in report.groups %}<div class="report-party"><h3>收款行 {{ group.row }} · {{ group.name }}</h3>
       <p>{{ group.amount }} {{ report.currency }} · <a href="{{ group.url }}">本行检查</a></p>
       {% if group.fees %}<ul>{% for fee in group.fees %}<li><a href="{{ fee.url }}">{{ fee.name }}</a> · {{ fee.amount }} {{ report.currency }} · {{ '系统检查 · ' if report.signoff else '' }}{{ fee.verdict }}</li>{% endfor %}</ul>
-      {% else %}<p>原提单未拆分费用。</p>{% endif %}</div>{% endfor %}{% endif %}</section>
+      {% else %}<p>原提单未拆分费用。</p>{% endif %}</div>{% endfor %}{% endif %}
+    {% if report.allocation_followups %}<h3>提单人指定的补件分配</h3>
+    {% for row in report.allocation_followups %}<div class="report-party"><strong>{{ row.route }}</strong>
+      <p>退回时申报 · {{ row.before }}<br>本次申报 · {{ row.after }}</p>
+      {% for detail in row.changes %}<p>{{ detail }}</p>{% endfor %}
+      {% for check in row.checks %}<p>{{ check.rule }} 本次检查 · {{ check.status }}
+        {% for a in check.links %} · <a href="{{ a.url }}">{{ a.label }}</a>{% endfor %}</p>{% endfor %}</div>{% endfor %}{% endif %}</section>
   <section id="report-rules"><h2>规则与依据</h2>
     {% for f in report.checks %}<details class="report-rule" id="check-{{ f.id }}" data-rule="{{ f.id }}"{% if report.initial_check==f.id %} open{% endif %}><summary><small>{{ f.id }}</small><strong>{{ f.title }}</strong><span data-status="{{ f.key }}">{{ f.status }}</span></summary>
       {% if report.signoff %}<div class="signed-finding">{% if f.scope_label %}<p class="signed-scope">{{ f.scope_label }}</p>{% endif %}<h3>财务复核{% if f.review_state %} · {{ f.review_state }}{% endif %}</h3>

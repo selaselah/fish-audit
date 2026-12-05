@@ -77,7 +77,7 @@ from delegation import verify_sources as verify_delegation_sources
 from peer_review import different_reviewers, review_record, valid_findings, verify_review
 import peer_payment_returns
 from payment_reference import FORMAT as PAYMENT_REFERENCE_FORMAT, SUPPORTED as REFERENCE_FORMATS
-from supplements import compare_return, mail_note_from_log, observations, observations_from_log, point_replies, reply_hash, return_target, verify_target
+from supplements import compare_return, declared_allocations, mail_note_from_log, observations, observations_from_log, point_replies, reply_hash, return_target, verify_target
 from work_progress import checkpoints, install as install_progress, payment_event, set_activity
 from workbench import prepare_index, project
 import payment_request as payment_instructions
@@ -405,6 +405,8 @@ class Store:
             now = stamp()
             user = user or {}
             role = authorize_write(db, workspace, user.get("id"))
+            if (payment_request or {}).get("allocation_links") and not supplement:
+                raise CaseError("请从已签收退回的付款单提交分配对应。",400)
             if supplement:
                 source = self.returned_case(db, supplement["parent"], supplement["rev"], workspace,
                                             user.get("id") if role == "employee" else None)
@@ -427,11 +429,13 @@ class Store:
                              encode(doc["mail_source"]) if "mail_source" in doc else None) for doc in docs])
             if supplement:
                 content,signed=self.signed_source(db,case_id,supplement["parent"],supplement["rev"])
+                digests=source_hashes(content,signed)
                 try:
+                    if (payment_request or {}).get("allocation_links"):
+                        declared_allocations(payment_request,json.loads(content),signed,digests[0])
                     replies=point_replies(signed.get("return_target"),supplement.get("point_replies",[]),docs)
                 except ValueError as error:
                     raise CaseError(str(error),400) from error
-                digests=source_hashes(content,signed)
                 pin=reply_hash(case_id,supplement["parent"],digests[1],replies) if replies else None
                 db.execute("""INSERT INTO case_supplements(child,parent,parent_rev,note,retained,parent_hash,signoff_hash,point_replies,point_reply_hash)
                               VALUES(?,?,?,?,?,?,?,?,?)""", (case_id,supplement["parent"],supplement["rev"],supplement["note"],
@@ -1548,6 +1552,8 @@ class Store:
             db.execute("BEGIN")
             row = db.execute("SELECT * FROM case_supplements WHERE child=?", (current["case_id"],)).fetchone()
             if not row:
+                if (current["graph"].get("payment_request") or {}).get("allocation_links"):
+                    raise CaseError("补件分配缺少所据的退回签收记录。",409)
                 return None
             data, signoff = self.signed_source(db, row["child"], row["parent"], row["parent_rev"])
             if source_hashes(data, signoff) != (row["parent_hash"], row["signoff_hash"]):
@@ -1603,6 +1609,8 @@ class Store:
                             decision["return_items_sha256"]=signed["return_items_sha256"]
                         if with_return_questions:
                             decision["return_items"]=json.loads(raw)["peer_review"]["return_items"]
+                    if with_return_questions and (decision.get("return_items") or (decision.get("return_target") or {}).get("expense")):
+                        decision["return_basis"]=hashlib.sha256(raw).hexdigest()
                 detail["decisions"].append(decision)
             if with_actions:
                 detail["attestations"] = [source_row(row) for row in db.execute("""SELECT seq,rev,fact,decision,reviewer,actor,note,time,source_check
@@ -1615,6 +1623,15 @@ class Store:
                         JOIN cases c ON c.id=s.parent WHERE s.child=? AND c.workspace=? AND (? IS NULL OR c.submitter=?)""", family).fetchone()
             detail["supplement_of"] = {**dict(parent), "retained": json.loads(parent["retained"])} if parent else None
             if parent:
+                if with_return_questions and (detail["payment_request"] or {}).get("allocation_links"):
+                    data,signed=self.signed_source(db,case_id,parent["id"],parent["rev"])
+                    if source_hashes(data,signed)!=(parent["parent_hash"],parent["signoff_hash"]):
+                        raise CaseError("补件分配所据的前案签收摘要不符。",409)
+                    try:
+                        links=declared_allocations(detail["payment_request"],json.loads(data),signed,parent["parent_hash"])
+                    except ValueError as error:
+                        raise CaseError(str(error),409) from error
+                    detail["submitted_allocations"]=[v["declaration"] for v in links.values()]
                 replies=self.checked_replies(parent,case_id,parent["id"])
                 if replies:
                     detail["supplement_of"]["point_replies"]=replies
