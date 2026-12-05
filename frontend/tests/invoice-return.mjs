@@ -64,9 +64,9 @@ export async function checkInvoiceReturn(ctx,fixture,first,{id,paper,api,app,sig
     await wait(q(choice(peer,service))+'?.isConnected && '+q(choice(peer,equipment))+'?.isConnected','two separate outgoing items under one checked finding');
     assert.deepEqual(await checked(peer),[]);
     await click(choice(peer,equipment));
-    await fill('#peer-note','请说明设备调试费 800 元使用该票的原因并补充依据。');await click('#peer-submit');
+    await fill('#peer-note','请按所列事项补件。');await click('#peer-submit');
   } else {
-    await fill('#reviewer','本单财务');await fill('#review-note','请说明设备调试费 800 元使用该票的原因并补充依据。');
+    await fill('#reviewer','本单财务');await fill('#review-note','请按所列事项补件。');
     await click('#submit-review');
   }
   const version=workspace?2:1;
@@ -74,8 +74,24 @@ export async function checkInvoiceReturn(ctx,fixture,first,{id,paper,api,app,sig
   const returned=await evaluate('state.bundle'),pins=[returned.sha256,returned.payment_signoff.sha256];
   await verifyArchive(ctx,api+version+'/bundle','current-returned',pins);
   await verifyArchive(ctx,api.replace(id+'/reports/',prior.case_id+'/reports/')+'2/bundle','prior-signed',[prior.report_hash,prior.signoff_hash]);
-  await signedIn('employee');await call('Page.navigate',{url:app+'reimbursements'});
-  await click('#reimbursements [data-returned-payment="'+id+'"]');
+  const home=app+'reimbursements';
+  await signedIn('employee');await call('Page.navigate',{url:home});
+  const obligation='#reimbursements article:has([data-returned-payment="'+id+'"])';
+  const allocated=obligation+' [data-return-allocation="'+equipment+'"]';
+  await wait(q(allocated)+'?.isConnected','signed allocation appears even with only a generic cover note');
+  const excerpt=await evaluate(q(obligation)+'.innerText');
+  for(const phrase of ['请按所列事项补件','设备调试费','800.00']) assert.ok(excerpt.includes(phrase),phrase);
+  assert.ok(!excerpt.includes('2,000.00'));
+  const allocationLink=await evaluate(q(allocated)+'.href');
+  for(const width of [1440,390]) {await size(ctx,width);await inspect(ctx,width,obligation,'employee-signed-allocation');}
+  await call('Page.navigate',{url:allocationLink.replace(pins[1],'0'.repeat(64))});
+  await wait(q('#supplement-family .return-location-error')+'?.getClientRects().length','changed signature never locates a different allocation');
+  assert.equal(await evaluate(q('#supplement-family [data-located-return]')+'===null'),true);
+  await call('Page.navigate',{url:allocationLink});
+  const located='#supplement-family [data-located-return="'+equipment+'"]';
+  await wait(q(located)+'===document.activeElement','an employee link opened on its own restores the signed fee');
+  await call('Page.reload',{ignoreCache:true});
+  await wait(q(located)+'===document.activeElement','reload preserves the original allocation and keyboard focus');
   await wait('state.detail?.can_review===false && state.detail.decisions.at(-1)?.return_items?.length===1','employee receives the one signed request');
   const decision=await evaluate('state.detail.decisions.at(-1)'),[item]=decision.return_items;
   assert.deepEqual([item.expense,item.amount,item.sources.map(s=>s.line)],[equipment,'800.00',[4,7]]);
@@ -84,7 +100,7 @@ export async function checkInvoiceReturn(ctx,fixture,first,{id,paper,api,app,sig
   const denied=url=>evaluate('fetch('+js(url)+').then(r=>r.status)');
   assert.ok([403,404].includes(await denied(own+'/'+prior.case_id+'/reports/2')));
   assert.ok([403,404].includes(await denied(own+'/'+prior.case_id+'/documents/d02/pages/1')));
-  await click('#supplement-family .panel-head button');
+  await size(ctx,1440);await click('#supplement-family .panel-head button');
   const panel='#return-expense [data-return-finding="'+hit.id+'"]';
   await click(panel+' .return-source:last-child > summary');
   await wait(q(panel+' img')+'?.naturalWidth>0','employee opens the signed expense row');
@@ -109,7 +125,21 @@ export async function checkInvoiceReturn(ctx,fixture,first,{id,paper,api,app,sig
   await wait('state.detail?.supplement_of?.id==='+js(id)+' || '+q('#upload-error')+'.textContent','corrected submission arrives',45000);
   assert.equal(await evaluate(q('#upload-error')+'.textContent'),'');
   const child=await evaluate('state.detail.id');
-  await signedIn('auditor');await call('Page.navigate',{url:workpaper(child)+'?rev=1&payrow=2&quality_fee='+equipment+'&quality_tab=rules'});
+  await wait('state.detail?.id==='+js(child)+' && state.detail.status==="ready"','completed recheck awaits finance',90000);
+  await call('Page.navigate',{url:home+'?return_view=progress'});
+  const submitted='#reimbursements [data-submitted-payment="'+child+'"]';
+  await wait(q(submitted)+'?.innerText.includes("待财务审核")','employee can follow the new whole payment');
+  const recent=submitted+' + .claim-parent-link';
+  await click(recent);
+  await wait(q('#supplement-family [data-supplement-child="'+child+'"]')+'?.isConnected && '+q('#case-status')+'?.innerText==="已提交补件"','original return links to the submitted version');
+  assert.equal(await evaluate(q('#supplement-family .panel-head button')+'===null'),true);
+  await signedIn('auditor');await call('Page.navigate',{url:app+'desk?queue=pending_review'});
+  const pendingRow='#case-list .ledger-row:has(.case-meta a[href*="'+id+'"])';
+  await wait(q(pendingRow)+'?.innerText.includes("补件 · 原单 R'+version+'")','new payment arrives in finance pending queue with original return');
+  await click(pendingRow+' .case-meta a');
+  await wait('state.bundle?.rev==='+version+' && state.bundle.sha256==='+js(pins[0])+' && '+
+    q('#report-outcome')+'?.innerText.includes("请按所列事项补件")','finance queue links to the actual signed decision');
+  await call('Page.navigate',{url:workpaper(child)+'?rev=1&payrow=2&quality_fee='+equipment+'&quality_tab=rules'});
   await wait('state.bundle?.report?.supplement?.parent==='+js(id),'issued new workpaper',90000);
   const fresh=await evaluate('state.bundle'),follow=fresh.report.supplement;
   const [change]=(follow.return_items_followup || follow.peer_return_followup).items;
@@ -141,11 +171,19 @@ export async function checkInvoiceReturn(ctx,fixture,first,{id,paper,api,app,sig
   await wait('state.bundle?.payment_signoff?.decision==="approve"','new edition approved by finance');
   const signed=await evaluate('state.bundle.payment_signoff');
   await verifyArchive(ctx,api.replace(id+'/reports/',child+'/reports/')+'1/bundle','supplement-approved',[fresh.sha256,signed.sha256]);
+  await signedIn('employee');await call('Page.navigate',{url:home+'?return_view=progress'});
+  await wait(q(submitted)+'?.innerText.includes("付款审核通过")','signed human outcome on the employee home');
+  await click('#refresh-supplements');await wait(q(submitted)+'?.innerText.includes("付款审核通过")','refresh keeps the signed status');
+  for(const width of [1440,390]) {await size(ctx,width);await inspect(ctx,width,submitted,'employee-supplement-progress');}
+  await click(submitted);
+  await wait('state.detail?.id==='+js(child)+' && '+q('#case-status')+'?.innerText==="付款审核通过"','employee reads the final whole-payment signoff');
   if(workspace) {
     const account=await evaluate('post("/api/auth/login",{login:"expense-outside",password:"synthetic-expenses-17"})');
     const outside=account.workspaces[0].id;
     assert.equal(await denied(priorDecision.replace(workspace,outside)),404);
     assert.equal(await denied(api.replace(workspace,outside)+version+'/return-items?basis='+returned.sha256),404);
+    assert.ok([403,404].includes(await denied('/api/w/'+workspace+'/reimbursements/mine?return_view=progress')));
+    assert.ok([403,404].includes(await denied('/api/w/'+outside+'/cases/'+child)));
   }
   const saved={prior:{id:prior.case_id,rev:2,basis:prior.report_hash,signoff:prior.signoff_hash,decision:prior.decision},
     returned:{id,rev:version,basis:pins[0],signoff:pins[1],finding:hit.id},approved:{id:child,rev:1,basis:fresh.sha256,signoff:signed.sha256}};

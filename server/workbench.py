@@ -140,9 +140,15 @@ def inbox(store, workspace, owner, params):
         conditions.append(lanes[verdict])
     tasks = f"""SELECT c.id,c.title,c.profile,c.created,c.updated,c.status,c.stage,c.progress,c.message,c.rev,
                        c.workspace,c.submitter,c.submitter_name,c.payment_request,t.verdict,t.issues,t.risks,t.missing,
-                       s.decision,{CASE_WORKFLOW} AS workflow_status,'case' AS task_kind,NULL AS claim_total
+                       s.decision,{CASE_WORKFLOW} AS workflow_status,'case' AS task_kind,NULL AS claim_total,
+                       p.id AS supplement_parent,CASE WHEN p.id IS NOT NULL THEN f.parent_rev END AS parent_rev,
+                       CASE WHEN p.id IS NOT NULL THEN f.parent_hash END AS parent_basis,
+                       CASE WHEN p.id IS NOT NULL THEN f.signoff_hash END AS parent_signoff
                 FROM cases c LEFT JOIN case_stats t ON t.case_id=c.id
-                LEFT JOIN signoffs s ON s.case_id=c.id AND s.rev=c.rev"""
+                LEFT JOIN signoffs s ON s.case_id=c.id AND s.rev=c.rev
+                LEFT JOIN case_supplements f ON f.child=c.id LEFT JOIN cases p ON p.id=f.parent AND p.workspace=c.workspace"""
+    if owner:
+        tasks += " AND p.submitter=c.submitter"
     if subject=="finance":
         tasks += " WHERE c.payment_request IS NOT NULL"
         if view=="list" and owner is None:
@@ -151,7 +157,7 @@ def inbox(store, workspace, owner, params):
                         r.workspace,r.owner,r.applicant,NULL,NULL,NULL,NULL,NULL,
                         CASE r.stage WHEN 'returned' THEN 'return' WHEN 'submitted' THEN NULL ELSE 'approve' END,
                         CASE r.stage WHEN 'submitted' THEN 'pending_review' WHEN 'returned' THEN 'returned' ELSE 'approved' END,
-                        'reimbursement',v.total FROM reimbursements r JOIN reimbursement_versions v
+                        'reimbursement',v.total,NULL,NULL,NULL,NULL FROM reimbursements r JOIN reimbursement_versions v
                         ON v.claim=r.id AND v.version=r.version"""
     source = " FROM ("+tasks+") c WHERE " + " AND ".join(conditions)
     file_count = "(SELECT count(*) FROM docs WHERE case_id=c.id)"
@@ -162,7 +168,12 @@ def inbox(store, workspace, owner, params):
     fields = f"""SELECT c.id,c.title,c.profile,c.created,c.updated,c.status,c.stage,c.progress,
                 c.message,c.rev,c.submitter_name,c.verdict,c.issues,c.risks,c.missing,c.decision,c.workflow_status,c.task_kind,c.claim_total,
                 json_extract(c.payment_request,'$.payer') AS payer,json_extract(c.payment_request,'$.total') AS payment_total,
-                json_array_length(c.payment_request,'$.recipients') AS recipient_count,{file_count} AS files"""
+                json_array_length(c.payment_request,'$.recipients') AS recipient_count,{file_count} AS files,
+                c.supplement_parent,c.parent_rev,c.parent_basis,c.parent_signoff"""
+    if owner:
+        fields += """,EXISTS(SELECT 1 FROM case_supplements f JOIN cases child ON child.id=f.child
+                            WHERE f.parent=c.id AND f.parent_rev=c.rev AND child.workspace=c.workspace
+                            AND child.submitter=c.submitter) AS has_supplement"""
     scoped = source + " AND ("+groups[group]+")"
     pending_last = "(c.verdict IS NULL), " if order=="verdict" else ""
     ordered = f" ORDER BY {pending_last}{orders[order]} {direction},c.id LIMIT ? OFFSET ?"

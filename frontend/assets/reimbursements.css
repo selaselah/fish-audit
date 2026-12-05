@@ -8,13 +8,29 @@
 #reimbursements .claim-payment-returns {margin-bottom:16px;padding:12px 16px}
 .claim-return-heading,.claim-payment-return {display:flex;align-items:center;gap:12px}
 #reimbursements .claim-return-heading h2 {margin:0}
-.claim-return-heading {padding:2px 0 8px}
-.claim-payment-return {justify-content:space-between;padding:9px 0;border-top:1px solid var(--line,#d8dce5);color:inherit;text-decoration:none}
+.claim-return-heading {padding:2px 0 8px;flex-wrap:wrap}
+.claim-refresh {display:inline-flex;align-items:center;gap:6px;margin-inline-start:auto}
+.claim-supplement-row {border-top:1px solid var(--line,#d8dce5);padding:4px 0 8px;display:grid;gap:3px;min-width:0}
+.claim-payment-return {justify-content:space-between;padding:6px 0;color:inherit;text-decoration:none}
 .claim-payment-return:is(:hover,:focus-visible) strong {text-decoration:underline}
 .claim-return-text {min-width:0;display:grid;gap:3px}
 .claim-return-text strong,.claim-return-text small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .claim-return-text small {color:var(--muted,#515967);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
-.claim-payment-return>span {flex:none;font-size:.83rem;color:var(--action,#2546a0)}
+.claim-payment-return>span {flex:none;font-size:.83rem}
+.claim-payment-return>span:not(.tag) {color:var(--action,#2546a0)}
+.claim-return-allocation {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;background:#f1f5fc;color:#203954;border-radius:4px;text-decoration:none}
+.claim-return-allocation .claim-return-text {display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px;font-size:.85rem}
+.claim-return-allocation strong {white-space:normal;overflow-wrap:anywhere}
+.claim-return-allocation .claim-amount {flex:none;font-size:.85rem;font-weight:650}
+.claim-return-allocation:is(:hover,:focus-visible) {background:#e5eefc;text-decoration:underline}
+.claim-parent-link {font-size:.83rem;justify-self:start;padding:3px 0}
+#supplement-family [data-located-return]:not(.panel-head) {outline:2px solid #526fba;outline-offset:2px}
+.return-location-error {color:#8b4516}
+@media(max-width:600px) {
+  .claim-refresh {width:44px;height:44px;justify-content:center;padding:0}
+  .claim-refresh span {display:none}
+  .claim-payment-return .claim-return-text strong {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
+}
 .claim-heading,.claim-topline,.claim-toolbar,.claim-form-foot,.claim-actions,.claim-event-head,.claim-byline {display:flex;align-items:center;justify-content:space-between;gap:14px}
 .claim-heading {margin-bottom:20px;align-items:flex-start}
 .claim-heading>.button,.claim-status {flex-shrink:0}

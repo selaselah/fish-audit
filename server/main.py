@@ -410,6 +410,15 @@ def create_app(store, worker):
                 or (wid is None and app.config["AUDIT_MODE"] != "local")):
             raise CaseError("未找到该底稿入口。",404)
         route = ("w/"+wid+"/" if wid else "")+"case/"+case_id
+        if request.args.keys() & {"return_rev","return_basis","return_expense","return_signoff"}:
+            required = {"return_rev", "return_basis", "return_signoff"}
+            if (set(request.args) not in (required, required | {"return_expense"})
+                    or any(len(request.args.getlist(k)) != 1 for k in request.args)
+                    or not re.fullmatch(r"[1-9][0-9]{0,8}", request.args["return_rev"])
+                    or any(not re.fullmatch(r"[a-f0-9]{64}", request.args[key]) for key in ("return_basis","return_signoff"))
+                    or "return_expense" in request.args and not EXPENSE_ID.fullmatch(request.args["return_expense"])):
+                raise CaseError("请选择已签收退回版本中的费用分配。",400)
+            return redirect("/app#" + (route if wid else "employee/"+route) + "?" + urlencode(request.args.to_dict()))
         if request.args.keys() & {"run","run_fee","run_event"}:
             row=request.args.get("payrow")
             fee=EXPENSE_ID.fullmatch(request.args.get("run_fee",""))

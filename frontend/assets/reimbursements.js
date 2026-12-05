@@ -43,21 +43,75 @@ const Reimbursements = (() => {
     for (const [key,value] of Object.entries(changes)) value?next.set(key,value):next.delete(key);
     return href(r,next.size?'?'+next:'');
   }
-  function paymentReturns(r,params,returns) {
+  function returnLocation(rev,basis,signature,expense) {
+    const params=new URLSearchParams({return_rev:rev,return_basis:basis,return_signoff:signature});
+    if(expense) params.set('return_expense',expense);
+    return params;
+  }
+  function returnedPayment(item) {
+    const row=el('article','','claim-supplement-row');
+    if(item.unavailable) {
+      row.append(el('strong',item.title),el('small','签收资料待核实','small'));
+      return row;
+    }
+    const a=Team.paperLink('',item.id,'claim-payment-return',returnLocation(item.rev,item.basis,item.signoff));
+    a.dataset.returnedPayment=item.id;
+    a.append(box('claim-return-text',el('strong',item.title),el('small',item.note)),el('span','查看要求 ›'));
+    row.append(a);
+    for(const group of item.allocations) {
+      const scope=Team.paperLink('',item.id,'claim-return-allocation',returnLocation(item.rev,item.basis,item.signoff,group.expense));
+      scope.dataset.returnAllocation=group.expense;
+      scope.append(box('claim-return-text',el('strong',group.description),el('small',group.payee)),
+        el('span',money(group.amount),'claim-amount'));
+      if(group.requirement_count>1) scope.firstChild.append(el('small',group.requirement_count+' 项要求'));
+      row.append(scope);
+    }
+    const remaining=item.allocation_count-item.allocations.length;
+    if(remaining) row.append(Team.paperLink('查看其余 '+remaining+' 笔分配',item.id,'claim-parent-link',returnLocation(item.rev,item.basis,item.signoff)));
+    return row;
+  }
+  function paymentSupplement(item) {
+    const row=el('article','','claim-supplement-row');
+    const a=Team.paperLink('',item.id,'claim-payment-return');a.dataset.submittedPayment=item.id;
+    const status=item.unavailable?el('span','签收资料待核实','tag'):caseStatus(item);
+    if(!item.unavailable) status.textContent=employeePaymentStatus(item) || statusName(item.status);
+    a.append(box('claim-return-text',el('strong',item.title),el('small','最近更新 '+time(item.updated))),status);
+    row.append(a,Team.paperLink('原单退回要求 · R'+item.parent_rev,item.parent,'claim-parent-link',
+      returnLocation(item.parent_rev,item.parent_hash,item.signoff_hash)));
+    return row;
+  }
+  function paymentReturns(r,params,data) {
+    const returns=data.payment_returns,supplements=data.payment_supplements;
+    const progress=params.has('return_view')?params.get('return_view')==='progress':!returns.total && !!supplements.total;
+    const current=progress?supplements:returns,pageKey=progress?'supplement_page':'return_page';
     const section=el('section','','panel claim-payment-returns');
     section.setAttribute('aria-labelledby','payment-returns-heading');
-    const heading=el('h2','付款待补件');heading.id='payment-returns-heading';
-    section.append(box('claim-return-heading',heading,el('span',returns.total+' 笔','small')));
-    for(const item of returns.items) {
-      const a=Team.paperLink('',item.id,'claim-payment-return');a.dataset.returnedPayment=item.id;
-      a.append(box('claim-return-text',el('strong',item.title),el('small',item.note)),el('span','查看要求 ›'));
-      section.append(a);
+    const heading=el('h2','付款补件');heading.id='payment-returns-heading';
+    const head=box('claim-return-heading',heading),views=el('nav','','claim-filters');views.setAttribute('aria-label','付款补件状态');
+    for(const [key,label,count] of [['pending','待我补件',returns.total],['progress','补件进度',supplements.total]]) {
+      const a=link(label,withQuery(r,params,{return_view:key}));a.append(el('span',String(count)));
+      if(key===(progress?'progress':'pending')) a.setAttribute('aria-current','page');
+      views.append(a);
     }
-    if(returns.pages>1) {
-      const pager=el('nav','','pager');pager.setAttribute('aria-label','付款待补件翻页');
-      if(returns.page>1) pager.append(link('上一页',withQuery(r,params,{return_page:returns.page-1})));
-      pager.append(el('span',returns.page+' / '+returns.pages));
-      if(returns.page<returns.pages) pager.append(link('下一页',withQuery(r,params,{return_page:returns.page+1})));
+    head.append(views);section.append(head);
+    if(progress && current.total) {
+      const update=action('',async()=>{
+        const previous=location.hash;
+        update.disabled=true;
+        await refresh();
+        if(update.isConnected) update.disabled=false;
+        if(location.hash===previous) document.getElementById('refresh-supplements')?.focus({preventScroll:true});
+      },'claim-refresh');
+      update.id='refresh-supplements';update.title='刷新进度';update.setAttribute('aria-label','刷新进度');
+      update.append(glyph('arrow-clockwise'),el('span','刷新进度'));head.append(update);
+    }
+    for(const item of current.items) section.append(progress?paymentSupplement(item):returnedPayment(item));
+    if(!current.total) section.append(el('p',progress?'还没有提交过付款补件。':'当前没有待补件的付款单。','small'));
+    if(current.pages>1) {
+      const pager=el('nav','','pager');pager.setAttribute('aria-label',progress?'付款补件进度翻页':'付款待补件翻页');
+      if(current.page>1) pager.append(link('上一页',withQuery(r,params,{[pageKey]:current.page-1})));
+      pager.append(el('span',current.page+' / '+current.pages));
+      if(current.page<current.pages) pager.append(link('下一页',withQuery(r,params,{[pageKey]:current.page+1})));
       section.append(pager);
     }
     return section;
@@ -111,7 +165,8 @@ const Reimbursements = (() => {
       pager.append(el('span',data.page+' / '+data.pages));
       if (data.page<data.pages) pager.append(link('下一页',withQuery(r,params,{page:data.page+1}),'button'));
     }
-    page.replaceChildren(head,...(data.payment_returns?.total?[paymentReturns(r,params,data.payment_returns)]:[]),card,pager);
+    const showPayments=data.payment_returns && (data.payment_returns.total || data.payment_supplements.total || params.has('return_view'));
+    page.replaceChildren(head,...(showPayments?[paymentReturns(r,params,data)]:[]),card,pager);
     if (mine) page.append(link('查看我提交的付款申请',Team.hash('my-payments'),'claim-secondary-link'));
   }
   function editor(r,data,identity,epoch) {

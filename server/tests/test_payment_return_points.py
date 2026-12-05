@@ -99,6 +99,13 @@ class ReturnPointsTests(unittest.TestCase):
         home='/api/reimbursements/mine'
         pending=employee.get(home).json['payment_returns']
         self.assertEqual([(p['id'],p['rev']) for p in pending['items']],[(self.cid,1)])
+        requirement=pending['items'][0]
+        target=employee.get(ledger+'/'+self.cid).json['decisions'][-1]['return_target']
+        self.assertEqual(requirement['allocation_count'],1)
+        allocation,=requirement['allocations']
+        for field in ('expense','description','payee','amount'):
+            self.assertEqual(allocation[field],target[field])
+        self.assertNotIn('sources',allocation)
         self.assertEqual(colleague.get(home).json['payment_returns']['total'],0)
         self.assertNotIn('payment_returns',self.client.get('/api/reimbursements/review').json)
         feedback={'id':uuid4().hex,'text':'核对员工退回位置。','context':{'screen':'case','case_id':self.cid,'my_payments':'1'}}

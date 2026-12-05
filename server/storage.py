@@ -794,8 +794,8 @@ class Store:
             signoff["review_log_hash"]=review_hash
         target=db.execute("SELECT target,signature FROM expense_return_targets WHERE case_id=? AND rev=?",(case_id,revision)).fetchone()
         if target:
-            signoff["return_target"]=json.loads(target["target"])
             try:
+                signoff["return_target"]=json.loads(target["target"])
                 verify_target(report,checksum,signoff)
                 cited=signoff["return_target"]
                 if cited.get("kind")=="mail_lines" and (not review_hash or mail_note_from_log(log,cited)!={k:cited[k] for k in ("sources","reviewer","note")}):
@@ -1587,6 +1587,7 @@ class Store:
                 detail["events"].append(entry)
             detail["revisions"] = [dict(row) for row in db.execute("SELECT rev,created,hash FROM reports WHERE case_id=? ORDER BY rev DESC", (case_id,))]
             detail["decisions"] = []
+            employee_payment = owner is not None and bool(detail["payment_request"])
             for row in db.execute("""SELECT s.rev,s.decision,s.reviewer,s.actor,s.note,s.time,s.invoice_check_hash,s.review_log_hash,f.return_items_hash
                                     FROM signoffs s LEFT JOIN case_referrals f ON f.case_id=s.case_id AND f.resolved_rev=s.rev
                                     WHERE s.case_id=? ORDER BY s.rev""",(case_id,)):
@@ -1596,7 +1597,11 @@ class Store:
                     del decision["invoice_check_hash"]
                 if not decision["review_log_hash"] or owner is not None:
                     del decision["review_log_hash"]
-                if row["decision"]=="return" and (row["review_log_hash"] or return_hash):
+                if employee_payment and row["decision"]=="escalate":
+                    decision.pop("note")
+                    decision.pop("actor")
+                employee_outcome = employee_payment and with_return_questions and row["decision"] in ("return","approve")
+                if employee_outcome or row["decision"]=="return" and (row["review_log_hash"] or return_hash):
                     raw,signed=self.signed_version(db,case_id,row["rev"])
                     if "return_target" in signed:
                         target=signed["return_target"]
@@ -1609,8 +1614,8 @@ class Store:
                             decision["return_items_sha256"]=signed["return_items_sha256"]
                         if with_return_questions:
                             decision["return_items"]=json.loads(raw)["peer_review"]["return_items"]
-                    if with_return_questions and (decision.get("return_items") or (decision.get("return_target") or {}).get("expense")):
-                        decision["return_basis"]=hashlib.sha256(raw).hexdigest()
+                    if row["decision"]=="return" and with_return_questions and (employee_payment or decision.get("return_items") or (decision.get("return_target") or {}).get("expense")):
+                        decision["return_basis"],decision["return_signoff"]=source_hashes(raw,signed)
                 detail["decisions"].append(decision)
             if with_actions:
                 detail["attestations"] = [source_row(row) for row in db.execute("""SELECT seq,rev,fact,decision,reviewer,actor,note,time,source_check
@@ -1646,8 +1651,13 @@ class Store:
                             detail["submitted_questions"]=observations(target)
                 else:
                     del detail["supplement_of"]["point_replies"],detail["supplement_of"]["point_reply_hash"]
-            detail["supplements"] = [dict(r) for r in db.execute("""SELECT c.id,c.title,c.rev,c.status,c.created,s.parent_rev FROM case_supplements s
-                        JOIN cases c ON c.id=s.child WHERE s.parent=? AND c.workspace=? AND (? IS NULL OR c.submitter=?)
+            detail["supplements"] = [dict(r) for r in db.execute("""SELECT c.id,c.title,c.rev,c.status,c.progress,c.created,s.parent_rev,d.decision,
+                        EXISTS(SELECT 1 FROM case_supplements f JOIN cases next ON next.id=f.child
+                               WHERE f.parent=c.id AND f.parent_rev=c.rev AND next.workspace=c.workspace
+                               AND next.submitter=c.submitter) AS has_supplement
+                        FROM case_supplements s JOIN cases c ON c.id=s.child
+                        LEFT JOIN signoffs d ON d.case_id=c.id AND d.rev=c.rev
+                        WHERE s.parent=? AND c.workspace=? AND (? IS NULL OR c.submitter=?)
                         ORDER BY c.created,c.id""", family)]
             return detail
 

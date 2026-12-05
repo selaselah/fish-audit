@@ -18,13 +18,14 @@ from original_preview import PREVIEW_TYPES, parse_region, read_page
 from documents import digest
 from original_files import save_original, text_field, verified_download, verified_stream
 from payment_request import amount
-from storage import authorize_write, encode, stamp
+from storage import authorize_write, encode, source_hashes, stamp
 from workbench import page_info, page_number
 import workbook_original
 import package_original
 import reimbursement_office
 import reimbursement_followup
 import claim_sources
+import peer_payment_returns
 
 
 def install(db):
@@ -80,17 +81,72 @@ def principal(portal):
     raise CaseError("找不到该报销入口。", 404)
 
 
-def returned_payments(db,workspace,owner,requested):
+OWN_SUPPLEMENT = """SELECT 1 FROM case_supplements f JOIN cases child ON child.id=f.child
+                    WHERE f.parent=c.id AND f.parent_rev=c.rev
+                    AND child.workspace=c.workspace AND child.submitter=c.submitter"""
+
+
+def signed_return_summary(store, db, row):
+    result = dict(row)
+    try:
+        raw, signed = store.signed_version(db, row["id"], row["rev"])
+    except CaseError as exc:
+        if exc.status != 409:
+            raise
+        return {**result, "unavailable": True}
+    items = peer_payment_returns.signed_items(json.loads(raw), signed)
+    target = signed.get("return_target") or {}
+    if not items and target.get("expense"):
+        items = [target]
+    groups = {}
+    for item in items:
+        key = item["expense"]
+        if key not in groups:
+            groups[key] = {k: item[k] for k in ("expense", "expense_line", "description", "payee", "amount") if k in item}
+            groups[key]["requirement_count"] = 0
+        groups[key]["requirement_count"] += 1
+    basis, signature = source_hashes(raw, signed)
+    result.update(note=signed["note"], basis=basis, signoff=signature, requirement_count=len(items),
+                  allocation_count=len(groups), allocations=list(groups.values())[:2])
+    return result
+
+
+def payment_page(db, fields, source, args, order, requested):
+    total = db.execute("SELECT count(*)" + source, args).fetchone()[0]
+    page = page_info(total, requested, 3)
+    rows = db.execute("SELECT " + fields + source + order + " LIMIT ? OFFSET ?",
+                      (*args, page["page_size"], (page["page"] - 1) * page["page_size"]))
+    return {**page, "items": [dict(r) for r in rows]}
+
+
+def returned_payments(store, db, workspace, owner, requested):
     source=""" FROM cases c JOIN signoffs s ON s.case_id=c.id AND s.rev=c.rev
                WHERE c.workspace=? AND c.submitter=? AND c.payment_request IS NOT NULL
                AND c.status='closed' AND s.decision='return'
-               AND NOT EXISTS (SELECT 1 FROM case_supplements f WHERE f.parent=c.id AND f.parent_rev=c.rev)"""
-    args=(workspace,owner)
-    total=db.execute("SELECT count(*)"+source,args).fetchone()[0]
-    page=page_info(total,requested,3)
-    rows=db.execute("SELECT c.id,c.title,c.rev,s.note,s.time"+source+" ORDER BY s.time DESC,c.id LIMIT ? OFFSET ?",
-                    (*args,page["page_size"],(page["page"]-1)*page["page_size"]))
-    return {"items":[dict(r) for r in rows],**page}
+               AND NOT EXISTS (""" + OWN_SUPPLEMENT + ")"
+    page = payment_page(db, "c.id,c.title,c.rev,s.time", source, (workspace,owner), " ORDER BY s.time DESC,c.id", requested)
+    page["items"] = [signed_return_summary(store, db, row) for row in page["items"]]
+    return page
+
+
+def submitted_payments(store, db, workspace, owner, requested):
+    source = """ FROM case_supplements f JOIN cases c ON c.id=f.child
+                 JOIN cases p ON p.id=f.parent AND p.workspace=c.workspace AND p.submitter=c.submitter
+                 WHERE c.workspace=? AND c.submitter=? AND c.payment_request IS NOT NULL
+                 AND NOT EXISTS (""" + OWN_SUPPLEMENT + ")"
+    page = payment_page(db, """c.id,c.title,c.updated,c.rev,c.status,c.progress,
+                               p.id AS parent,f.parent_rev,f.parent_hash,f.signoff_hash""", source, (workspace,owner),
+                        " ORDER BY c.updated DESC,c.id", requested)
+    for item in page["items"]:
+        if item["status"] == "closed":
+            try:
+                _, signed = store.signed_version(db, item["id"], item["rev"])
+                item["decision"] = signed["decision"]
+            except CaseError as exc:
+                if exc.status != 409:
+                    raise
+                item["unavailable"] = True
+    return page
 
 
 def lookup(db, claim, portal, who):
@@ -239,7 +295,9 @@ def register_reimbursements(business, store, json_body):
                         returned[entry['claim']]['current_return'] = {k:entry[k] for k in ('line_no','expense','note')}
             if portal=="mine" and status=="all" and not query and page["page"]==1:
                 requested=page_number({"page":request.args.get("return_page","1")})
-                response["payment_returns"]=returned_payments(db,g.workspace,who,requested)
+                response["payment_returns"]=returned_payments(store,db,g.workspace,who,requested)
+                requested=page_number({"page":request.args.get("supplement_page","1")})
+                response["payment_supplements"]=submitted_payments(store,db,g.workspace,who,requested)
             return jsonify(response)
 
     @business.get("/reimbursements/<portal>/<claim>")

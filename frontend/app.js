@@ -60,13 +60,15 @@ function caseStatus(task) {
   return tag(task.workflow_status || ({approve:'approved',return:'returned'})[decision] || 'pending_review');
 }
 function employeePaymentStatus(task) {
-  if(!task.payment_request || task.can_review!==false) return '';
+  if(task.status==='queued') return '等待 AI 质检';
+  if(task.status==='running') return 'AI 质检中 · '+task.progress+'%';
+  if(task.status==='failed') return '质检未完成';
   if(task.status==='in_review') return '财务复核中';
   if(task.status==='ready') return '待财务审核';
   if(task.status!=='closed') return '';
-  const decision=task.decisions?.find(d=>d.rev===task.rev)?.decision;
+  const decision=task.decision || task.decisions?.find(d=>d.rev===task.rev)?.decision;
   if(decision==='approve') return '付款审核通过';
-  if(decision==='return') return task.supplements?.some(s=>s.parent_rev===task.rev)?'已提交补件':'待我补件';
+  if(decision==='return') return task.has_supplement || task.supplements?.some(s=>s.parent_rev===task.rev)?'已提交补件':'待我补件';
   return '';
 }
 function action(label, callback, className = '') {
@@ -146,8 +148,22 @@ function renderList() {
       continue;
     }
     const metadata = el('span', [training ? '合成演练' : '',row.payer ? row.payer+' · ¥'+PaymentApplication.display(PaymentApplication.cents(row.payment_total))+' · '+row.recipient_count+' 行收款':profileName(row.profile)].filter(Boolean).join(' · '), 'small case-meta');
-    const status = box('', caseStatus(row));
-    if (row.status === 'running') status.append(el('small', row.progress + '%', 'small'));
+    if(row.supplement_parent) {
+      const label='补件 · 原单 R'+row.parent_rev;
+      let parent;
+      if(Team.paymentEmployee()) {
+        const target=row.payer?{return_rev:row.parent_rev,return_basis:row.parent_basis,return_signoff:row.parent_signoff}:{rev:row.parent_rev};
+        parent=Team.paperLink(label,row.supplement_parent,'source-jump',new URLSearchParams(target));
+      } else {
+        const pins=new URLSearchParams({basis:row.parent_basis,signoff:row.parent_signoff});
+        parent=link(label,Team.cases()+'/'+row.supplement_parent+'/reports/'+row.parent_rev+'/signed-decision?'+pins,'source-jump');
+      }
+      metadata.append(' · ',parent);
+    }
+    const badge=caseStatus(row),employeeStatus=row.payer && Team.paymentEmployee() && employeePaymentStatus(row);
+    if(employeeStatus) badge.textContent=employeeStatus;
+    const status = box('',badge);
+    if (row.status === 'running' && !employeeStatus) status.append(el('small', row.progress + '%', 'small'));
     const result = row.verdict ? statusName(row.verdict) : '尚无建议';
     const verdict = box('row-result', el('span',result));
     verdict.dataset.verdict = row.verdict || '';
@@ -1621,11 +1637,11 @@ function renderCase(forcePanel = false) {
   PaymentReviewDesk.render(data,state.bundle);
   PaymentChat.render(data,state.bundle);
   PaymentFieldHistory.resume(data,state.bundle);
-  const employeeStatus=employeePaymentStatus(data),badge=caseStatus(data);
+  const employeeStatus=data.payment_request && data.can_review===false && employeePaymentStatus(data),badge=caseStatus(data);
   if(employeeStatus) badge.textContent=employeeStatus;
   $('#case-status').replaceChildren(badge);
   const progress = $('#progress-panel');
-  progress.hidden = Boolean(employeeStatus || state.bundle && ['ready','closed','in_review'].includes(data.status)) && !data.error && !data.waiting_for_database;
+  progress.hidden = Boolean(employeeStatus || state.bundle) && ['ready','closed','in_review'].includes(data.status) && !data.error && !data.waiting_for_database;
   progress.replaceChildren(box('panel-head', el('strong', statusName(data.stage)), el('span', data.progress + '%', 'mono')));
   const meter = el('progress'); meter.max = 100; meter.value = data.progress; meter.setAttribute('aria-label','审核任务进度');
   progress.append(meter, el('p', data.message, 'muted'));
@@ -1664,7 +1680,7 @@ function renderCase(forcePanel = false) {
     if (displayedPaper?.bundle===null && displayedPaper.source===source) return;
     const content = [sourceList(), activityPanel(log)];
     const decision = data.decisions?.at(-1);
-    if (decision) {
+    if (decision && (data.can_review !== false || ['approve','return'].includes(decision.decision))) {
       const result=box('panel',el('h2',data.payment_request?'财务审核结果':'验收决定'),tag(decision.decision),el('p',decision.note));
       if(data.payment_request && data.can_review===false)
         result.append(el('small','R'+decision.rev+' · '+decision.reviewer+' · '+time(decision.time),'small'));

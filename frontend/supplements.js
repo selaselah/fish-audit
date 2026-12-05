@@ -132,16 +132,25 @@ function renderSupplementFamily(detail, revision) {
   const parent = detail.supplement_of;
   const children = detail.supplements || [];
   const returned = detail.decisions.some(d=>d.rev===detail.rev && d.decision==='return') && (!revision || revision===detail.rev);
+  const employee=detail.can_review===false && !!detail.payment_request;
+  const returnKeys=['return_rev','return_basis','return_signoff','return_expense'];
+  const params=Team.route().params,locate=employee && returnKeys.some(key=>params.has(key));
   panel.replaceChildren();
-  panel.hidden = !(parent || children.length || returned);
+  panel.hidden = !(parent || children.length || returned || locate);
   if (panel.hidden) return;
   const header=box('panel-head',el('h2','补件往来'));
-  if (returned) header.append(action('提交补件',()=>openIntake(detail),'button'));
+  if (returned && (!employee || !children.some(child=>child.parent_rev===detail.rev)))
+    header.append(action('提交补件',()=>openIntake(detail),'button'));
   panel.append(header);
   const decision=returned && detail.decisions.find(d=>d.rev===detail.rev && d.decision==='return');
+  if(employee && decision && !decision.return_target && !decision.return_items?.length)
+    panel.append(el('p',decision.note,'return-whole-note'));
   if(decision?.return_target) panel.append(returnedExpense(detail.id,decision.rev,decision.return_target));
   if(decision?.return_items) panel.append(returnedItems(detail.id,decision.rev,decision.return_items));
-  if (parent) panel.append(Team.paperLink('退回底稿 · '+parent.title+' · R'+parent.rev,parent.id,'source-jump',new URLSearchParams({rev:parent.rev})));
+  if (parent) {
+    const original=new URLSearchParams(employee?{return_rev:parent.rev,return_basis:parent.parent_hash,return_signoff:parent.signoff_hash}:{rev:parent.rev});
+    panel.append(Team.paperLink('退回底稿 · '+parent.title+' · R'+parent.rev,parent.id,'source-jump',original));
+  }
   if(parent?.point_replies?.length && detail.submitted_questions?.length) panel.append(PaymentReturnPoints.submitted(detail));
   if(detail.submitted_allocations?.length) {
     const receipt=el('details','','return-target');receipt.dataset.submittedAllocations='';
@@ -153,8 +162,28 @@ function renderSupplementFamily(detail, revision) {
     const target=detail.submitted_mail_question,reply=parent.point_replies?.find(r=>r.entry===target.mail_entry);
     panel.append(PaymentMailLines.withReply(parent.id,parent.rev,target,reply,detail.documents,detail.id,null));
   }
-  for (const child of children) panel.append(box('panel-head',
-    Team.paperLink(child.title,child.id,'source-jump'),tag(child.status)));
+  for (const child of children) {
+    const badge=caseStatus(child);
+    if(employee) badge.textContent=employeePaymentStatus(child) || statusName(child.status);
+    const a=Team.paperLink(child.title,child.id,'source-jump');a.dataset.supplementChild=child.id;
+    panel.append(box('panel-head',a,badge));
+  }
+  if(locate) {
+    const expense=params.get('return_expense');
+    const valid=decision && decision.return_basis && String(decision.rev)===params.get('return_rev') && decision.return_basis===params.get('return_basis')
+      && decision.return_signoff===params.get('return_signoff')
+      && [...params.keys()].every(k=>returnKeys.includes(k) && params.getAll(k).length===1);
+    const target=valid && (expense===null?header:[...panel.querySelectorAll('[data-return-member],[data-return-expense]')]
+      .find(node=>(node.dataset.returnMember || node.dataset.returnExpense)===expense));
+    const located=target || el('p','该链接与本单签收的退回要求不符。请从付款补件列表重新打开。','return-location-error');
+    if(target) target.dataset.locatedReturn=expense || 'whole';
+    else {located.setAttribute('role','status');panel.prepend(located);}
+    if(state.openedCitation!==location.hash) {
+      state.openedCitation=location.hash;
+      located.tabIndex=-1;
+      requestAnimationFrame(()=>{if(located.isConnected) {located.focus({preventScroll:true});located.scrollIntoView({block:'center'});}});
+    }
+  }
 }
 
 function returnedExpense(caseId,rev,target,editable=false) {
