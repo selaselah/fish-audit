@@ -2152,10 +2152,11 @@ function canReviewCurrentPaper() {
   return state.detail?.status==='ready' && state.detail.rev===state.bundle?.rev &&
     (!Team.current || ['admin','auditor'].includes(Team.current.role));
 }
-function draftSupplement(note,finding=null,entry=null,answerBundle=null) {
+function draftSupplement(note,finding=null,entry=null,answerBundle=null,allocation=null) {
   if (!canReviewCurrentPaper() || answerBundle && state.bundle!==answerBundle) return;
   const owner=finding && PaymentInspection.findingExpense(state.bundle,finding);
-  const item=answerBundle && owner && !entry?{finding:finding.id,expense:owner.fee.key}:null;
+  const key=allocation || owner?.fee.key;
+  const item=answerBundle && key && !entry?{finding:finding.id,expense:key}:null;
   openReview(undefined,false,item);
   if(!item && owner && (['F13','F14','F17'].includes(finding.rule) || state.bundle.expense_review?.allocation_returns && ['F08','F09'].includes(finding.rule))) {
     state.review.returnTarget={basis:state.bundle.sha256,finding:finding.id,expense:owner.fee.key,...(entry?{entry:entry.seq}:{})};
@@ -2413,7 +2414,7 @@ $('#review-form').addEventListener('submit', async event => {
       for (const input of $('#review-visibility').querySelectorAll('select')) if (input.value) visibility[input.dataset.reference]=input.value;
     const picker=pending.returnPicker;
     const target=pending.returnTarget || (picker?.selected.size ?
-      {kind:'expense_items',basis:picker.basis,findings:[...picker.selected]}:null);
+      {kind:'expense_items',basis:picker.basis,findings:picker.findings()}:null);
     await post(Team.cases() + '/' + pending.id + (pending.facts ? '/attest' : '/signoff'), {rev: pending.rev,
       reviewer: $('#reviewer').value, note: $('#review-note').value, decision,
       facts: pending.facts,...(decision==='return' && target?{return_target:target}:{}),

@@ -160,6 +160,8 @@ button.chat-metric[aria-pressed=true],button.chat-metric:enabled:hover { backgro
 .invoice-history-card > strong { font-size:.82rem; }
 .invoice-history-card .invoice-source { padding:6px 0 0; }
 .invoice-history-card .invoice-source blockquote { margin:6px 0; }
+.invoice-history-card > .text-button,.invoice-return-choices { margin-top:8px; }
+.invoice-return-choices .text-button { display:block; text-align:start; }
 .invoice-history-heading { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 8px; }
 .chat-severity { flex:none; font-size:.7rem; font-weight:600; color:var(--secondary); background:var(--soft); padding:2px 5px; border-radius:4px; }
 .chat-severity.risk { background:var(--attention-soft); color:var(--attention); }

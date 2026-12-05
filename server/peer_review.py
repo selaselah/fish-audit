@@ -50,7 +50,7 @@ def review_record(source_bytes, first, second, findings, return_items=()):
 
 def verify_review(report, source_bytes, first, second):
     saved = report["peer_review"]
-    keys = [item["finding"] for item in saved.get("return_items", [])]
+    keys = [peer_payment_returns.selector(item) for item in saved.get("return_items", [])]
     items = peer_payment_returns.select(json.loads(source_bytes), saved["findings"], keys) if keys else []
     if (canonical(review_record(source_bytes, first, second, saved["findings"], items)) != canonical(saved)
             or canonical(json.loads(source_bytes)) != canonical({key: value for key, value in report.items() if key != "peer_review"})):

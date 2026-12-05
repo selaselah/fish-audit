@@ -68,7 +68,8 @@ def allocation_followups(report, paper, rev):
                     prefix={"F08":"expense-item","F09":"expense-item","F13":"delivery-scope","F14":"fee-acceptance","F17":"payment-roster"}[old["rule"]]
                     ref=f'{prefix}/{s["doc"]}/p{s["page"]}/l{s["line"]}'
                 source=payment_signed_report.source_link(path,version,finding,{**s,"ref":ref,"expense":key,"payrow":key.split("/")[2]})
-                links.append({"label":f'{label} · {s["name"]} · 第 {s["page"]} 页第 {s["line"]} 行',"url":source["url"]})
+                position = f'第 {s["page"]} 页' + (f'第 {s["line"]} 行' if s.get("line") else "")
+                links.append({"label":f'{label} · {s["name"]} · {position}',"url":source["url"]})
             else:
                 links.append({"label":f'{label} · {finding}',"url":path+"?"+urlencode({"rev":version,"payrow":key.split("/")[2],"walktab":"report","finding":finding})})
         group["checks"].append({"rule":old["rule"],"status":STATUS.get(change.get("status"),"未出具对应检查"),"links":links})
@@ -305,8 +306,10 @@ def decision_basis(sign,currency):
             lines.extend([f'费用 {item["expense_line"]} · {literal(item["description"])} · {literal(item["payee"])} · {literal(item["amount"])} {currency}',
                           "",literal(item["requirement"])+" "+check_link(item["check"]),""])
             for source in item["sources"]:
-                lines.extend([f'[{literal(source["name"])} · 第 {source["page"]} 页第 {source["line"]} 行]({source["url"]})', "",
-                              literal(source["quote"]), ""])
+                position = f'第 {source["page"]} 页' + (f'第 {source["line"]} 行' if source.get("line") else "")
+                lines.extend([f'[{literal(source["name"])} · {position}]({source["url"]})', ""])
+                if source.get("quote"):
+                    lines.extend([literal(source["quote"]), ""])
     return lines
 
 

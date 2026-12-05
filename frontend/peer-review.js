@@ -88,6 +88,7 @@ const PeerReview = {
       draft.loading=true;host.replaceChildren(el('p','正在核对可随退回发送的费用依据…','small'));
       try {
         draft.items=await loadReturnItems(draft.id,draft.rev,draft.basis,true);
+        for(const item of draft.items) if(item.rule==='I02') draft.omitted.add(returnItemKey(item));
       } catch(error) {
         if(this.returnDraft===draft) host.replaceChildren(el('p',error.message,'note'),
           action('重新读取',()=>this.returnItems(),'text-button'),action('只发送整单意见',()=>{
@@ -117,7 +118,7 @@ const PeerReview = {
       const shared={};
       if(decision==='return' && draft) {
         if(!draft.items) {error.textContent='请在补件事项读取后核对要发给提单人的内容。';return;}
-        shared.return_findings=draft.items.filter(item=>findings.includes(item.finding) && !draft.omitted.has(item.finding)).map(item=>item.finding);
+        shared.return_findings=draft.items.filter(item=>findings.includes(item.finding) && !draft.omitted.has(returnItemKey(item))).map(returnItemSelector);
       }
       const submit = $('#peer-submit'); submit.disabled = true;
       try {

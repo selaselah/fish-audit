@@ -100,7 +100,8 @@ const workbookRoster=(itemized || itemizedTeam) && process.argv.includes('--work
 const batchChat=(itemized || itemizedTeam) && process.argv.includes('--batch-chat-scope');
 const sharedInvoice=(itemized || itemizedTeam) && process.argv.includes('--shared-invoice');
 const priorInvoice=(itemized || itemizedTeam) && process.argv.includes('--prior-invoice');
-const chatReturnArgs=sharedInvoice && process.argv.includes('--balanced')?['--balanced']:batchChat && process.argv.includes('--chat-return')?['--chat-return']:[];
+const chatReturnArgs=priorInvoice && process.argv.includes('--invoice-return')?['--invoice-return']:
+  sharedInvoice && process.argv.includes('--balanced')?['--balanced']:batchChat && process.argv.includes('--chat-return')?['--chat-return']:[];
 const batchFields=priorInvoice || sharedInvoice || batchChat || (itemized || itemizedTeam) && process.argv.includes('--batch-field-history');
 const acceptanceIdentity=(itemized || itemizedTeam) && process.argv.includes('--acceptance-identity');
 const supplierAcceptance=acceptanceIdentity || (itemized || itemizedTeam) && process.argv.includes('--supplier-acceptance');

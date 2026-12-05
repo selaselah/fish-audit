@@ -326,5 +326,6 @@ def hierarchy(report, rows):
     version=report.get("policy",{}).get("version","")
     return {"groups":groups,"expense_lines":lines,"payment_type":payment_batch.payment_type(request["recipients"]),
             "allocation_returns":payment_batch.allocation_returns(request,version),
+            "invoice_returns":version >= payment_batch.INVOICE_RETURN_SINCE,
             "approval_holds":payment_batch.approval_holds(request,findings.values(),version),
             "common":[k for k in findings if k not in assigned and findings[k]["rule"]!="F16"]}

@@ -309,19 +309,26 @@ def create_app(store, worker):
             if expected!=checksum or row["sha256"]!=snapshot["document_sha256"]:
                 raise CaseError("当前原件或页图的摘要与质检执行时不符。",409)
             return
-        if "return_item" in request.args:
+        if request.args.keys() & {"return_item", "return_expense", "return_ref"}:
             args=request.args
-            if (set(args)!={"return_rev","return_line","return_item"} or any(len(args.getlist(k))!=1 for k in args)
+            scoped = set(args) == {"return_rev", "return_item", "return_expense", "return_ref"}
+            legacy = set(args) == {"return_rev","return_line","return_item"}
+            if (not (scoped or legacy) or any(len(args.getlist(k)) != 1 for k in args)
                     or not payment_review_sources.FINDING.fullmatch(args["return_item"])
-                    or any(not re.fullmatch(r"[1-9][0-9]{0,8}",args[k]) for k in ("return_rev","return_line"))):
+                    or not re.fullmatch(r"[1-9][0-9]{0,8}",args["return_rev"])
+                    or scoped and (not payment_review_sources.EXPENSE.fullmatch(args["return_expense"])
+                                   or not payment_review_sources.REF.fullmatch(args["return_ref"]))
+                    or legacy and not re.fullmatch(r"[1-9][0-9]{0,8}",args["return_line"])):
                 raise CaseError("请选择复核退回时指定的费用和原文位置。",400)
             with store.connect() as db:
                 db.execute("BEGIN")
                 raw,signed=store.signed_version(db,case_id,int(args["return_rev"]))
                 report=json.loads(raw)
                 items=peer_payment_returns.signed_items(report,signed)
-                selected=[s for item in items if item["finding"]==args["return_item"] for s in item["sources"]
-                          if f"{s['doc']}/p{s['page']}"==node_id and s["line"]==int(args["return_line"]) and s["page_sha256"]==checksum]
+                selected=[s for item in items if item["finding"] == args["return_item"]
+                          and (item["rule"] == "I02" and item["expense"] == args["return_expense"] if scoped else item["rule"] != "I02")
+                          for s in item["sources"] if f"{s['doc']}/p{s['page']}" == node_id and s["page_sha256"] == checksum
+                          and (s["ref"] == args["return_ref"] if scoped else s.get("line") == int(args["return_line"]))]
                 if not selected:
                     raise CaseError("该签收补件事项没有引用这处原文。",404)
                 payment_review_sources.verify_files(db,store.files/case_id,case_id,report["graph"],selected)

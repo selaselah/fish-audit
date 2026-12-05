@@ -78,11 +78,15 @@ F15「随附邮件的付款说明」按每封邮件出具人工核验事项。�
 
 ### 初核直接退回多笔费用或分配
 
-财务从单头或审核对话起草整单退回时，使用 `GET /api/cases/{id}/reports/{rev}/return-items?basis={sha256}` 读取本版可发给提单人的事项。适用规则为 F08、F09、F10、F12、F13、F14、F17，每项须能对应到一笔费用分配。票面金额和差额须有唯一可核对的项目行。读取其他版次的摘要返回 409。从对话进入时，页面校验提问所指的费用分配和检查编号，预选这项及本版已阻止签收的可发送事项。财务确认最终选择后才发出签收请求。
+财务从单头或审核对话起草整单退回时，使用 `GET /api/cases/{id}/reports/{rev}/return-items?basis={sha256}` 读取本版可发给提单人的事项。F08、F09、F10、F12、F13、F14、F17 的每项须能对应到一笔费用分配。票面金额和差额须有唯一可核对的项目行。读取其他版次的摘要返回 409。从对话进入时，页面校验提问所指的费用分配和检查编号，预选这项及本版已阻止签收的可发送事项。财务确认最终选择后才发出签收请求。
 
-在 `POST /api/cases/{id}/signoff` 中提交 `decision=return`、退回原因，以及 `return_target={"kind":"expense_items","basis":"…","findings":["…","…"]}`。所选编号须非空、互异且属于本版候选事项。服务端从底稿重建补件要求，校验原件、页图和所引文字，随后一并保存签收及处理记录摘要。只发送整单意见时省略 `return_target`。原有按单项费用、验收选区或邮件原行退回的请求格式仍适用。
+在 `POST /api/cases/{id}/signoff` 中提交 `decision=return`、退回原因，以及 `return_target={"kind":"expense_items","basis":"…","findings":[…]}`。所选事项须非空、互异且属于本版候选。F 类事项用检查编号字符串。服务端从底稿重建补件要求，校验原件、页图和所引文字，随后一并保存签收及处理记录摘要。只发送整单意见时省略 `return_target`。原有按单项费用、验收选区或邮件原行退回的请求格式仍适用。
+
+从 `2026.12.05.11` 起，I02 与前案的发票标识相同或仍待核实，且 F08 已将本次发票对应到具体分配时，每笔分配单独列为候选。同一检查可以选一笔或多笔。每笔传入 `{"finding":"I02-27","expense":"payment/expense/2/2"}`。从右侧同票卡起草时，仅预选点名的分配。若属同号异代码且已排除，该分配没有此项退回候选。
 
 员工自己的付款详情在 `decisions[].return_items` 返回签收时选中的事项，每项包含费用序号、收款人、分配金额、账号尾号及已有的原件行。员工用 `return_rev`、`return_item`、`return_line` 打开该项所引的原页。补件底稿的 `supplement.return_items_followup` 按原来的每笔分配、每条规则返回新旧依据。相同费用和收款信息存在歧义时，匹配状态为 `ambiguous`，需要财务核实。两项费用即使引用同一规则，也分别保留结果。
+
+I02 的员工原页使用 `return_rev`、`return_item`、`return_expense`、`return_ref` 四项参数。服务端核对所属员工、签收版本、分配、原文引用与文件摘要。票号来自本单上传材料，另附该分配对应的票面项目行。对于已由财务核图确认的照片，原页引用可只到页，此时省略 `line` 和 `quote`。原始签收与补件后新出具的同票结果分别保留。
 
 从 `2026.12.05.09` 起，员工在补件时可以指定哪笔新分配对应原退回项。读取已签收决定的 `rev` 和 `return_basis`，在本次 `payment_request` 中提交可选的 `allocation_links`。
 
@@ -1014,9 +1018,9 @@ curl -F 'title=本月采购验收' -F 'files=@合同.docx' -F 'files=@发票.pdf
 
 成功返回 HTTP 200 和复核签收版 `rev`。相同签收请求重试可取回同一版本，另一人已签收、摘要变化或付款依据过期返回 409。首次转交版仍可按原版本号访问。新版本 `peer_review` 记录两次签收与所据发现，证据包的 `review/source-report.json` 保存当时的原始字节，`review/referral.json` 保存转交记录。旧版已提交复核的任务升级后进入待复核队列，`origin=migration` 表示在升级时建立了两项摘要。
 
-财务在 `GET /api/cases/{id}/reports/{rev}/peer-return-items?basis={report_hash}` 预览可发给提单人的事项。每项关联一条费用下的一笔收款分配，包含补件要求和本案所引原件位置。范围涵盖 F08、F09、F10、F12、F13、F14、F17 的待处理发现。没有可确认的原行时，`sources` 为空。
+财务在 `GET /api/cases/{id}/reports/{rev}/peer-return-items?basis={report_hash}` 预览可发给提单人的事项。每项关联一条费用下的一笔收款分配，包含补件要求和本案所引原件位置。适用范围与同版本初核退回一致。没有可引用的原件位置时，`sources` 为空。
 
-退回时可在 `POST …/peer-review` 提交 `return_findings`，它是 `findings` 中明确发给员工的事项编号。服务端按转交底稿重建费用、收款人、金额、材料要求和原文，在同一事务内保存复核签收版及清单摘要。带清单的签收版使用 `peer-review-v2`。省略该字段或提交空数组时，员工收到整单意见。历史签收继续保留原格式。
+退回时可在 `POST …/peer-review` 提交 `return_findings`，指定复核人选给员工的事项。F 类传检查编号，I02 逐笔传 `{finding, expense}`。复核人已核对的 `findings` 始终是互异的检查编号，须包含每个选中事项的编号。服务端按转交底稿重建费用、收款人、金额、材料要求和原文，在同一事务内保存复核签收版及清单摘要。带清单的签收版使用 `peer-review-v2`。省略该字段或提交空数组时，员工收到整单意见。历史签收继续保留原格式。
 
 员工在自己的付款详情中读取 `decisions[].return_items`。所引页图使用 `documents/{doc}/pages/{page}?return_rev={签收版}&return_item={发现编号}&return_line={物理行号}`。补件底稿的 `supplement.peer_return_followup` 含转交版次及各项的新旧依据。无法唯一对应的分配标记为 `unmatched` 或 `ambiguous`，新底稿缺少对应检查时标记为 `unchecked`。
 

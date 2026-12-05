@@ -164,7 +164,7 @@ def verify_target(report,basis,signoff):
     if "return_target" in signoff:
         target=signoff["return_target"]
         if isinstance(target,dict) and target.get("kind")==peer_payment_returns.ITEMS:
-            point={"kind":target["kind"],"basis":target["basis"],"findings":[i["finding"] for i in target["items"]]}
+            point={"kind":target["kind"],"basis":target["basis"],"findings":[peer_payment_returns.selector(i) for i in target["items"]]}
             if signoff["decision"]!="return" or return_target(report,basis,point)!=target:
                 raise ValueError("退回的费用事项或所引原文与签收底稿不符。")
             return
@@ -347,7 +347,7 @@ def compare_return_items(current,previous,items,declared=None):
                 expense=new[0]
         if expense:
             matches=found.get((expense,item["rule"]),[])
-            check=matches[-1] if matches and (not link or len(matches)==1) else None
+            check=matches[-1] if matches and (len(matches)==1 or not link and item["rule"]!="I02") else None
             change.update(expense=expense,state="matched" if check else "unchecked")
             if check:
                 payrow=expense.split("/")[2]

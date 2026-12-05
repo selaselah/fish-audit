@@ -60,6 +60,9 @@ if batch_fields or supplier_acceptance:
             current_request, receipts = sample(CODES[1])
             past_request, past_files = sample(CODES[0])
             receipts += [("前案" + name, raw, reading, kind, targets) for name, raw, reading, kind, targets in past_files]
+            if "--invoice-return" in sys.argv:
+                from test_payment_invoice_returns import equipment_invoice, NEW_NUMBER
+                receipts.append(equipment_invoice())
         if chat_mismatch and "--chat-return" in sys.argv:
             from test_payment_delivery_scope import contract
             name,raw,reading,kind,targets=materials(misread=False)[1]
@@ -261,10 +264,11 @@ if batch_fields:
         from prior_invoice_fixture import signed_parent
         (directory/"release-allocations").touch()
         prior = signed_parent(store, worker, prefix, review_headers, client, admin if team else app.test_client(),
-                              admin_headers if team else {}, past_request, past_files)
+                              admin_headers if team else {}, past_request, past_files, approve=team and "--invoice-return" in sys.argv)
         if team:
             register("expense-outside","外部演练财务")
-        print(json.dumps({"workspace":workspace, "request":current_request, "files":split_files[:2], "prior":prior}))
+        correction = {"replacement": split_files[-1], "number": NEW_NUMBER} if "--invoice-return" in sys.argv else {}
+        print(json.dumps({"workspace":workspace, "request":current_request, "files":split_files[:2], "prior":prior, **correction}))
         raise SystemExit
     if shared_invoice:
         service,extra=request["expense_lines"][1:]

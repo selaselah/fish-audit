@@ -47,6 +47,31 @@ const PaymentChatScope=(()=>{
     button.setAttribute('aria-label','拟整单退回补件 · '+owner.fee.description+' · '+owner.group.name);
     return button;
   }
+  function invoiceReturn(ctx,finding,place) {
+    if(!ctx.bundle.expense_review?.invoice_returns || state.bundle!==ctx.bundle || !canReviewCurrentPaper() ||
+       !finding.invoice_lookup?.candidates.some(c=>c.comparison==='same' || c.comparison==='uncertain')) return null;
+    if(place===undefined) {
+      const key=ctx.queue?.source?.expense || ctx.queue?.expense || PaymentRows.documentScope()?.member || PaymentRows.line()?.key;
+      place=locate(ctx.bundle,key);
+    }
+    const parts=finding.evidence.filter(ref=>ref.startsWith('payment/expense/')).map(ref=>locate(ctx.bundle,ref)).filter(p=>{
+      if(!p?.part || place?.part && place.part.key!==p.part.key || place?.line && place.line.key!==p.line.key) return false;
+      if(place?.doc) return ctx.bundle.report.findings.some(f=>f.rule==='F08' && f.status==='ok' && f.evidence.includes(p.part.key) &&
+        finding.invoice_lookup.number?.facts.some(id=>f.evidence.includes(id) && ctx.index.facts.get(id)?.doc===place.doc.id));
+      return place || !ctx.row || p.part.row===ctx.row.key;
+    });
+    if(!parts.length) return null;
+    const actions=parts.map(({part,line})=>{
+      const label=line.description+' · '+part.name+' · '+money(part.amount);
+      const button=action(parts.length===1?'将这笔列入补件':label,()=>draftSupplement('',finding,null,ctx.bundle,part.key),'text-button');
+      button.dataset.invoiceReturn=part.key;button.setAttribute('aria-label','拟整单退回补件 · '+label);
+      return button;
+    });
+    if(actions.length===1) return actions[0];
+    const list=el('details','','invoice-return-choices');
+    list.append(el('summary','选择需补件的分配 · '+actions.length+' 笔'),...actions);
+    return list;
+  }
   function sharedAnswer(ctx,finding,place) {
     const panel=PaymentExpenses.sharedInvoice(ctx,finding,place.part?.key || null);
     if(panel) {
@@ -120,5 +145,5 @@ const PaymentChatScope=(()=>{
     }
     return card;
   }
-  return {locate,sync,selected,card,returnButton,sharedAnswer};
+  return {locate,sync,selected,card,returnButton,invoiceReturn,sharedAnswer};
 })();

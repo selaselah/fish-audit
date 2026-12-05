@@ -189,20 +189,23 @@ function returnSourceLabel(s) {
     return (field==='contract_id'?'合同号':'供应方')+'待核 · 表内 '+printed+' · 申报 '+declared;
   }
   return {expense_line:'票面项目',expense_header:'金额表头'}[s.kind] ||
-    {roster_row:'清单具名行',roster_header:'清单金额表头',subject:'本项验收明细',identity_row:'验收归属待核原行',table_header:'对应表头',table_issue:'待核表头',table_opinion:'整体验收意见'}[s.section];
+    {invoice_number:'本次发票号码',roster_row:'清单具名行',roster_header:'清单金额表头',subject:'本项验收明细',identity_row:'验收归属待核原行',table_header:'对应表头',table_issue:'待核表头',table_opinion:'整体验收意见'}[s.section];
 }
-function returnedSource(caseId,rev,s,finding) {
+function returnedSource(caseId,rev,s,finding,expense) {
   const label=returnSourceLabel(s);
-  const position=PaymentDeliveryScope.cellLocation(s) || '第 '+s.page+' 页第 '+s.line+' 行';
+  const position=PaymentDeliveryScope.cellLocation(s) || '第 '+s.page+' 页'+(s.line?'第 '+s.line+' 行':'');
   const title=[label,s.name,position].filter(Boolean).join(' · ');
   const details=el('details','','return-source'),summary=el('summary',title);
   details.append(summary);
   if(s.mail_source) details.append(PaymentMail.button(caseId,rev,s.mail_source));
-  details.append(el('blockquote',s.quote));
+  if(s.quote) details.append(el('blockquote',s.quote));
   details.addEventListener('toggle',()=>{
     if(!details.open || details.querySelector('figure')) return;
     const figure=el('figure','','return-source-image'),img=el('img');img.alt=s.name+'，'+position+'。';
-    const params=new URLSearchParams({return_rev:rev,return_line:s.line});
+    const params=new URLSearchParams({return_rev:rev});
+    if(expense) {
+      params.set('return_expense',expense);params.set('return_ref',s.ref);
+    } else params.set('return_line',s.line);
     if(finding) params.set('return_item',finding);
     img.src=Team.cases()+'/'+caseId+'/documents/'+s.doc+'/pages/'+s.page+'?'+params;
     img.onerror=()=>figure.replaceChildren(el('p','无法核对这版原页，请刷新后重试。'));
@@ -224,6 +227,13 @@ async function loadReturnItems(id,rev,basis,peer=false) {
   return data.items;
 }
 
+function returnItemKey(item) {
+  return item.rule==='I02'?item.finding+'@'+item.expense:item.finding;
+}
+function returnItemSelector(item) {
+  return item.rule==='I02'?{finding:item.finding,expense:item.expense}:item.finding;
+}
+
 function prepareReturnItems(review,bundle,initial=null) {
   const host=$('#review-return-items');host.replaceChildren();host.inert=false;
   if(review.facts || !bundle.expense_review?.expense_lines?.length) return;
@@ -231,7 +241,8 @@ function prepareReturnItems(review,bundle,initial=null) {
   const details=el('details','','initial-return-picker'),head=el('summary'),count=el('span','选择事项');
   const body=el('div');head.append(el('strong','发给提单人的补件事项'),count);details.append(head,body);host.append(details);
   let loaded=false,loading=false,shown=false,suggestedNote='',issuedItems;
-  const picker={selected,basis:bundle.sha256,ready:!holds.size && !initial,show() {
+  const picker={selected,basis:bundle.sha256,ready:!holds.size && !initial,
+    findings:()=>(issuedItems || []).filter(i=>selected.has(returnItemKey(i))).map(returnItemSelector),show() {
     if(!shown && (holds.size || initial)) {details.open=true;load();}
     shown=true;
   }};
@@ -254,7 +265,7 @@ function prepareReturnItems(review,bundle,initial=null) {
   }};
   function renderSelection(changed) {
     const expanded=body.querySelector('details[open]') || changed && !selected.has(changed);
-    const chosen=issuedItems.filter(i=>selected.has(i.finding)),others=issuedItems.filter(i=>!selected.has(i.finding));
+    const chosen=issuedItems.filter(i=>selected.has(returnItemKey(i))),others=issuedItems.filter(i=>!selected.has(returnItemKey(i)));
     body.replaceChildren();
     if(chosen.length) body.append(returnedItems(review.id,review.rev,chosen,choose,''));
     if(others.length) {
@@ -274,9 +285,13 @@ function prepareReturnItems(review,bundle,initial=null) {
       if(!details.isConnected) return;
       if(initial && !items.some(i=>i.finding===initial.finding && i.expense===initial.expense))
         throw Error('这版底稿的补件事项中无法定位提问所指的分配和检查。');
-      for(const item of items) if(holds.has(item.finding) || item.finding===initial?.finding) selected.add(item.finding);
+      issuedItems=items;
+      for(const item of items) {
+        const named=item.finding===initial?.finding && item.expense===initial?.expense;
+        if(named || !initial?.finding.startsWith('I02-') && holds.has(item.finding)) selected.add(returnItemKey(item));
+      }
       if(initial) {
-        issuedItems=items;renderSelection();
+        renderSelection();
       } else body.replaceChildren(items.length?returnedItems(review.id,review.rev,items,choose,'',selected.size?holds:null):
           el('p','本版没有可单独指定的费用事项，可在退回原因中说明需补的材料。','small'));
       loaded=picker.ready=true;updateCount();
@@ -308,15 +323,16 @@ function returnedItems(caseId,rev,items,choose=null,heading=choose?'随退回发
     }
     const row=el('div','','employee-return-check');row.dataset.returnFinding=item.finding;
     if(choose) {
-      const include=el('input');include.type='checkbox';include.value=item.finding;include.checked=choose.included(item.finding);
-      include.onchange=()=>choose.toggle(item.finding,include.checked);
+      const key=returnItemKey(item);
+      const include=el('input');include.type='checkbox';include.value=key;include.checked=choose.included(key);
+      include.onchange=()=>choose.toggle(key,include.checked);
       const label=el('label','','check-label');label.append(include,el('span',item.requirement));row.append(label);
       for(const s of item.sources) {
         row.append(returnItemLink(s,caseId,rev,item.expense,item.finding,true));
       }
     } else {
       row.append(el('strong',item.requirement));
-      for(const s of item.sources) row.append(returnedSource(caseId,rev,s,item.finding));
+      for(const s of item.sources) row.append(returnedSource(caseId,rev,s,item.finding,item.rule==='I02'?item.expense:null));
     }
     let extra=others.get(item.expense);
     if(required && !required.has(item.finding)) {
@@ -439,7 +455,9 @@ function returnItemsFollowup(report,rev,fee,line,row) {
       const extra=change.declaration && sources.length>1?el('details','','return-prior-note'):null;
       if(extra) extra.append(el('summary','其他原文 · '+(sources.length-1)+' 处'));
       for(const [i,s] of sources.entries()) {
-        (i && extra || group).append(el('blockquote',s.quote),returnItemLink(s,id,version,expense,finding));
+        const target=i && extra || group;
+        if(s.quote) target.append(el('blockquote',s.quote));
+        target.append(returnItemLink(s,id,version,expense,finding));
       }
       if(extra) group.append(extra);
       if(!sources.length) group.append(Team.paperLink('查看检查',id,'source-jump',new URLSearchParams({rev:version,walktab:'report',finding})));

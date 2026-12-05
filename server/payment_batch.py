@@ -8,6 +8,7 @@ RULE = ("费用行收款分配合计", "按分加总费用行下的各项收款�
 NODE_TYPES = {"payment_expense_line", "payment_allocation"}
 EDGE_TYPES = {"declares_expense", "splits_expense", "pays_recipient"}
 SINCE = "2026.12.04.11"
+INVOICE_RETURN_SINCE = "2026.12.05.11"
 
 
 def line_id(number):

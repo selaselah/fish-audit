@@ -188,7 +188,7 @@ const PaymentChat = (() => {
     item.append(link);
     return item;
   }
-  function citations(ctx,f) {
+  function citations(ctx,f,place) {
     const sources=[...submittedSources(ctx,f),...PaymentExpenses.ruleSources(ctx,f)];
     if(f.rule==='I02' && f.invoice_lookup?.candidates.length) {
       const candidates=f.invoice_lookup.candidates.flatMap(({id,comparison})=>{
@@ -205,6 +205,8 @@ const PaymentChat = (() => {
         const card=({row,comparison})=>signedInvoiceSource(row,comparison,true);
         history.append(card(candidates[0]));
         if(candidates.length>1) history.append(lazyFold('其余 '+(candidates.length-1)+' 处同号引文',()=>candidates.slice(1).map(card)));
+        const draft=PaymentChatScope.invoiceReturn(ctx,f,place);
+        if(draft) history.append(draft);
         sources.unshift(history);
       }
     }
@@ -721,10 +723,10 @@ const PaymentChat = (() => {
         }
         const check=box('chat-answer-check',findingLink(ctx,f));
         if(answer.shared?.[id]) check.prepend(el('small',answer.shared[id]));
-        if (answer.kind==='findings') check.append(el('p',f.detail),...citations(ctx,f));
+        if (answer.kind==='findings') check.append(el('p',f.detail),...citations(ctx,f,place));
         if (f.basis) check.append(ruleBasis(ctx,f,answer.kind==='basis'));
         if(place && (answer.kind==='basis' || ['F10','F12'].includes(f.rule))) {
-          const draft=PaymentChatScope.returnButton(ctx,f);
+          const draft=f.rule==='I02'?PaymentChatScope.invoiceReturn(ctx,f,place):PaymentChatScope.returnButton(ctx,f);
           if(draft) check.append(draft);
         }
         check.dataset.chatFinding=f.id;card.append(check);

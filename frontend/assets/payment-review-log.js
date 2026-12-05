@@ -22,6 +22,12 @@ const PaymentReviewLog=(()=>{
   }
   function sourceParams(s,rev,finding) {
     const p=new URLSearchParams({rev});
+    if(s.section==='invoice_number') {
+      if(s.kind==='field') p.set('fact',s.ref);
+      else {p.set('walkdoc',s.doc);p.set('walkpage',s.page);}
+      return p;
+    }
+    finding=s.source_finding || finding;
     if (s.payrow) p.set('payrow',s.payrow);
     if (s.kind==='period_line') {
       for(const [k,v] of Object.entries({period_finding:finding,walktab:'report',walkdoc:s.doc,walkpage:s.page,walkline:s.line})) p.set(k,v);

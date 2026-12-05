@@ -89,6 +89,10 @@ def sealed_journal(db,store,bundle,record):
 
 
 def source_link(paper,rev,finding,source):
+    if source.get("section") == "invoice_number":
+        location = {"fact": source["ref"]} if source["kind"] == "field" else {"walkdoc": source["doc"], "walkpage": source["page"]}
+        return {**source, "url": paper+"?"+urlencode({"rev": rev, **location})}
+    finding = source.get("source_finding", finding)
     if source.get("kind")==mail_citations.KIND:
         query=urlencode({"rev":rev,"mail_finding":finding,"mail_ref":source["ref"]})
         return {**source,"location":mail_citations.location(source),"url":paper+"?"+query}
