@@ -101,7 +101,7 @@ def check_context(value):
         patterns.update(case_id=r"[a-f0-9]{32}", tab=r"report|evidence|graph|activity|reviewlog", doc=r"d[0-9]{2,8}", payrow=payment_rows.ROW_KEY,
                         expense=EXPENSE_ID, expense_rule=EXPENSE_RULE,quality_tab=r"attention|rules|guidance",quality_fee=EXPENSE_ID,
                         recheck_basis=r"[a-f0-9]{64}",recheck_finding=payment_review_sources.FINDING,
-                        recheck_return=payment_review_sources.FINDING,recheck_origin=payment_review_sources.EXPENSE,
+                        recheck_return=payment_review_sources.FINDING,recheck_origin=payment_review_sources.EXPENSE,recheck_source=payment_supplement_review.SOURCE,
                         run=r"[1-9][0-9]{0,8}",run_event=r"[1-9][0-9]{0,15}",run_fee=EXPENSE_ID,
                         receipt_mark=r"[1-9][0-9]{0,15}",receipt_finding=r"F14-[1-9][0-9]{0,7}",receipt_fee=EXPENSE_ID,receipt_basis=r"[a-f0-9]{64}",
                         quality_report=r"[a-f0-9]{64}",report_section=r"report-(?:outcome|fees|rules|originals)",
@@ -651,8 +651,13 @@ def save_note(store, workspace, author, role, data, *, local_employee_owner=None
                 if context["recheck_basis"]!=issued["sha256"]:
                     raise CaseError("走查位置与本版补件底稿摘要不符。",409)
                 if "recheck_return" in context:
-                    if not payment_supplement_review.includes_return(issued["report"],context["recheck_return"],context["recheck_origin"],context.get("quality_fee")):
-                        raise CaseError("本版补件未载明这笔分配的原退回要求或所选对应关系。",404)
+                    source = context.get("recheck_source")
+                    place = payment_supplement_review.return_location(issued["report"],context["recheck_return"],context["recheck_origin"],context.get("quality_fee"),source)
+                    if place is None:
+                        raise CaseError("本版补件未载明所选退回要求、分配或原文引用。",404)
+                    if source:
+                        old, citation = place
+                        context["target"] = payment_supplement_review.source_label(issued["report"]["supplement"],issued["rev"],old,citation,source.split('.')[0])
                 elif not payment_supplement_review.includes(issued["report"],context["recheck_finding"],context.get("quality_fee")):
                     raise CaseError("本版补件复核没有对应的其余异常检查。",404)
             if "report_signoff" in context:

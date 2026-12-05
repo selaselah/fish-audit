@@ -555,7 +555,7 @@ export function returnUrl(c, workspace) {
   const query = new URLSearchParams(knownParams(new URLSearchParams(c.params), [...caseKeys,'preview']));
   if (c.rev) query.set('rev', c.rev);
   if (c.rev && c.payrow) query.set('payrow',c.payrow);
-  for(const key of ['receipt_mark','receipt_fee','receipt_finding','receipt_basis','quality_tab','quality_fee','recheck_basis','recheck_finding','recheck_return','recheck_origin','quality_report','report_section','report_signoff','report_check','field_history','history_basis','history_scope',
+  for(const key of ['receipt_mark','receipt_fee','receipt_finding','receipt_basis','quality_tab','quality_fee','recheck_basis','recheck_finding','recheck_return','recheck_origin','recheck_source','quality_report','report_section','report_signoff','report_check','field_history','history_basis','history_scope',
     'invoice_finding','invoice_fee','invoice_basis','invoice_tab','transcript_doc','transcript_page','transcript_basis','transcript_at']) if(c[key]) query.set(key,c[key]);
   if (c.expense) query.set('expense',c.expense);
   if (c.expense_rule) query.set('expense_rule',c.expense_rule);

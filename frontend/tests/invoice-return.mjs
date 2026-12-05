@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {controls} from './payment-service-period.mjs';
 import {checkVisiblePageTools,inspect,openFeedback,size} from './review-screen.mjs';
 import {verifyArchive} from './payment-signoff-holds.mjs';
-import {checkOriginalLocations,revisitRequirement} from './return-requirement-location.mjs';
+import {checkOriginalLocations,revisitRequirement,revisitSource} from './return-requirement-location.mjs';
 
 const js=JSON.stringify;
 const q=s=>'document.querySelector('+js(s)+')';
@@ -223,6 +223,12 @@ export async function checkInvoiceReturn(ctx,fixture,first,{id,paper,api,app,sig
   await click(comparison+' > summary');await click(check+' > summary');
   const returnedContext=await revisitRequirement(ctx,{old:change.returned,current:change.expense,basis:fresh.sha256,
     originRev:follow.rev,facet:check+' > summary',negative:true});
+  const sourceRev=(follow.return_items_followup || follow.peer_return_followup).source_rev;
+  const sourceNotes=[];
+  for(const [token,edition,source] of [['previous.2',sourceRev,change.returned.sources[1]],['current.2',fresh.rev,change.sources[1]]])
+    sourceNotes.push(await revisitSource(ctx,{card:check,old:change.returned,current:change.expense,basis:fresh.sha256,token,source,edition,fromQuote:true}));
+  assert.notEqual(sourceNotes[0].href,sourceNotes[1].href);
+  await inspect(ctx,1440,check+' a[data-located-recheck-source]','replacement-invoice-source','nearest');
   const links=await evaluate('[...'+q(check)+'.querySelectorAll("a")].map(a=>a.href)');
   const oldLine=links.find(a=>a.includes(id) && new URL(a).searchParams.get('walkline')==='7');
   const newLine=links.find(a=>a.includes(child) && new URL(a).searchParams.get('walkline')==='6');
@@ -275,6 +281,7 @@ export async function checkInvoiceReturn(ctx,fixture,first,{id,paper,api,app,sig
     const response=await evaluate('post(Team.apiPath("/walkthrough"),{id:crypto.randomUUID().replaceAll("-",""),text:"核对这笔分配",context:'+js(feedback)+'}).then(()=>201,e=>e.status)');
     assert.equal(response,403);
     assert.equal(await evaluate('post(Team.apiPath("/walkthrough"),{id:crypto.randomUUID().replaceAll("-",""),text:"核对原要求",context:'+js(returnedContext)+'}).then(()=>201,e=>e.status)'),403);
+    assert.equal(await evaluate('post(Team.apiPath("/walkthrough"),{id:crypto.randomUUID().replaceAll("-",""),text:"核对本次引文",context:'+js(sourceNotes[1].saved)+'}).then(()=>201,e=>e.status)'),403);
   }
   await call('Page.navigate',{url:home+'?return_view=progress'});
   await wait(q(submitted)+'?.innerText.includes("付款审核通过")','signed human outcome on the employee home');

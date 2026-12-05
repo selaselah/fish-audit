@@ -117,6 +117,16 @@ export async function checkPaymentRoster(ctx,fixture,{app,workpaper,signedIn,upl
   const panel='#chat-inspection .peer-return-comparison';
   await click(panel+' > summary');await click(panel+' [data-return-comparison="'+bad.id+'"] > summary');
   await inspect(ctx,1440,panel,'roster-corrected-followup');
+  if(workbook) {
+    const {revisitSource}=await import('./return-requirement-location.mjs');
+    const card=panel+' [data-return-comparison="'+bad.id+'"]';
+    for(const [token,source] of [['previous.1',before],['current.1',after]]) {
+      const result=await revisitSource(ctx,{card,old:follow.returned,current:follow.expense,basis:corrected.sha256,token,source,edition:1,fromQuote:true});
+      await click(card+' a[data-located-recheck-source]');
+      await wait(q('#page-dialog')+'?.open && '+q('.located')+'?.textContent.includes('+js(source.worksheet.amount)+')','saved source opens the actual workbook cells');
+      await call('Page.navigate',{url:result.href});await wait(q(card+' a[data-located-recheck-source]')+'===document.activeElement','return to the same workbook citation');
+    }
+  }
   for(const f of corrected.report.findings.filter(f=>f.status!=='ok')) {
     const entry={key:crypto.randomUUID(),sha256:corrected.sha256,finding:f.id,expected:0,action:'review',note:'演练财务已对照资料核实此项。',reviewer:'演练财务'};
     await evaluate('post(Team.cases()+"/"+state.detail.id+"/reports/1/review-log",'+js(entry)+')');

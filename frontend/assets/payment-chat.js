@@ -1060,7 +1060,7 @@ const PaymentChat = (() => {
       if(recheck && !ctx.queue.invalid) {
         const id=params.get('recheck_finding');
         const head=params.has('recheck_return')?PaymentSupplementReview.revealRequirement(ctx.bundle,params):id && $('#chat-inspection [data-chat-finding="'+CSS.escape(id)+'"] > summary');
-        if(head) {head.focus({preventScroll:true});head.scrollIntoView({block:'nearest'});}
+        if(head) {head.focus({preventScroll:true});head.scrollIntoView({block:params.has('recheck_source')?'center':'nearest'});}
       }
     } else if(!scoped) ctx.presentedQuality=null;
     if(ctx.bundle) {

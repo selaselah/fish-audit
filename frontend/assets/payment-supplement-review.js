@@ -17,18 +17,31 @@ const PaymentSupplementReview=(()=>{
   }
 
   function isLocation(params) {
-    return ['recheck_basis','recheck_finding','recheck_return','recheck_origin'].some(k=>params.has(k));
+    return ['recheck_basis','recheck_finding','recheck_return','recheck_origin','recheck_source'].some(k=>params.has(k));
   }
 
   function rememberRequirement(event) {
     const element=event.target;
     if(!element.closest || element.closest('[data-walkthrough-ui]')) return;
-    readingRequirement=element.closest('#chat-inspection')?element.closest(requirementSelector):null;
+    const item=element.closest('#chat-inspection') && element.closest(requirementSelector);
+    readingRequirement=item?(element.closest('[data-recheck-source]') || item):null;
+  }
+
+  function matchesCheck(item,finding) {
+    return item.state==='matched' && finding && finding.rule===item.returned.rule && finding.status===item.status && finding.evidence.includes(item.expense);
+  }
+
+  function sourceAt(bundle,item,token) {
+    const match=/^(previous|current)\.([1-9][0-9]{0,4})$/.exec(token);
+    if(!match) return null;
+    if(match[1]==='previous') return item.returned.sources?.[Number(match[2])-1];
+    const finding=bundle.report.findings.find(f=>f.id===item.finding);
+    return matchesCheck(item,finding)?item.sources?.[Number(match[2])-1]:null;
   }
 
   function feedback(bundle,owner,element) {
     if(!bundle || owner && owner.id!=='payment-chat-drawer') return null;
-    const node=element?element.closest(requirementSelector):readingRequirement;
+    const selected=element || readingRequirement,node=selected?.closest(requirementSelector);
     const section=node?.closest('#chat-inspection');
     if(!node?.isConnected || !node.getClientRects().length || section?.querySelector('.quality-recheck')?.dataset.recheckBasis!==bundle.sha256) return null;
     const prior=bundle.report.supplement,card=node.matches('[data-return-comparison]');
@@ -39,23 +52,39 @@ const PaymentSupplementReview=(()=>{
     if(!item) return null;
     const old=item.returned,key=['matched','unchecked'].includes(item.state)?item.expense:null;
     const row=key && PaymentInspection.expense(bundle,key)?.group.row;
-    return {quality_tab:'rules',recheck_basis:bundle.sha256,recheck_return:id,recheck_origin:origin,
-      ...(row?{payrow:row,quality_fee:key}:{}),target:'原退回 R'+prior.rev+' · '+old.description+' · '+money(old.amount)+' · '+old.payee+' · '+id};
+    const context={quality_tab:'rules',recheck_basis:bundle.sha256,recheck_return:id,recheck_origin:origin,...(row?{payrow:row,quality_fee:key}:{}),
+      target:'原退回 R'+prior.rev+' · '+old.description+' · '+money(old.amount)+' · '+old.payee+' · '+id};
+    const token=selected.closest('[data-recheck-source]')?.dataset.recheckSource;
+    if(token) {
+      const source=sourceAt(bundle,item,token);
+      if(!source) return null;
+      context.recheck_source=token;
+      const previous=token.startsWith('previous.');
+      const edition=previous?(prior.return_items_followup || prior.peer_return_followup)?.source_rev || prior.rev:bundle.rev;
+      const where=PaymentDeliveryScope.cellLocation(source) || '第 '+source.page+' 页'+(source.line?'第 '+source.line+' 行':'');
+      context.target=old.description+' · '+money(old.amount)+' · '+(previous?'退回时':'本次')+' R'+edition+' · '+source.name+' · '+where;
+    }
+    return context;
   }
 
   function revealRequirement(bundle,params) {
     const section=$('#chat-inspection'),origin=CSS.escape(params.get('recheck_origin')),id=CSS.escape(params.get('recheck_return'));
     const item=section.querySelector('[data-return-member="'+origin+'"] [data-return-comparison="'+id+'"]');
+    let panel=item;
     if(item) {
       item.closest('.peer-return-comparison').open=true;item.open=true;
-      for(const sources of item.querySelectorAll('.return-version > details')) sources.open=true;
-      return item.querySelector(':scope > summary');
+    } else {
+      const old=bundle?.report.supplement?.expense_followup?.target;
+      if(!old || old.finding!==params.get('recheck_return') || old.expense!==params.get('recheck_origin')) return null;
+      panel=section.querySelector('[data-expense-followup]');
+      if(!panel) return null;
+      panel.tabIndex=-1;
     }
-    const old=bundle?.report.supplement?.expense_followup?.target;
-    if(!old || old.finding!==params.get('recheck_return') || old.expense!==params.get('recheck_origin')) return null;
-    const direct=section.querySelector('[data-expense-followup]');
-    if(direct) direct.tabIndex=-1;
-    return direct;
+    for(const sources of panel.querySelectorAll('.return-version > details')) sources.open=true;
+    if(!params.has('recheck_source')) return item?item.querySelector(':scope > summary'):panel;
+    const link=panel.querySelector('a[data-recheck-source="'+CSS.escape(params.get('recheck_source'))+'"]');
+    if(link) link.dataset.locatedRecheckSource='';
+    return link;
   }
 
   function inScope(key,{expense,line,row}) {
@@ -71,8 +100,7 @@ const PaymentSupplementReview=(()=>{
     const changes=[],counts={attention:0,unmapped:0,unchecked:0,ok:0},covered=new Map(),oldNumbers=new Set(),rules=new Set();
     for(const original of items) {
       const key=original.expense,issued=ctx.findings.get(original.finding);
-      const matched=original.state==='matched' && issued && issued.rule===original.returned.rule &&
-        issued.status===original.status && issued.evidence.includes(key);
+      const matched=matchesCheck(original,issued);
       if(matched) {
         if(!covered.has(issued.id)) covered.set(issued.id,new Set());
         covered.get(issued.id).add(key);
@@ -120,11 +148,13 @@ const PaymentSupplementReview=(()=>{
     const key=params.get('quality_fee'),row=params.get('payrow');
     const original=params.has('recheck_return') || params.has('recheck_origin');
     const keys=['rev','quality_tab','recheck_basis',...(original?['recheck_return','recheck_origin']:['recheck_finding']),...(key?['payrow','quality_fee']:[])];
+    if(original && params.has('recheck_source')) keys.push('recheck_source');
     if(params.size!==keys.length || keys.some(k=>params.getAll(k).length!==1) || params.get('quality_tab')!=='rules' ||
        params.get('rev')!==String(ctx.bundle.rev) || params.get('recheck_basis')!==ctx.bundle.sha256 || key && row!==key.split('/')[2]) return null;
     if(original) {
       const item=originalItem(ctx.bundle.report.supplement,params.get('recheck_return'),params.get('recheck_origin'));
-      if(!item || key && (!['matched','unchecked'].includes(item.state) || key!==item.expense || !PaymentInspection.expense(ctx.bundle,key,row))) return null;
+      if(!item || key && (!['matched','unchecked'].includes(item.state) || key!==item.expense || !PaymentInspection.expense(ctx.bundle,key,row)) ||
+         params.has('recheck_source') && !sourceAt(ctx.bundle,item,params.get('recheck_source'))) return null;
       return {expense:key};
     }
     const data=project(ctx,ctx.bundle.report.findings,{});

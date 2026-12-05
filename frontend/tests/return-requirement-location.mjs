@@ -5,6 +5,13 @@ import {checkVisiblePageTools,inspect,openFeedback,size} from './review-screen.m
 const js=JSON.stringify;
 const q=s=>'document.querySelector('+js(s)+')';
 
+async function openSaved(ctx,selector) {
+  const {click}=controls(ctx);
+  await openFeedback(ctx);await click('#walk-saved');
+  await ctx.wait(q(selector)+'?.getClientRects().length','saved walkthrough link');
+  const href=await ctx.evaluate(q(selector)+'.href');await click(selector);return href;
+}
+
 // Exercise the recorder and its saved link after finance has opened one original requirement.
 export async function revisitRequirement(ctx,{old,current,basis,originRev,facet,negative=false,pick=false}) {
   const {call,evaluate,wait}=ctx,{click,fill}=controls(ctx);
@@ -19,12 +26,7 @@ export async function revisitRequirement(ctx,{old,current,basis,originRev,facet,
   assert.equal(saved.quality_fee,current || undefined);assert.equal(saved.payrow,current?.split('/')[2]);
   assert.equal(saved.recheck_finding,undefined);
   const place='#walk-history a[href*="recheck_return='+old.finding+'"][href*="recheck_origin='+encodeURIComponent(old.expense)+'"]';
-  async function fromHistory() {
-    await openFeedback(ctx);await click('#walk-saved');
-    await wait(q(place)+'?.getClientRects().length','saved requirement link in walkthrough history');
-    const href=await evaluate(q(place)+'.href');await click(place);return href;
-  }
-  const href=await fromHistory();
+  const href=await openSaved(ctx,place);
   await wait(q(facet)+'===document.activeElement','history opens the correct signed requirement');
   await call('Page.reload',{ignoreCache:true});
   await wait(q(facet)+'===document.activeElement','refresh restores the signed requirement and its disclosure');
@@ -39,11 +41,36 @@ export async function revisitRequirement(ctx,{old,current,basis,originRev,facet,
     await wait(q(facet)+'===document.activeElement','valid original requirement reopens');
     if(facet.endsWith(' > summary')) {
       await click(facet);
-      await fromHistory();
+      await openSaved(ctx,place);
       await wait(q(facet)+'===document.activeElement && '+q(facet)+'.parentElement.open','history restores a closed requirement even at the same URL');
     }
   }
   return saved;
+}
+
+export async function revisitSource(ctx,{card,old,current,basis,token,source,edition,fromQuote=false}) {
+  const {call,evaluate,wait}=ctx,{click,fill}=controls(ctx);
+  const suffix='[data-recheck-source="'+token+'"]',link=card+' a'+suffix;
+  const original=await evaluate(q(link)+'.href');
+  await openFeedback(ctx);await wait(q('#walk-pick')+'?.disabled===false','recorder can select the citation');
+  await click('#walk-pick');await click(card+(fromQuote?' blockquote':' a')+suffix);
+  const side=token.startsWith('previous.')?'退回时':'本次';
+  await wait(q('#walk-location')+'?.textContent.includes('+js(side+' R'+edition)+') && '+q('#walk-location')+'.textContent.includes('+js(source.name)+')','recorder shows the original and edition');
+  const message='原文 '+old.expense+' '+old.finding+' '+token;
+  await fill('#walk-text',message);await click('#walk-save');await wait('!'+q('#walk-dialog')+'.open','citation feedback stored');
+  const saved=await evaluate('api(Team.apiPath("/walkthrough")).then(d=>d.notes.find(n=>n.text==='+js(message)+')?.context)');
+  assert.deepEqual([saved.recheck_source,saved.recheck_basis,saved.recheck_return,saved.recheck_origin,saved.quality_fee],
+    [token,basis,old.finding,old.expense,current || undefined]);
+  if(source.worksheet) {
+    assert.ok(saved.target.includes(source.worksheet.name) && saved.target.includes(source.worksheet.amount));
+  } else if(source.line) assert.ok(saved.target.includes('第 '+source.line+' 行'));
+  const history='#walk-history a[href*="recheck_return='+old.finding+'"][href*="recheck_origin='+encodeURIComponent(old.expense)+'"][href*="recheck_source='+token+'"]';
+  const href=await openSaved(ctx,history);
+  await wait(q(link)+'===document.activeElement && '+q(link)+'.hasAttribute("data-located-recheck-source")','feedback focuses the chosen edition and citation');
+  await call('Page.reload',{ignoreCache:true});await wait(q(link)+'===document.activeElement','source focus survives a fresh load');
+  assert.equal(await evaluate(q(link)+'.href'),original);
+  assert.equal(await evaluate('document.querySelectorAll("#chat-inspection [data-located-recheck-source]").length'),1);
+  return {href,saved};
 }
 
 export async function checkOriginalLocations(ctx,{id,first,hit,signedIn,app,workpaper,plain}) {
@@ -88,8 +115,13 @@ export async function checkOriginalLocations(ctx,{id,first,hit,signedIn,app,work
     assert.ok((await evaluate(q(cards[i]+' > summary')+'.getAttribute("aria-label")')).includes(row.returned.payee));
     const links=await evaluate('[...'+q(cards[i])+'.querySelectorAll("a")].map(a=>a.href)');
     for(const caseId of [id,child]) assert.ok(links.some(h=>h.includes(caseId) && new URL(h).searchParams.get('walkline')===String(i?7:6)));
+    const generic=await evaluate('import("/assets/walkthrough-context.js").then(m=>m.captureContext(null,'+q(cards[i]+' [data-same-return-rows] blockquote')+'))');
+    assert.equal(generic.recheck_return,hit.id);assert.equal(generic.recheck_source,undefined);
     if(width===390) await checkVisiblePageTools(ctx,'#payment-chat-drawer');
     await inspect(ctx,width,cards[i],'signed-requirement-location','nearest');
+    const token=i?'current.2':'previous.2';
+    await revisitSource(ctx,{card:cards[i],old:row.returned,current:row.expense,basis:bundle.sha256,token,edition:1,source:row.returned.sources[1]});
+    await inspect(ctx,width,cards[i]+' a[data-located-recheck-source]','return-source-location','nearest');
   }
   console.log('PASS · 同一原检查点名两笔分配，财务从两条意见分别回到 2,000 元和 800 元的两版原件');
 }

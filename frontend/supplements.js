@@ -375,6 +375,14 @@ function returnedItems(caseId,rev,items,choose=null,heading=choose?'随退回发
   return section;
 }
 
+function appendReturnSource(container,source,link,side,index) {
+  const token=side+'.'+(index+1);
+  if(source.quote) {
+    const quote=el('blockquote',source.quote);quote.dataset.recheckSource=token;container.append(quote);
+  }
+  link.dataset.recheckSource=token;container.append(link);
+}
+
 function expenseFollowup(report,rev) {
   const previous=report.supplement,change=previous?.expense_followup;
   if(!change) return null;
@@ -382,25 +390,32 @@ function expenseFollowup(report,rev) {
   const pane=el('section','','return-target');pane.dataset.expenseFollowup=change.state;
   pane.append(box('return-target-head',el('strong','退回费用 · '+old.description),el('small',old.payee)));
   if(change.declaration) pane.append(allocationDeclaration(change.declaration));
-  function check(label,id,version,expense,finding,sources) {
+  function check(side,label,id,version,expense,finding,sources) {
     const row=expense.split('/')[2];
-    const s=sources[0],prefix=({F08:'expense-item',F09:'expense-item',F13:'delivery-scope',F14:'fee-acceptance',F17:'payment-roster'})[old.rule];
-    const params=new URLSearchParams(s?{rev:version,payrow:row,expense,expense_rule:finding,walktab:'report',
-      walkdoc:s.doc,walkpage:s.page,walkline:s.line,walkraw:prefix+'/'+s.doc+'/p'+s.page+'/l'+s.line}:{rev:version,payrow:row,finding});
     const group=el('div','','return-version');
-    const a=Team.paperLink(s?s.name+' · '+(PaymentDeliveryScope.cellLocation(s) || '第 '+s.page+' 页第 '+s.line+' 行'):'查看检查',id,'source-jump',params);
-    a.setAttribute('aria-label',label+'，'+a.textContent);
-    a.dataset.followupFinding=finding;
     group.append(el('strong',label,'small'));
-    if(s) group.append(el('blockquote',s.quote));
-    group.append(a);
+    if(!sources.length) {
+      const a=Team.paperLink('查看检查',id,'source-jump',new URLSearchParams({rev:version,payrow:row,finding}));
+      a.setAttribute('aria-label',label+'，查看检查');a.dataset.followupFinding=finding;group.append(a);return group;
+    }
+    const extra=sources.length>1?el('details','','return-prior-note'):null;
+    if(extra) extra.append(el('summary','其他原文 · '+(sources.length-1)+' 处'));
+    const prefix=({F08:'expense-item',F09:'expense-item',F13:'delivery-scope',F14:'fee-acceptance',F17:'payment-roster'})[old.rule];
+    for(const [i,s] of sources.entries()) {
+      const ref=s.ref || prefix+'/'+s.doc+'/p'+s.page+'/l'+s.line;
+      const a=returnItemLink({...s,ref},id,version,expense,finding);
+      a.classList.add('source-jump');
+      a.setAttribute('aria-label',label+'，'+a.textContent);a.dataset.followupFinding=finding;
+      appendReturnSource(i?extra:group,s,a,side,i);
+    }
+    if(extra) group.append(extra);
     return group;
   }
-  pane.append(check('退回时 · R'+previous.rev,previous.parent,previous.rev,old.expense,old.finding,old.sources));
+  pane.append(check('previous','退回时 · R'+previous.rev,previous.parent,previous.rev,old.expense,old.finding,old.sources));
   const byPoint=!!(old.observations || previous.point_replies?.length);
   if(old.observation && !byPoint) pane.append(PaymentReceiptMarks.comparison(old.observation,previous.parent,previous.rev,old.basis));
   if(change.state==='matched') {
-    pane.append(check('本次 · '+statusName(change.status),report.case_id,rev,change.current.expense,change.finding,change.sources),el('p',change.detail,'small'));
+    pane.append(check('current','本次 · '+statusName(change.status),report.case_id,rev,change.current.expense,change.finding,change.sources),el('p',change.detail,'small'));
     if(old.observation && !byPoint && state.bundle?.report===report) {
       const marks=state.bundle.receipt_followup_marks || [];
       for(const entry of marks) pane.append(PaymentReceiptMarks.comparison(entry,report.case_id,state.bundle.review_log.rev,state.bundle.review_log.sha256));
@@ -479,14 +494,13 @@ function returnItemsFollowup(report,rev,items) {
       const requirement=el('details','','return-prior-note');requirement.append(el('summary','原退回要求'),el('p',item.requirement));card.append(requirement);
     } else card.append(el('p',item.requirement));
     group.append(card);
-    function citations(title,id,version,expense,finding,sources) {
+    function citations(side,title,id,version,expense,finding,sources) {
       const group=el('div','','return-version');group.append(el('b',title));
       const extra=change.declaration && sources.length>1?el('details','','return-prior-note'):null;
       if(extra) extra.append(el('summary','其他原文 · '+(sources.length-1)+' 处'));
       for(const [i,s] of sources.entries()) {
         const target=i && extra || group;
-        if(s.quote) target.append(el('blockquote',s.quote));
-        target.append(returnItemLink(s,id,version,expense,finding));
+        appendReturnSource(target,s,returnItemLink(s,id,version,expense,finding),side,i);
       }
       if(extra) group.append(extra);
       if(!sources.length) group.append(Team.paperLink('查看检查',id,'source-jump',new URLSearchParams({rev:version,walktab:'report',finding})));
@@ -497,6 +511,7 @@ function returnItemsFollowup(report,rev,items) {
       for(const [i,s] of item.sources.entries()) {
         const before=returnItemLink(s,prior.parent,follow.source_rev,item.expense,item.finding);
         const now=returnItemLink(change.sources[i],report.case_id,rev,change.expense,change.finding);
+        before.dataset.recheckSource='previous.'+(i+1);now.dataset.recheckSource='current.'+(i+1);
         shared.append(el('small',before.textContent),el('blockquote',s.quote));
         for(const [a,label] of [[before,'退回时原页'],[now,'本次原页']]) {
           a.setAttribute('aria-label',label+' · '+a.textContent);a.textContent=label;
@@ -505,8 +520,8 @@ function returnItemsFollowup(report,rev,items) {
       }
       card.append(shared);continue;
     }
-    card.append(citations('退回时 · R'+follow.source_rev+' 原文',prior.parent,follow.source_rev,item.expense,item.finding,item.sources));
-    if(change.state==='matched') card.append(citations('本次 · '+statusName(change.status),report.case_id,rev,change.expense,change.finding,change.sources));
+    card.append(citations('previous','退回时 · R'+follow.source_rev+' 原文',prior.parent,follow.source_rev,item.expense,item.finding,item.sources));
+    if(change.state==='matched') card.append(citations('current','本次 · '+statusName(change.status),report.case_id,rev,change.expense,change.finding,change.sources));
     else card.append(el('p',({unmatched:'两版费用或收款资料尚未对应，请人工核对。',ambiguous:'有多笔相同的费用分配，请人工对应。',unchecked:'已找到该笔分配，本版尚无对应检查。'})[change.state]));
   }
   return fold;

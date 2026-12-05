@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {controls} from './payment-service-period.mjs';
 import {checkVisiblePageTools,inspect,size} from './review-screen.mjs';
 import {verifyArchive} from './payment-signoff-holds.mjs';
-import {revisitRequirement} from './return-requirement-location.mjs';
+import {revisitRequirement,revisitSource} from './return-requirement-location.mjs';
 
 const js=JSON.stringify;
 const q=s=>'document.querySelector('+js(s)+')';
@@ -44,6 +44,12 @@ export async function checkUnresolvedInvoice(ctx,{variant,fresh,change,version,p
     const links=await evaluate('[...'+q(check)+'.querySelectorAll("a")].map(a=>a.href)');
     assert.ok(links.some(h=>h.includes(fresh.report.supplement.parent) && h.includes('walkline=7')));
     assert.ok(!links.some(h=>h.includes(fresh.report.case_id)));
+    const {href,saved}=await revisitSource(ctx,{card:check,old:change.returned,current:change.expense,basis:fresh.sha256,token:'previous.2',source:change.returned.sources[1],edition:1,fromQuote:true});
+    const invalid={...saved,recheck_source:'current.1'};
+    assert.equal(await evaluate('post(Team.apiPath("/walkthrough"),{id:crypto.randomUUID().replaceAll("-",""),text:"查看本版引文",context:'+js(invalid)+'}).then(()=>201,e=>e.status)'),404);
+    await call('Page.navigate',{url:href.replace('recheck_source=previous.2','recheck_source=current.1')});
+    await wait(q('#chat-inspection .inspection-empty')+'?.innerText.includes("补件复核")','missing current evidence is never replaced by a prior citation');
+    assert.equal(await evaluate(q('#chat-inspection a[data-located-recheck-source]')+'===null'),true);
   }
   await call('Page.navigate',{url:whole});await wait(q(group)+'?.dataset.recheckScope==="whole"','return to all current anomalies');
   if(!await evaluate(q('#payment-chat-drawer')+'.open')) await click('#payment-chat-open');

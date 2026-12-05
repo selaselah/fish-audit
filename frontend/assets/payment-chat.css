@@ -72,6 +72,7 @@ body:has(#case:not([hidden]) .combined) .header-inner { padding-inline:0; }
 .recheck-finding-name strong {font-size:.82rem;font-variant-numeric:tabular-nums;font-weight:600}
 .recheck-more:not([hidden]) {border-top:1px solid var(--line)}
 .recheck-more .recheck-finding + .recheck-finding {border-top:1px solid var(--line)}
+#chat-inspection a[data-located-recheck-source] {outline:2px solid var(--focus);outline-offset:2px;border-radius:2px}
 @media(max-width:620px) {.quality-recheck :is(button,summary,.recheck-heading a,.recheck-finding) {min-height:44px;align-content:center}}
 .quality-guidance {margin-block:3px 8px}
 .quality-guide {border-bottom:1px solid var(--line)}

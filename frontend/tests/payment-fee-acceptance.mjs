@@ -3,7 +3,7 @@ import {mkdir} from 'node:fs/promises';
 import {controls,submitPayment} from './payment-service-period.mjs';
 import {inspect,openPageTools,size} from './review-screen.mjs';
 import {checkReceiptOriginal} from './payment-page-citations.mjs';
-import {revisitRequirement} from './return-requirement-location.mjs';
+import {revisitRequirement,revisitSource} from './return-requirement-location.mjs';
 
 const js=JSON.stringify,q=s=>'document.querySelector('+js(s)+')';
 
@@ -210,12 +210,15 @@ export async function checkFeeAcceptance(ctx,fixture) {
   await click(summary+' .recheck-jump');
   assert.equal(await evaluate(q(diff)+'===document.activeElement'),true);
   await revisitRequirement(ctx,{old:follow.target,current:follow.current.expense,basis:await evaluate('state.bundle.sha256'),originRev:1,facet:diff});
-  assert.deepEqual(await evaluate('[...'+q(diff)+'.querySelectorAll(".return-version blockquote")].map(q=>q.textContent)'),[follow.target.sources[0].quote,follow.sources[0].quote]);
+  assert.deepEqual(await evaluate('[...'+q(diff)+'.querySelectorAll(".return-version")].map(v=>v.querySelector("blockquote").textContent)'),[follow.target.sources[0].quote,follow.sources[0].quote]);
+  await revisitSource(ctx,{card:diff,old:follow.target,current:follow.current.expense,basis:await evaluate('state.bundle.sha256'),
+    token:'current.1',source:follow.sources[0],edition:1,fromQuote:true});
   await inspect(ctx,1440,diff,shot('finance-receipt-comparison'));
   for(const [finding,phrase] of [[follow.target.finding,firstResult],[follow.finding,'部分验收']]) {
     await call('Page.navigate',{url:cur});await wait(q(diff)+'?.getClientRects().length','both receipt versions');
-    const links=await evaluate('[...'+q(diff)+'.querySelectorAll("a")].map(a=>a.href)');
-    await call('Page.navigate',{url:links[phrase===firstResult?0:1]});
+    const side=phrase===firstResult?'previous.1':'current.1';
+    const link=await evaluate(q(diff+' a[data-recheck-source="'+side+'"]')+'.href');
+    await call('Page.navigate',{url:link});
     const selected='#page-dialog[open] .located[data-expense-rule="'+finding+'"]';
     await wait(q(selected)+'?.textContent.includes('+js(phrase)+')','historical and current source pinned to the fee');
     assert.equal(await evaluate(q(selected)+'.dataset.expenseRule'),finding);

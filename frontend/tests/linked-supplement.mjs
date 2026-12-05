@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {controls} from './payment-service-period.mjs';
 import {verifyArchive} from './payment-signoff-holds.mjs';
 import {checkVisiblePageTools,inspect,size} from './review-screen.mjs';
-import {revisitRequirement} from './return-requirement-location.mjs';
+import {revisitRequirement,revisitSource} from './return-requirement-location.mjs';
 
 const js=JSON.stringify;
 const q=selector=>'document.querySelector('+js(selector)+')';
@@ -94,6 +94,8 @@ export async function checkLinkedSupplement(ctx,{id,paper,api,signedIn,items,iss
     assert.equal(await evaluate(q(slots[0])+'.open'),false);
     assert.equal(await evaluate(q(slots[1])+'?.innerText.includes("人工对应")'),true);
     assert.equal(await evaluate(q('#chat-ask-scope')+'.value'),'payment/request');
+    await revisitSource(ctx,{card:slots[1],old:comparisons[1].returned,basis:childHash,token:'previous.1',
+      source:comparisons[1].returned.sources[0],edition:1,fromQuote:true});
   } else {
     const member=items[1];
     const check=pane+' [data-return-comparison="'+member.finding+'"]';
