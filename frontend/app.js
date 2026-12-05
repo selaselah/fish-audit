@@ -1061,7 +1061,12 @@ function findingDetails(item,rowScope,sources) {
     node.append(...sources,fold('核对说明',detail,basis));
     return finishFinding(item,node);
   }
-  node.append(detail,basis,...sources);
+  const receipt=sources.find(source=>source.hasAttribute('data-receipt-finding') && source.querySelector('.receipt-table-values'));
+  if (receipt) {
+    node.append(receipt,...sources.filter(source=>source!==receipt),fold('核对说明',detail,basis));
+  } else {
+    node.append(detail,basis,...sources);
+  }
   if (item.rule==='F06') node.append(citation('payment/request',item));
   if (item.rule==='F05') {
     const accounts=PaymentRows.accountTable(item,state.bundle.report.graph);

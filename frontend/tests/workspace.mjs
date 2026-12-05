@@ -97,9 +97,11 @@ const returnPoints=mailReply || (itemized || itemizedTeam) && process.argv.inclu
 const receiptMarks=(itemized || itemizedTeam) && (returnPoints || process.argv.includes('--receipt-marks'));
 const runProgress=(itemized || itemizedTeam) && process.argv.includes('--run-progress');
 const workbookRoster=(itemized || itemizedTeam) && process.argv.includes('--workbook-roster');
-const batchAllocations=workbookRoster || (itemized || itemizedTeam) && process.argv.includes('--batch-allocations');
+const supplierAcceptance=(itemized || itemizedTeam) && process.argv.includes('--supplier-acceptance');
+const batchAllocations=supplierAcceptance || workbookRoster || (itemized || itemizedTeam) && process.argv.includes('--batch-allocations');
+const batchFixture=supplierAcceptance?'--supplier-acceptance':workbookRoster?'--workbook-roster':'--batch-allocations';
 const signoffHolds=(itemized || itemizedTeam) && process.argv.includes('--signoff-holds');
-const fixtureMode=signoffHolds?'--signoff-holds':batchAllocations?'--batch-allocations':runProgress?'--run-progress':mailReply?'--mail-reply':receiptMarks?'--receipt-marks':paymentMail?'--payment-mail':acceptanceTable?'--acceptance-table':feeAcceptance?'--fee-acceptance':deliveryScope?'--delivery-scope':invoiceNumber?'--invoice-number-review':feeCategory?'--fee-category':plannedDate?'--planned-date':servicePeriod?'--service-period':null;
+const fixtureMode=signoffHolds?'--signoff-holds':batchAllocations?batchFixture:runProgress?'--run-progress':mailReply?'--mail-reply':receiptMarks?'--receipt-marks':paymentMail?'--payment-mail':acceptanceTable?'--acceptance-table':feeAcceptance?'--fee-acceptance':deliveryScope?'--delivery-scope':invoiceNumber?'--invoice-number-review':feeCategory?'--fee-category':plannedDate?'--planned-date':servicePeriod?'--service-period':null;
 const periodFixtureEnv=fixtureMode?{OPENAI_API_KEY:'offline-regression',PYTHONDONTWRITEBYTECODE:'1',AUDIT_DATA_DIR:join(scratch,'data')}:{};
 const walkthroughTeam=process.argv.includes('--walkthrough-team');
 const publicPurchase=process.argv.includes('--public-purchase-preview');
@@ -265,7 +267,7 @@ try {
     const args=['frontend/tests/itemized-fixture.py',join(scratch,'data')];
     if(fixtureMode) {
       assert.ok(!seeded && root==='http://127.0.0.1:'+port && ![8000,8010].includes(port));
-      args.push(workbookRoster?'--workbook-roster':fixtureMode);
+      args.push(fixtureMode);
     }
     if(process.argv.includes('--inspection')) args.push('--inspection');
     if(fieldHistory) args.push('--corrections');
@@ -282,7 +284,7 @@ try {
     else pointWorkspace=JSON.parse(result);
   }
   const serverArgs=fixtureMode || fieldHistory?['frontend/tests/itemized-fixture.py',join(scratch,'data'),
-    workbookRoster?'--workbook-roster':fixtureMode || '--corrections','--serve']:['server/main.py'];
+    fixtureMode || '--corrections','--serve']:['server/main.py'];
   if (!seeded) start(process.env.AUDIT_PYTHON || 'server/.venv/bin/python', serverArgs, {...process.env,...periodFixtureEnv,
     PORT:String(port), AUDIT_BIND:'127.0.0.1', AUDIT_ACCESS_MODE:walkthroughLocal || itemized || companyLocal?'local':'saas', AUDIT_PUBLIC_ORIGIN:walkthroughLocal || itemized || companyLocal?'':root,
     AUDIT_DATA_DIR:join(scratch, 'data')});
@@ -350,7 +352,8 @@ try {
     await checkSignoffHolds({root,call,evaluate,wait,scratch},itemizedCase);
   } else if (batchAllocations) {
     const {checkBatchAllocations}=await import('./payment-batch.mjs');
-    await checkBatchAllocations({root,call,evaluate,wait,scratch},itemizedCase,process.argv.includes('--initial-return')?'initial':workbookRoster || process.argv.includes('--roster-lines')?'roster':'batch');
+    const scenario=supplierAcceptance?'supplier':process.argv.includes('--initial-return')?'initial':workbookRoster || process.argv.includes('--roster-lines')?'roster':'batch';
+    await checkBatchAllocations({root,call,evaluate,wait,scratch},itemizedCase,scenario);
   } else if (runProgress) {
     const {checkPaymentRun}=await import('./payment-run.mjs');
     await checkPaymentRun({root,call,evaluate,wait,scratch},itemizedCase);

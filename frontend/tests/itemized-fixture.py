@@ -38,8 +38,21 @@ mail_reply="--mail-reply" in sys.argv
 receipt_marks=mail_reply or "--receipt-marks" in sys.argv
 run_progress="--run-progress" in sys.argv
 workbook_roster="--workbook-roster" in sys.argv
-batch_allocations=workbook_roster or "--batch-allocations" in sys.argv
-if batch_allocations:
+supplier_acceptance="--supplier-acceptance" in sys.argv
+batch_allocations=supplier_acceptance or workbook_roster or "--batch-allocations" in sys.argv
+if supplier_acceptance:
+    sys.path.insert(0,str(root/"server"/"tests"))
+    from test_payment_batch import sha
+    from supplier_receipt_fixture import application,materials,receipt
+    directory=Path(sys.argv[1]).parent
+    split_files,split_readings=[],{}
+    for name,raw,reading,kind,targets in [*materials(),receipt(corrected=True)]:
+        path=directory/name
+        if "--serve" not in sys.argv:
+            path.write_bytes(raw)
+        split_files.append(str(path))
+        split_readings[sha(path.read_bytes())]=reading
+elif batch_allocations:
     sys.path.insert(0,str(root/"server"/"tests"))
     from test_payment_batch import application,invoice,original,PARTIES,NUMBERS,sha
     from test_payment_attachment_citations import invoice_with_detail_page, joined_pages
@@ -190,6 +203,9 @@ if team:
     submitter,_,employee_headers=members["employee"]
     client,_,review_headers=members["auditor"]
     headers.update(employee_headers)
+if supplier_acceptance:
+    print(json.dumps({"workspace":workspace,"request":application(),"files":split_files[:-1],"corrected_receipt":split_files[-1]}))
+    raise SystemExit
 if batch_allocations:
     print(json.dumps({"workspace":workspace,"request":application(),"files":split_files[:3],"short_first":split_files[3],"roster":str(roster),"short_roster":str(short_roster),"duplicate_roster":str(duplicate_roster)}))
     raise SystemExit

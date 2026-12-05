@@ -49,6 +49,8 @@
 .signoff-holds {min-width:0;margin-block:4px;border-block-start:1px solid var(--line);font-size:.82rem}
 .signoff-holds > summary,#review-context .signoff-holds > summary {display:list-item;width:auto;min-height:36px;align-content:center;padding-block:2px;color:var(--issue);cursor:pointer}
 .signoff-holds > summary b {margin-inline-start:8px;font-variant-numeric:tabular-nums}
+.signoff-holds .hold-allocation {display:block;margin:3px 0 4px 1em;color:var(--ink);font-weight:500;line-height:1.45;overflow-wrap:anywhere}
+.signoff-holds[open] .hold-allocation {display:none}
 .signoff-holds ul {list-style:none;margin:0;padding:0 0 4px;max-height:38dvh;overflow-y:auto;overscroll-behavior:contain}
 .signoff-holds li {margin:0;padding:6px 0}
 .signoff-holds li + li {border-block-start:1px solid var(--line)}

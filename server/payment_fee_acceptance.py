@@ -5,6 +5,7 @@ import hashlib
 import re
 
 from advance_guarantee import literal_day, rectangles
+from payment_batch import payment_type
 from payment_delivery_scope import IDENTIFIER, Material, VERSION_CUE, line_key, requested
 from payment_identity import PREFIX, bound_reading, literal
 from quality_references import incomplete_number
@@ -15,6 +16,8 @@ FORMAT = 'payment-fee-acceptance/1'
 SINCE = '2026.12.04.06'
 TABLE_FORMAT = 'payment-fee-acceptance/2'
 TABLE_SINCE = '2026.12.04.09'
+SUPPLIER_TABLE = 'payment-fee-acceptance/3'
+SUPPLIER_SINCE = '2026.12.05.06'
 RULE = ('本项费用的验收记载', '将本项费用与同一合同、采购方及供应方的验收项目核对。分别查验项目结论、验收阶段、日期与签认原件。')
 TITLE = re.compile(r'[\w·（）() -]{0,32}(?:验收单|验收报告|验收记录|验收确认单|验收确认书|复验单|复验报告)')
 PARTS = {'subject': {'验收项目','验收标的','采购标的','项目名称','标的名称','服务项目','货物名称'},
@@ -32,6 +35,8 @@ ITEM_RESULT = re.compile(r'([^|]+?)\s*\|\s*(?:验收结果|验收结论)\s*:\s*(
 PENDING = {'待复验','待补验','待验收','未验收','尚未验收','复验中'}
 WHOLE_TABLE = re.compile(r'整单|全单|全表|全部项目|所有项目|以上各项|各项均|整体验收')
 TABLE_LABELS = {**KIND,'备注':'note','数量':'quantity','验收数量':'quantity','交付数量':'quantity','交付项目':'subject'}
+SUPPLIER_LABELS = {**TABLE_LABELS, **dict.fromkeys(('供应方','供应商','供应商名称','服务单位'),'seller'),
+                   **dict.fromkeys(('合同编号','合同号','关联合同'),'contract_id')}
 COUNT = re.compile(r'([0-9]{1,9}(?:\.[0-9]{1,4})?)\s*(?:个|项|台|件|套|次|场|批|人|份|组|套件|小时)?')
 
 
@@ -73,9 +78,11 @@ def measured_row(line, mode, cells):
     return len(rects)==len(cells) and all(a[2]<b[0] for a,b in zip(rects,rects[1:]))
 
 
-def read_tables(lines):
+def read_tables(lines, *, suppliers=False):
     """Bind consecutive original rows to their printed headings. A broken table requires review."""
     header = previous = None
+    labels = SUPPLIER_LABELS if suppliers else TABLE_LABELS
+    allowed = {'subject','result','note','quantity'} | ({'seller','contract_id'} if suppliers else set())
     for line in lines:
         if line['kind']=='version':
             if header and header is previous:
@@ -86,13 +93,13 @@ def read_tables(lines):
         label,sep,value = literal(line['quote']).partition(':')
         if mode!='pipe' and sep and label.strip()=='验收意见':
             line.update(kind='table_opinion',value=value.strip())
-        fields = [TABLE_LABELS.get(cell) for cell in cells]
+        fields = [labels.get(cell) for cell in cells]
         if 'subject' in fields and 'result' in fields:
             if header is previous and header:
                 header['kind'] = 'table_issue'
             header = previous = line
             columns,layout = fields,mode
-            supported = len(set(fields))==len(fields) and set(fields)<={'subject','result','note','quantity'}
+            supported = len(set(fields))==len(fields) and set(fields)<=allowed
             line['kind'] = 'table_header' if supported and measured_row(line,mode,cells) else 'table_issue'
             continue
         if not header:
@@ -112,7 +119,8 @@ def read_tables(lines):
                 cells[i:i+2]=[' '.join(cells[i:i+2])]
         ordered = (measured_row(line,mode,cells) and
                    0 < min(r[1] for r in line['rects']) - max(r[3] for r in previous['rects']) <= .12)
-        if (mode!=layout or len(cells)!=len(columns) or not all(cells) or not ordered or
+        empty = any(not value and not (suppliers and mode=='pipe' and key=='note') for key,value in zip(columns,cells))
+        if (mode!=layout or len(cells)!=len(columns) or empty or not ordered or
                 mode=='position' and any(abs(r[0]-h[0])>.025 for r,h in zip(line['rects'],header['rects']))):
             header['kind'] = 'table_issue'
             line['kind'] = 'table_unresolved'
@@ -129,8 +137,15 @@ def read_tables(lines):
         header['kind'] = 'table_issue'
 
 
+def source_format(graph, version):
+    if version is None or version >= SUPPLIER_SINCE:
+        if payment_type((graph.get('payment_request') or {}).get('recipients', ())) == 'batch':
+            return SUPPLIER_TABLE
+    return TABLE_FORMAT if version is None or version >= TABLE_SINCE else FORMAT
+
+
 def sources(graph, read_text, read_layout=None, version=None):
-    tables = version is None or version>=TABLE_SINCE
+    form = source_format(graph,version)
     units = {n['id'] for n in graph['nodes'] if n['type']=='document_section'}
     kinds = defaultdict(set)
     for kind, ids in graph['documents_by_kind'].items():
@@ -172,16 +187,16 @@ def sources(graph, read_text, read_layout=None, version=None):
             if field=='signer':
                 line['confirmed']=confirmed.get((doc,number,n,quote),[])
             lines.append(line)
-        if tables and native:
-            read_tables(lines)
+        if form != FORMAT and native:
+            read_tables(lines, suppliers=form==SUPPLIER_TABLE)
         complete=(native and node.get('clause_text_only') is True and node['id'] not in gaps and
                   (docs[doc]['ext'] not in {'.doc','.docx'} or doc in word_ok))
         pages.append({'unit':unit,'doc':doc,'page':number,'native':native,'complete':complete,'kinds':sorted(kinds[unit]),
                       'source_sha256':docs[doc]['sha256'],'page_sha256':node['sha256'],'text_sha256':node.get('text_sha256'),'lines':lines})
-    return {'format':TABLE_FORMAT if tables else FORMAT,'pages':pages}
+    return {'format':form,'pages':pages}
 
 
-def printed_receipt(material):
+def printed_receipt(material, *, shared=False):
     """Resolve an omitted title only from a self-contained receipt with an accounted-for body."""
     if len(material.pages)!=1 or not material.complete or len(material.by_kind['title'])!=1:
         return False
@@ -198,7 +213,8 @@ def printed_receipt(material):
             return False
         if re.search(r'发票号码|价税合计|发票代码|交付范围|范围变更|范围附件|交付清单|不含项目|补充协议|另附|续页|原验收单|复验编号',line['quote']):
             return False
-    return all(len(material.by_kind[k])==1 for k in ('buyer','seller','contract_id','number')) and bool(material.by_kind['subject'])
+    fields = ('buyer','number') if shared else ('buyer','seller','contract_id','number')
+    return all(len(material.by_kind[k])==1 for k in fields) and bool(material.by_kind['subject'])
 
 
 def project_rows(material):
@@ -214,9 +230,57 @@ def project_rows(material):
     return rows
 
 
-def assess(material, project, contract, performance):
+def row_identity(material, table, field):
+    """Return an explicit identity only when row and document-wide markings agree."""
+    values = material.values(field)
+    if not all(rectangles(line['rects']) for _,line in material.by_kind[field]):
+        return None
+    if field in table:
+        values = values | {table[field]}
+    if len(values) != 1:
+        return None
+    value, = values
+    if (not value or value in {'同上','同前','合计','小计','待定','未知','见附件','无'} or
+            re.search(r'某某|某$|[*•●■□…]|\.{3}|等单位$',value) or incomplete_number(value)):
+        return None
+    if field == 'contract_id' and not IDENTIFIER.fullmatch(value):
+        return None
+    return value
+
+
+def supplier_projects(material, rows, expected, known_pairs):
+    """Partition a shared receipt by its printed supplier and contract, without rewriting the source lines."""
+    if not material.agrees({'buyer':expected['buyer']}):
+        if material.complete and len(material.values('buyer')) == 1 and all(
+                rectangles(line['rects']) for _,line in material.by_kind['buyer']) and expected['buyer'] not in material.values('buyer'):
+            return [], set()
+        return [], {None}
+    if (not material.complete or material.by_kind['table_issue'] or material.by_kind['version']
+            or any('|' in line['quote'] for _,line in material.by_kind['other'])):
+        return [], {None}
+    pair = (expected['seller'],expected['contract_id'])
+    selected, uncertain = [], set()
+    for row in rows:
+        project, _, _, line = row
+        if project in {'同上','同前','合计','待定','未知'} or incomplete_number(project):
+            uncertain.add(None)
+            continue
+        table = line.get('table', {})
+        seller = row_identity(material,table,'seller')
+        contract = row_identity(material,table,'contract_id')
+        if not rectangles(line['rects']) or seller is None or contract is None:
+            uncertain.add(project)
+        elif (seller,contract) == pair:
+            selected.append(row)
+        elif (seller,contract) not in known_pairs and (seller == pair[0] or contract == pair[1]):
+            uncertain.add(project)
+    return selected, uncertain
+
+
+def assess(material, project, contract, performance, rows=None):
     """A document-wide result can bind only to a single, explicitly named item."""
-    rows=project_rows(material)
+    if rows is None:
+        rows=project_rows(material)
     selected=[r for r in rows if r[0]==project]
     fields=['number','date','signer','stage','note']
     if material.by_kind['table_opinion']:
@@ -279,6 +343,14 @@ def issued(graph,performance):
     for edge in graph['edges']:
         if edge['type']=='payment_contract_basis':
             links[edge['from']].append(edge)
+    shared = {}
+    if ledger['format'] == SUPPLIER_TABLE:
+        for m in materials:
+            rows = project_rows(m)
+            if any({'seller','contract_id'}.intersection(line.get('table',{})) for _,_,_,line in rows):
+                shared[m.unit] = rows
+    known_pairs = {(literal(r['name']),literal(r.get('reference',''))) for i,r in enumerate(request['recipients'],1)
+                   if len(links[f'payment/recipient/{i}'])==1}
     conditional={f.get('unit') or f['doc'] for f in graph['facts'] if f['field']=='payment_term' and '验收' in f['quote'] and bound_reading(f)}
     uses=Counter((literal(r['name']),literal(r.get('reference','')),literal(e['description'])) for r in request['recipients'] for e in r.get('expenses',()))
     findings=[]
@@ -289,20 +361,27 @@ def issued(graph,performance):
         if not materials and contract not in conditional:
             continue
         expected={'buyer':literal(request['payer']),'seller':literal(row['name']),'contract_id':literal(row.get('reference',''))}
-        relevant=[m for m in materials if not m.belongs_elsewhere(expected)]
+        scoped = {m.unit:supplier_projects(m,shared[m.unit],expected,known_pairs) for m in materials if m.unit in shared}
+        relevant=[m for m in materials if (any(scoped[m.unit]) if m.unit in scoped else not m.belongs_elsewhere(expected))]
         numbers=Counter(n for m in relevant for n in m.values('number') if n)
         for j,fee in enumerate(row.get('expenses',()),1):
             expense=f'payment/expense/{i}/{j}'; name=literal(fee['description']); matches=[]; uncertain=False
             for m in relevant:
                 props=m.by_kind
-                if (len(m.pages)!=1 or not m.complete or (m.kinds!={'acceptance'} and (m.kinds or not printed_receipt(m))) or len(props['title'])!=1 or not rectangles(props['title'][0][1]['rects'])
-                        or props['version'] or not m.agrees(expected) or len(props['number'])!=1 or not IDENTIFIER.fullmatch(props['number'][0][1]['value'])
+                if m.unit in scoped:
+                    rows, unresolved = scoped[m.unit]
+                    uncertain |= None in unresolved or name in unresolved
+                    if not rows:
+                        continue
+                else:
+                    rows = project_rows(m)
+                if (len(m.pages)!=1 or not m.complete or (m.kinds!={'acceptance'} and (m.kinds or not printed_receipt(m,shared=m.unit in scoped))) or len(props['title'])!=1 or not rectangles(props['title'][0][1]['rects'])
+                        or props['version'] or (m.unit not in scoped and not m.agrees(expected)) or len(props['number'])!=1 or not IDENTIFIER.fullmatch(props['number'][0][1]['value'])
                         or incomplete_number(props['number'][0][1]['value']) or not re.search(r'[0-9]',props['number'][0][1]['value'])
                         or not rectangles(props['number'][0][1]['rects'])):
                     uncertain=True;continue
-                rows=project_rows(m)
                 if any(label==name for label,_,_,_ in rows):
-                    matches.append(m)
+                    matches.append((m,rows))
                 elif not rows or props['table_issue'] or any(not rectangles(r['rects']) or '|' in label for label,_,_,r in rows):
                     uncertain=True
             evidence=[parent,expense,*(link['evidence'] if link else [])]; scope=[contract] if contract else []
@@ -313,13 +392,13 @@ def issued(graph,performance):
             elif uses[expected['seller'],expected['contract_id'],name]!=1:
                 state,detail='ambiguous','同一合同有多条同名费用，请分别注明各自验收范围。'
             else:
-                for m in matches:
-                    s,st,message,locations=assess(m,name,contract,performance)
+                for m,rows in matches:
+                    s,st,message,locations=assess(m,name,contract,performance,rows)
                     lines.extend(locations); receipts.append(m.unit); scope.append(m.unit)
                     bindings.extend(line_key(p,r) for k in ('title','contract_id','buyer','seller') for p,r in m.by_kind[k])
                     evidence.extend(fid for _,r in m.by_kind['signer'] for fid in r['confirmed'])
                     status,state,detail=s,st,message
-                duplicate=any(numbers[n]>1 for m in matches for n in m.values('number'))
+                duplicate=any(numbers[n]>1 for m,_ in matches for n in m.values('number'))
                 if len(matches)>1 or uncertain or duplicate:
                     status,state,detail=('risk','conflict','有多份同项记录、重复单号或另有待核材料，请核对适用版本及复验关系。') if matches else ('missing','unclear','验收材料的归属、版本或影像尚待核对，请补充可定位的逐项记录。')
             evidence.extend(ref.rsplit('/l',1)[0] for ref in lines+bindings)
@@ -341,19 +420,26 @@ def reissued(graph):
 def check_legacy_approval(graph, findings):
     """A newly signed approval must account for an adverse row the issued parser could not see."""
     ledger=graph.get(KEY,{})
-    if ledger.get('format')!=FORMAT:
+    form = ledger.get('format')
+    shared = source_format(graph,None) == SUPPLIER_TABLE
+    if form != FORMAT and not (form==TABLE_FORMAT and shared):
         return
     old={f['fee_acceptance']['expense']:f for f in findings or () if f['rule']=='F14'}
     if not old:
         return
     pages=[]
     for page in ledger['pages']:
-        lines=[dict(line) for line in page['lines']]
-        read_tables(lines)
+        lines=[]
+        for line in page['lines']:
+            kind,value=part(line['quote'])
+            lines.append({**{k:v for k,v in line.items() if k!='table'},'kind':kind,'value':value})
+        read_tables(lines,suppliers=shared)
         pages.append({**page,'lines':lines})
     if not any(line['kind'] in {'table_header','table_issue','table_opinion'} for p in pages for line in p['lines']):
         return
-    updated=reissued({**graph,KEY:{'format':TABLE_FORMAT,'pages':pages}})
+    if form==TABLE_FORMAT and not any({'seller','contract_id'}.intersection(r.get('table',{})) for p in pages for r in p['lines']):
+        return
+    updated=reissued({**graph,KEY:{'format':SUPPLIER_TABLE if shared else TABLE_FORMAT,'pages':pages}})
     for f in updated:
         meta=f['fee_acceptance']
         prior=old.get(meta['expense'])
@@ -368,8 +454,8 @@ def verify(graph,findings,version,read_text=None):
         raise ValueError('逐项验收原件与付款申请或规则版本不符。')
     if enabled:
         ledger=graph[KEY]
-        method=version or (TABLE_SINCE if ledger.get('format')==TABLE_FORMAT else SINCE)
-        if ledger.get('format')!=(TABLE_FORMAT if method>=TABLE_SINCE else FORMAT):
+        method=version or {SUPPLIER_TABLE:SUPPLIER_SINCE,TABLE_FORMAT:TABLE_SINCE}.get(ledger.get('format'),SINCE)
+        if ledger.get('format')!=source_format(graph,method):
             raise ValueError('逐项验收的原件格式不符。')
         if read_text:
             layouts={(p['doc'],p['page']):{'lines':{str(r['line']):r['rects'] for r in p['lines']}} for p in ledger['pages']}

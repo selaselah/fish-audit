@@ -39,6 +39,8 @@ const PaymentDeliveryScope=(()=>{
   function receiptTable(ctx,owner,finding,s) {
     const record=el('dl','','receipt-table-values');
     record.append(el('dt','表内结论'),el('dd',s.table.result));
+    if(s.table.seller) record.append(el('dt','表内供应方'),el('dd',s.table.seller));
+    if(s.table.contract_id) record.append(el('dt','行内合同号'),el('dd',s.table.contract_id));
     if(s.table.quantity) record.append(el('dt','表内数量'),el('dd',s.table.quantity));
     if(s.table.note!==undefined) record.append(el('dt','本行备注'),el('dd',s.table.note));
     const source=box('delivery-scope-source',record,box('delivery-scope-location',sourceFile(ctx,s),sourceLink(ctx,owner,finding,s)));

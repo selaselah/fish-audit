@@ -823,8 +823,7 @@ const PaymentChat = (() => {
       openExpense(key);
       const owner=current?.bundle===state.bundle && PaymentInspection.expense(state.bundle,key);
       const issue=owner && priorityFindings(owner.fee.checks.map(id=>current.findings.get(id)))[0];
-      const source=issue?.rule==='F17' && issue.status==='issue' && state.bundle.roster_sources[issue.id]?.find(s=>s.section==='roster_row');
-      if(source) PaymentPageCitations.openCheck(state.bundle,{kind:'allocation',expense:key},issue,source);
+      if(issue?.status==='issue' && ['F13','F14','F17'].includes(issue.rule)) PaymentSignoffChecks.openFinding(state.bundle,issue);
     } else await PaymentRun.follow(detail,row,key);
     if(state.detail?.id!==detail.id || !current) return;
     showView(current,'inspection');

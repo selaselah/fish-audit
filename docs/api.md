@@ -1396,6 +1396,10 @@ V0 表示尚未发布。已发布版本保留所属企业、发布人、时间�
 
 从 `2026.12.04.09` 起，`graph.payment_fee_acceptance.format` 为 `payment-fee-acceptance/2`。表格的 `subject` 来源附 `table`，包含 `subject`、`result`、对应表头行号 `header` 及原件上存在的 `quantity`、`note`。同一费用的 `table_header` 来源提供完整表头引文和坐标。签收退回的 `return_target.sources[].section` 可为 `subject`（项目行）、`table_header`、`table_issue` 或 `table_opinion`。既有签收按出具时的版式复算。财务准备通过旧底稿时，若原件中另有旧版漏读的待复验、未通过或验收限制，需先重新出具。
 
+自规则版 `2026.12.05.06` 起，批量付款使用 `payment-fee-acceptance/3`。联合验收表的 `subject.table` 在原表有相应列时还返回 `seller` 和 `contract_id`。F14 使用原件中的采购方、供应方、合同号和项目名定位分配，再与该收款资料已关联的合同核对。表中或抬头中的身份必须明确，两处都填写时须一致。供应方或合同号遮盖、同项目重复、原表栏位无法定位时，须人工核对。
+
+唯一对应且写明「不合格」的分配得到 `issue / failed`，其检查编号列入 `expense_review.approval_holds`。即使发票金额相符，财务也须整单退回。员工收到的补件项带原费用、收款人及出具时的验收行。新单通过 `supplement.return_items_followup` 对照旧行与新行。新表写明「合格」后，签认、终验或履约依据有缺口时，F14 仍提示人工核实。历史签收可按出具版复算，旧版批量底稿在新签收时如发现先前漏读的未通过验收，需要重新出具。
+
 ### 验收表与扫描件的财务核图
 
 自 `2026.12.04.07` 起，财务可在 F14 下保存人工核图备注。以下路径前缀为 `…/cases/<id>/reports/<rev>`。请求通过所选底稿摘要 `basis`、检查号 `finding` 和费用键 `expense` 绑定具体版本，企业权限沿用付款底稿。

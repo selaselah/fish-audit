@@ -43,6 +43,11 @@ export async function checkBatchAllocations(ctx,fixture,scenario) {
     for(const [key,value] of Object.entries(part)) await fill('.batch-member:nth-child('+(i+1)+') [data-batch-field='+key+']',value);
     assert.equal(await evaluate(q('#payment-entry-type')+'.textContent'),i?'批量付款':'通用付款');
   }
+  if(scenario==='supplier') {
+    await writeFile(join(scratch,'release-allocations'),'');
+    const {checkSupplierAcceptance}=await import('./supplier-acceptance.mjs');
+    await checkSupplierAcceptance(ctx,fixture,{app,workpaper,signedIn,upload,designate});return;
+  }
   if(scenario==='roster') {
     await writeFile(join(scratch,'release-allocations'),'');
     const {checkPaymentRoster}=await import('./payment-roster.mjs');

@@ -28,6 +28,13 @@ const PaymentSignoffChecks=(()=>{
 
   function openFinding(bundle,f) {
     const where=locationOf(bundle,f);
+    if(where.owner && f.status==='issue' && ['F13','F14','F17'].includes(f.rule)) {
+      const rows=originals(bundle,f,where);
+      const item=f.fee_acceptance?.state==='failed'?rows.filter(s=>s.section==='subject'):rows;
+      if(item.length===1) {
+        PaymentPageCitations.openCheck(bundle,{kind:'allocation',expense:where.key},f,item[0]);return true;
+      }
+    }
     if(where.owner) return PaymentChat.openInspection(f,where.key,'rules');
     if(where.row) PaymentRows.reveal(where.row);
     else PaymentRows.selectLine(where.line || 0,true);
@@ -68,6 +75,10 @@ const PaymentSignoffChecks=(()=>{
     const summary=el('summary');
     const current=bundle.rev===state.detail.rev && ['ready','in_review'].includes(state.detail.status);
     summary.append(el('span',current?'整单须补件':'出具时须补件'),el('b',checks.length+' 项'));
+    if(checks.length===1 && !separate && bundle.expense_review.payment_type==='batch') {
+      const check=checks[0],where=locationOf(bundle,check);
+      if(where.owner) summary.append(el('small',where.label+' · '+where.owner.group.name+' · '+reason(check,where),'hold-allocation'));
+    }
     fold.append(summary,items);
     fold.addEventListener('toggle',()=>{
       if(!fold.open || items.childElementCount) return;
