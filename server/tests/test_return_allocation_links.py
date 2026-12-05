@@ -101,6 +101,12 @@ class ReturnAllocationLinksTests(TestCase):
         self.assertEqual(edited["declaration"]["changes"],[{"field":"description","before":batch.PROJECT,"after":"设备调试费"}])
         self.assertEqual(edited["sources"],[])
         self.assertEqual(edited["returned"]["sources"][0]["line"],6)
+        location = {"screen":"case","case_id":child,"rev":1,"quality_tab":"rules","recheck_basis":bundle["sha256"],
+                    "recheck_return":edited["returned"]["finding"],"recheck_origin":edited["returned"]["expense"]}
+        for expense, status in ((edited["expense"],201),(kept["expense"],404),(edited["returned"]["expense"],404)):
+            note = {"id":uuid4().hex,"text":"按新旧分配核对退回项。","context":{**location,"payrow":expense.split('/')[2],"quality_fee":expense}}
+            response = self.client.post('/api/walkthrough',json=note)
+            self.assertEqual(response.status_code,status,response.json)
         self.assertNotIn("declaration",by_old["payment/expense/1/1"])
         emp = self.client.get("/api/employee/cases/"+child).json
         self.assertEqual(emp["submitted_allocations"],[edited["declaration"],kept["declaration"]])

@@ -3,6 +3,7 @@ import {mkdir} from 'node:fs/promises';
 import {controls,submitPayment} from './payment-service-period.mjs';
 import {inspect,openPageTools,size} from './review-screen.mjs';
 import {checkReceiptOriginal} from './payment-page-citations.mjs';
+import {revisitRequirement} from './return-requirement-location.mjs';
 
 const js=JSON.stringify,q=s=>'document.querySelector('+js(s)+')';
 
@@ -208,6 +209,7 @@ export async function checkFeeAcceptance(ctx,fixture) {
   assert.equal(await evaluate(q(summary+' [data-recheck-count="attention"]')+'.innerText'),'仍有异常 1');
   await click(summary+' .recheck-jump');
   assert.equal(await evaluate(q(diff)+'===document.activeElement'),true);
+  await revisitRequirement(ctx,{old:follow.target,current:follow.current.expense,basis:await evaluate('state.bundle.sha256'),originRev:1,facet:diff});
   assert.deepEqual(await evaluate('[...'+q(diff)+'.querySelectorAll(".return-version blockquote")].map(q=>q.textContent)'),[follow.target.sources[0].quote,follow.sources[0].quote]);
   await inspect(ctx,1440,diff,shot('finance-receipt-comparison'));
   for(const [finding,phrase] of [[follow.target.finding,firstResult],[follow.finding,'部分验收']]) {

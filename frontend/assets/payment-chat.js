@@ -958,6 +958,7 @@ const PaymentChat = (() => {
   function initialize() {
     if (initialized) return;
     initialized=true;
+    for(const type of ['pointerdown','focusin']) document.addEventListener(type,PaymentSupplementReview.rememberRequirement,true);
     addEventListener('audit-account-change',clear);
     $('#page-dialog').addEventListener('close',returnToGuide);
     addEventListener('walkthrough-return',()=>{
@@ -967,6 +968,7 @@ const PaymentChat = (() => {
       else if(params.has('quality_report')) {current.reportLocation=null;PaymentInspectionReport.follow(current);}
       else if(params.has('quality_tab')) {
         current.qualityLocation=null;PaymentInspection.restore(current,params,PaymentRows.scope()?.key);redrawInspection(current);
+        if(PaymentSupplementReview.isLocation(params)) {current.presentedQuality=null;followLocation(current);}
       }
     });
     addEventListener('payment-review-log-change',()=>{if (current?.bundle && current.bundle===state.bundle) syncInspection(current,state.detail);});
@@ -1049,14 +1051,15 @@ const PaymentChat = (() => {
   }
   function followLocation(ctx) {
     const params=Team.route().params;
-    const recheck=params.has('recheck_finding') || params.has('recheck_basis');
+    const recheck=PaymentSupplementReview.isLocation(params);
     const scoped=recheck || params.has('quality_tab') || params.has('run_event') || !ctx.bundle && (params.has('run_fee') || params.has('run') && params.has('expense_line'));
     if(scoped && ctx.presentedQuality!==params.toString()) {
       ctx.presentedQuality=params.toString();
       if(recheck) showView(ctx,'inspection');
       if(narrow.matches && !$('#payment-chat-drawer').open) openDrawer();
       if(recheck && !ctx.queue.invalid) {
-        const id=params.get('recheck_finding'),head=id && $('#chat-inspection [data-chat-finding="'+CSS.escape(id)+'"] > summary');
+        const id=params.get('recheck_finding');
+        const head=params.has('recheck_return')?PaymentSupplementReview.revealRequirement(ctx.bundle,params):id && $('#chat-inspection [data-chat-finding="'+CSS.escape(id)+'"] > summary');
         if(head) {head.focus({preventScroll:true});head.scrollIntoView({block:'nearest'});}
       }
     } else if(!scoped) ctx.presentedQuality=null;

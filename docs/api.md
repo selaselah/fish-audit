@@ -100,6 +100,8 @@ I02 的员工原页使用 `return_rev`、`return_item`、`return_expense`、`ret
 
 财务工作台的补件复核使用已发布的退回对照和本版 `findings`。在 `/workpaper/<case_id>` 或对应的企业底稿路径中，`rev`、`quality_tab=rules`、`recheck_basis`（本版底稿 SHA-256）、`recheck_finding`（本版规则结果 ID）可定位到「其余异常」。要指定某笔分配，同时传 `payrow` 和 `quality_fee`。同一项结果用于多笔分配时，单笔链接只定位到原退回对照尚未覆盖的用途。这些参数也可用于财务走查意见的 `context`。保存意见时，摘要不符返回 409，结果或分配与底稿不符返回 404。
 
+从「原退回」回访时，使用 `rev`、`quality_tab=rules`、`recheck_basis`、`recheck_return`（原签收要求引用的检查 ID）和 `recheck_origin`（原退回分配键）。一项原检查可以点名多笔分配，后两项共同标识一条要求。可选的 `payrow`、`quality_fee` 取自该条要求在补件版中已对应的分配。没有唯一对应时，链接保留整单范围。保存走查意见时服务端核验当前底稿摘要、原要求及所选对应关系。退回时的原件引用采用该要求记录的 `source_rev`，签收入口采用退回签收版次。
+
 ### 提单人申报的附件用途
 
 从 `2026.12.05.01` 起，提单和补件接受可选的 `payment_request.attachment_uses` 数组。每份原件最多填一项。财务工作台和本版 HTML、Markdown 报告均可查看归属。质检卡的证据仍取自该版规则实际引用的原页。

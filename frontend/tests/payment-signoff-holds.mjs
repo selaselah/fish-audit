@@ -236,6 +236,9 @@ export async function checkSignoffHolds(ctx,fixture) {
   await click(comparison+' > summary');
   await click(comparison+' [data-return-comparison="'+receipt.id+'"] > summary');
   assert.ok(await evaluate(q(comparison)+'.innerText.includes("部分验收") && '+q(comparison)+'.innerText.includes("不合格")'));
+  const {revisitRequirement}=await import('./return-requirement-location.mjs');
+  await revisitRequirement(ctx,{old:follow.items[1].returned,current:follow.items[1].expense,basis:await evaluate('state.bundle.sha256'),
+    originRev:2,facet:comparison+' [data-return-comparison="'+receipt.id+'"] > summary'});
   const urls=await evaluate('[...'+q(comparison+' [data-return-comparison="'+receipt.id+'"]')+'.querySelectorAll(".review-source-link")].map(a=>a.href)');
   assert.equal(new URL(urls[0]).pathname,prefix+'/workpaper/'+id);
   assert.equal(new URL(urls[0]).searchParams.get('rev'),'1');

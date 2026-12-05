@@ -474,6 +474,7 @@ function returnItemsFollowup(report,rev,items) {
     const outcome=change.state==='matched'?tag(change.status):el('small',change.state==='unchecked'?'本次未出具检查':'待人工对应');
     if(change.declaration && change.state==='matched') outcome.prepend('本次');
     head.append(el('span',item.rule+' · '+title),outcome);card.append(head);
+    head.setAttribute('aria-label',[item.description,item.payee,'¥'+PaymentApplication.display(PaymentApplication.cents(item.amount)),item.rule,title,outcome.textContent].join('，'));
     if(change.declaration) {
       const requirement=el('details','','return-prior-note');requirement.append(el('summary','原退回要求'),el('p',item.requirement));card.append(requirement);
     } else card.append(el('p',item.requirement));

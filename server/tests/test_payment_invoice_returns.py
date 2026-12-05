@@ -155,9 +155,9 @@ class PaymentInvoiceReturnTests(unittest.TestCase):
         with self.client.get(url + "/bundle") as archive:
             self.assertEqual(batch.verify(BytesIO(archive.data), strict_rules=True)[:2], (self.case, 2))
 
-    def supplement(self, replace):
+    def supplement(self, replace, *, both_usages=False):
         self.current()
-        self.assertEqual(self.initial(self.keys[1:]).status_code, 200)
+        self.assertEqual(self.initial(self.keys if both_usages else self.keys[1:]).status_code, 200)
         request, originals = history.sample(CODES[1])
         links = {"parent": self.case, "rev": 1, "basis": self.bundle["sha256"],
                  "items": [{"previous": EQUIPMENT, "expense": 3, "allocation": 1}]}
@@ -182,7 +182,9 @@ class PaymentInvoiceReturnTests(unittest.TestCase):
         route = "/api/cases/" + child + "/reports/1"
         bundle = self.client.get(route).json
         self.assertFalse(bundle.get("payment_signoff"))
-        change, = bundle["report"]["supplement"]["return_items_followup"]["items"]
+        changes = bundle["report"]["supplement"]["return_items_followup"]["items"]
+        self.assertEqual(len(changes), 2 if both_usages else 1)
+        change, = [c for c in changes if c["returned"]["expense"] == EQUIPMENT]
         self.assertEqual((change["state"], change["expense"], change["returned"]["expense"]), ("matched", EQUIPMENT, EQUIPMENT))
         self.assertEqual([s["line"] for s in change["returned"]["sources"]], [4, 7])
         self.assertEqual(change["declaration"]["previous_line"], 3)

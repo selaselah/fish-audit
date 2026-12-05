@@ -4,6 +4,7 @@ import {join} from 'node:path';
 import {controls,inNewTab} from './payment-service-period.mjs';
 import {checkVisiblePageTools,inspect,size} from './review-screen.mjs';
 import {verifyArchive} from './payment-signoff-holds.mjs';
+import {revisitRequirement} from './return-requirement-location.mjs';
 
 const js=JSON.stringify;
 const q=s=>'document.querySelector('+js(s)+')';
@@ -97,6 +98,8 @@ export async function checkInitialReturn(ctx,fixture,{app,workpaper,signedIn,upl
   await click(panel+' > summary');assert.equal(await evaluate(q(panel)+'.querySelectorAll("[data-return-line]").length'),1);
   const issue=panel+' [data-return-comparison="'+checks[1]+'"]';
   await click(issue+' > summary');
+  await revisitRequirement(ctx,{old:follow[1].returned,current:follow[1].expense,basis:second.sha256,originRev:1,facet:issue+' > summary'});
+  assert.equal(await evaluate(q(panel+' [data-return-member="'+follow[0].returned.expense+'"]')+'===null'),true);
   assert.ok(await evaluate(q(issue)+'.innerText.includes("1700.00")'));
   assert.ok(await evaluate(q(issue+' [data-same-return-rows]')+'?.innerText.includes("两版引用相同原文")'));
   assert.equal(await evaluate('[...'+q(issue)+'.querySelectorAll("blockquote")].filter(b=>b.textContent.includes("1700.00")).length'),1);

@@ -411,9 +411,9 @@ def create_app(store, worker):
                 or (wid is None and app.config["AUDIT_MODE"] != "local")):
             raise CaseError("未找到该底稿入口。",404)
         route = ("w/"+wid+"/" if wid else "")+"case/"+case_id
-        if request.args.keys() & {"recheck_basis","recheck_finding"}:
+        if request.args.keys() & payment_supplement_review.LOCATION_FIELDS:
             if any(len(request.args.getlist(k))!=1 for k in request.args) or not payment_supplement_review.valid_link(request.args):
-                raise CaseError("请选择本版补件复核中的异常检查及其分配。",400)
+                raise CaseError("请选择本版补件复核中的退回要求或异常检查及其分配。",400)
             return redirect("/app#"+route+"?"+urlencode(request.args.to_dict()))
         if request.args.keys() & {"return_rev","return_basis","return_expense","return_signoff"}:
             required = {"return_rev", "return_basis", "return_signoff"}

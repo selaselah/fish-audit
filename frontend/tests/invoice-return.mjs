@@ -4,6 +4,7 @@ import {join} from 'node:path';
 import {controls} from './payment-service-period.mjs';
 import {checkVisiblePageTools,inspect,openFeedback,size} from './review-screen.mjs';
 import {verifyArchive} from './payment-signoff-holds.mjs';
+import {checkOriginalLocations,revisitRequirement} from './return-requirement-location.mjs';
 
 const js=JSON.stringify;
 const q=s=>'document.querySelector('+js(s)+')';
@@ -13,6 +14,9 @@ export async function checkInvoiceReturn(ctx,fixture,first,{id,paper,api,app,sig
   const {call,evaluate,wait}=ctx,{click,fill}=controls(ctx),{workspace}=fixture;
   const variant=process.argv.includes('--retain-shared-invoice')?'shared':process.argv.includes('--missing-supplement-invoice')?'unchecked':null;
   const hit=first.report.findings.find(f=>f.rule==='I02' && f.status==='risk');
+  if(process.argv.includes('--paired-return-locations') || process.argv.includes('--whole-return-location')) {
+    await checkOriginalLocations(ctx,{id,first,hit,signedIn,app,workpaper,plain:process.argv.includes('--whole-return-location')});return;
+  }
   const prior=first.report.graph.prior_invoices.find(p=>p.id===hit.invoice_lookup.candidates[0].id);
   assert.deepEqual([prior.rev,prior.decision],[2,workspace?'approve':'return']);
   const openPart=paper+'?rev=1&payrow=2&quality_fee='+equipment+'&quality_tab=rules';
@@ -217,11 +221,15 @@ export async function checkInvoiceReturn(ctx,fixture,first,{id,paper,api,app,sig
   await wait(q(section)+'?.dataset.recheckScope==='+js(equipment),'the allocation keeps only applicable rechecks');
   const comparison='#chat-inspection .peer-return-comparison',check=comparison+' [data-return-comparison]';
   await click(comparison+' > summary');await click(check+' > summary');
+  const returnedContext=await revisitRequirement(ctx,{old:change.returned,current:change.expense,basis:fresh.sha256,
+    originRev:follow.rev,facet:check+' > summary',negative:true});
   const links=await evaluate('[...'+q(check)+'.querySelectorAll("a")].map(a=>a.href)');
   const oldLine=links.find(a=>a.includes(id) && new URL(a).searchParams.get('walkline')==='7');
   const newLine=links.find(a=>a.includes(child) && new URL(a).searchParams.get('walkline')==='6');
+  assert.equal(await evaluate('[...'+q(check)+'.querySelectorAll(".return-version a")].every(a=>a.checkVisibility())'),true);
   for(const [link,line,key] of [[oldLine,7,id],[newLine,6,child]]) {
     assert.match(new URL(link).searchParams.get('expense_rule'),/^F08-/);
+    assert.equal(new URL(link).searchParams.get('rev'),String(key===id?(follow.return_items_followup || follow.peer_return_followup).source_rev:fresh.rev));
     await call('Page.navigate',{url:link});
     await wait('state.detail?.id==='+js(key)+' && '+q('#page-dialog')+'?.open && '+q('.located')+'?.textContent.includes("设备调试费")','signed fee row '+line);
   }
@@ -266,6 +274,7 @@ export async function checkInvoiceReturn(ctx,fixture,first,{id,paper,api,app,sig
     assert.equal(await evaluate(q('#payment-chat')+'.hidden && !state.bundle'),true);
     const response=await evaluate('post(Team.apiPath("/walkthrough"),{id:crypto.randomUUID().replaceAll("-",""),text:"核对这笔分配",context:'+js(feedback)+'}).then(()=>201,e=>e.status)');
     assert.equal(response,403);
+    assert.equal(await evaluate('post(Team.apiPath("/walkthrough"),{id:crypto.randomUUID().replaceAll("-",""),text:"核对原要求",context:'+js(returnedContext)+'}).then(()=>201,e=>e.status)'),403);
   }
   await call('Page.navigate',{url:home+'?return_view=progress'});
   await wait(q(submitted)+'?.innerText.includes("付款审核通过")','signed human outcome on the employee home');

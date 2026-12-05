@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {controls} from './payment-service-period.mjs';
 import {checkVisiblePageTools,inspect,size} from './review-screen.mjs';
 import {verifyArchive} from './payment-signoff-holds.mjs';
+import {revisitRequirement} from './return-requirement-location.mjs';
 
 const js=JSON.stringify;
 const q=s=>'document.querySelector('+js(s)+')';
@@ -38,12 +39,15 @@ export async function checkUnresolvedInvoice(ctx,{variant,fresh,change,version,p
   await click(issues+' > summary');
   const check=issues+' [data-return-comparison="'+change.returned.finding+'"]';
   await click(check+' > summary');
+  await revisitRequirement(ctx,{old:change.returned,current:change.expense,basis:fresh.sha256,originRev:version,facet:check+' > summary'});
   if(variant==='unchecked') {
     const links=await evaluate('[...'+q(check)+'.querySelectorAll("a")].map(a=>a.href)');
     assert.ok(links.some(h=>h.includes(fresh.report.supplement.parent) && h.includes('walkline=7')));
     assert.ok(!links.some(h=>h.includes(fresh.report.case_id)));
   }
-  await click(issues+' > summary');await click(lead);
+  await call('Page.navigate',{url:whole});await wait(q(group)+'?.dataset.recheckScope==="whole"','return to all current anomalies');
+  if(!await evaluate(q('#payment-chat-drawer')+'.open')) await click('#payment-chat-open');
+  await click(lead);
   await wait(q('#chat-inspection [data-chat-finding="'+current.id+'"]')+'?.open && '+q('#chat-ask-scope')+'.value==='+js(service),
     'the other use opens the proper current check on its own allocation');
   assert.equal(await evaluate(q(group)+'===null'),true);

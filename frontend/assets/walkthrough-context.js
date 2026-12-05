@@ -87,6 +87,8 @@ export function captureContext(owner, element, pagePoint) {
       report_section:section?.id || 'report-outcome',target:name+' · '+(selected?.dataset.rule || section?.querySelector('h2')?.textContent || '整单结论')};
   }
   if (context.screen==='case' && context.rev && inspection && !inspection.hidden) {
+    const requirement=!pagePoint && state.bundle?.report.case_id===context.case_id && state.bundle.rev===context.rev && PaymentSupplementReview.feedback(state.bundle,owner,element);
+    if(requirement) return {screen:'case',case_id:context.case_id,rev:context.rev,...requirement,target:fileLabel(requirement.target)};
     const clicked=element?.closest('#chat-inspection a[data-other-finding]');
     const position=clicked?new URL(clicked.href).searchParams:Team.route().params;
     const check=position.get('recheck_finding'),opened=element?.closest('[data-chat-finding]');
@@ -475,6 +477,7 @@ function capturePosition(owner, element, pagePoint) {
   return context;
 }
 export function describeContext(c) {
+  if(c.recheck_return) return '补件 R'+c.rev+' · '+(c.target || '原退回 '+c.recheck_return+' · '+c.recheck_origin);
   if(c.transcript_doc) return 'R'+c.rev+' · '+(c.target || c.transcript_doc+' 第 '+c.transcript_page+' 页文字稿')+
     (c.transcript_at?.startsWith('l')?' · 原文第 '+c.transcript_at.slice(1)+' 行':c.transcript_at?.startsWith('c')?' · 人工更正':c.transcript_at?' · 模型初读':'');
   if(c.receipt_mark) return '验收选区 · 收款行 '+c.payrow+' · 费用 '+c.receipt_fee.split('/').at(-1)+' · R'+c.rev;
@@ -552,7 +555,7 @@ export function returnUrl(c, workspace) {
   const query = new URLSearchParams(knownParams(new URLSearchParams(c.params), [...caseKeys,'preview']));
   if (c.rev) query.set('rev', c.rev);
   if (c.rev && c.payrow) query.set('payrow',c.payrow);
-  for(const key of ['receipt_mark','receipt_fee','receipt_finding','receipt_basis','quality_tab','quality_fee','recheck_basis','recheck_finding','quality_report','report_section','report_signoff','report_check','field_history','history_basis','history_scope',
+  for(const key of ['receipt_mark','receipt_fee','receipt_finding','receipt_basis','quality_tab','quality_fee','recheck_basis','recheck_finding','recheck_return','recheck_origin','quality_report','report_section','report_signoff','report_check','field_history','history_basis','history_scope',
     'invoice_finding','invoice_fee','invoice_basis','invoice_tab','transcript_doc','transcript_page','transcript_basis','transcript_at']) if(c[key]) query.set(key,c[key]);
   if (c.expense) query.set('expense',c.expense);
   if (c.expense_rule) query.set('expense_rule',c.expense_rule);

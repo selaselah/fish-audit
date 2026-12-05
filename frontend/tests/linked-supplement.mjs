@@ -4,6 +4,7 @@ import {join} from 'node:path';
 import {controls} from './payment-service-period.mjs';
 import {verifyArchive} from './payment-signoff-holds.mjs';
 import {checkVisiblePageTools,inspect,size} from './review-screen.mjs';
+import {revisitRequirement} from './return-requirement-location.mjs';
 
 const js=JSON.stringify;
 const q=selector=>'document.querySelector('+js(selector)+')';
@@ -87,6 +88,12 @@ export async function checkLinkedSupplement(ctx,{id,paper,api,signedIn,items,iss
   if(manual) {
     assert.ok(comparisons.every(c=>!c.expense && !c.declaration && !c.finding));
     assert.match(await evaluate(q(pane)+'.innerText'),/待人工对应/);
+    const slots=comparisons.map(c=>pane+' [data-return-member="'+c.returned.expense+'"] [data-return-comparison="'+c.returned.finding+'"]');
+    for(const slot of slots) await click(slot+' > summary');
+    await revisitRequirement(ctx,{old:comparisons[1].returned,basis:childHash,originRev:1,facet:slots[1]+' > summary'});
+    assert.equal(await evaluate(q(slots[0])+'.open'),false);
+    assert.equal(await evaluate(q(slots[1])+'?.innerText.includes("人工对应")'),true);
+    assert.equal(await evaluate(q('#chat-ask-scope')+'.value'),'payment/request');
   } else {
     const member=items[1];
     const check=pane+' [data-return-comparison="'+member.finding+'"]';
