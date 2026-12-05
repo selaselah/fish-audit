@@ -88,6 +88,7 @@ const PaymentChat = (() => {
       if (ctx.row && (fact?!ctx.rowFacts.has(ref):!ctx.rowPages.has(pageRef))) continue;
       const doc=fact?.doc || pageRef.split('/')[0], number=fact?.page || Number(pageRef.slice(doc.length+2));
       const manifest=ctx.index.documents.get(doc);
+      if(ctx.askDocument && doc!==ctx.askDocument) continue;
       if (!Number.isSafeInteger(number) || number<1 || !manifest || number>manifest.pages) continue;
       if (!pages.has(pageRef)) pages.set(pageRef,{ref:pageRef,doc,name:manifest.name,number,sources:[]});
       pages.get(pageRef).sources.push({ref,fact});
@@ -590,7 +591,13 @@ const PaymentChat = (() => {
     }
   }
   function updateScopeLabel(ctx) {
+    PaymentChatScope.sync(ctx);
     let label=ctx.wholeLabel;
+    if(ctx.bundle?.report.graph.payment_request?.expense_lines) {
+      const place=PaymentChatScope.locate(ctx.bundle,PaymentChatScope.selected(ctx));
+      $('#chat-question').placeholder=place?.doc?'就这份附件提问…':place?.part?'就这笔分配提问…':place?.line?'就这条费用提问…':'就整笔付款提问…';
+      if(ctx.view==='history') label=place?.label || label;
+    }
     if(ctx.view==='inspection' && !ctx.bundle && state.detail?.payment_request) {
       const waiting=PaymentRun.read(state.detail,Team.route().params);
       if(waiting?.line) label='费用 '+waiting.lineNumber+' · '+waiting.line.description;
@@ -655,7 +662,11 @@ const PaymentChat = (() => {
     card.append(metrics,list);fill();
     return card;
   }
-  function answerCard(ctx,answer) {
+  function answerCard(ctx,answer,place) {
+    if(place) {
+      const scoped=PaymentChatScope.card(ctx,answer,place);
+      if(scoped) return scoped;
+    }
     if (answer.kind==='summary') return resultCard(ctx);
     const card=box('chat-answer');
     if (answer.kind==='payment') {
@@ -670,20 +681,21 @@ const PaymentChat = (() => {
       for (const id of answer.findings) {
         const f=ctx.findings.get(id);if (!f) continue;
         const check=box('chat-answer-check',findingLink(ctx,f));
+        if(answer.shared?.[id]) check.prepend(el('small',answer.shared[id]));
         if (answer.kind==='findings') check.append(el('p',f.detail),...citations(ctx,f));
         if (f.basis) check.append(ruleBasis(ctx,f,answer.kind==='basis'));
         check.dataset.chatFinding=f.id;card.append(check);
       }
     } else if (answer.kind==='evidence') {
       for (const ref of answer.facts) {
-        const f=ctx.index.facts.get(ref);if (!f || ctx.row && !ctx.rowFacts.has(ref)) continue;
+        const f=ctx.index.facts.get(ref);if (!f || ctx.row && !ctx.rowFacts.has(ref) || ctx.askDocument && ctx.askDocument!==f.doc) continue;
         const line=sourceLine(ctx,f), page={name:ctx.index.documents.get(f.doc)?.name || f.name,number:f.page};
         const item=box('chat-answer-check',el('strong',f.label),el('small',statusName(f.status),'chat-proof-state'));
         item.append(el('small',line?'原页文字':'识别引文','chat-quote-kind'),
           el('blockquote',f.field.includes('account')?'账号见原页':line?.text || f.quote),
           originalLink(ctx,page,{ref:f.id,fact:f},true));card.append(item);
       }
-    } else card.append(el('p','这版底稿中没有足以回答这个问题的依据。'));
+    } else card.append(el('p',place?'当前提问范围内缺少回答这个问题的依据。':'这版底稿中没有足以回答这个问题的依据。'));
     return card;
   }
   function ready(ctx) {
@@ -710,16 +722,23 @@ const PaymentChat = (() => {
     for (const t of [...ctx.turns.values()].sort((a,b)=>(a.seq ?? Infinity)-(b.seq ?? Infinity))) {
       const group=box('chat-turn',el('p',t.question,'chat-user'));
       group.dataset.key=t.key;
+      const place=PaymentChatScope.locate(ctx.bundle,t.scope);
+      if(t.scope) group.dataset.askScope=t.scope;
       if (t.status==='done') {
-        const source=answerContext(ctx,t.payrow);
-        const card=source?answerCard(source,t.answer):el('p','此版无法定位原问答所据的付款行。');
+        const source=answerContext(ctx,t.payrow || place?.part?.row);
+        const bound=!t.scope || place && t.answer.scope?.key===t.scope;
+        const card=source && bound?answerCard(place?.doc?{...source,askDocument:place.doc.id}:source,t.answer,place):el('p','此版无法定位原问答所据的范围。');
         const receipt=el('details','','chat-receipt');
         receipt.append(el('summary','问答回执'),el('small',t.answer.model),el('code',t.answer.response_id));
+        if(place) {
+          receipt.append(el('small','R'+ctx.rev+' 底稿 SHA-256'),el('code',ctx.bundle.sha256));
+          if(t.answer.request_sha256) receipt.append(el('small','模型请求 SHA-256'),el('code',t.answer.request_sha256));
+        }
         const rowNumber=t.payrow && ctx.bundle.payment_rows.findIndex(r=>r.key===t.payrow)+1;
-        group.append(el('small','审核助手 · R'+ctx.rev+(rowNumber?' · 第 '+rowNumber+' 行':''),'chat-byline'),card,receipt);
+        group.append(el('small','审核助手 · R'+ctx.rev+(place?' · '+place.label:rowNumber?' · 第 '+rowNumber+' 行':''),'chat-byline'),card,receipt);
       } else if (t.status==='pending') group.append(el('p','正在查阅底稿…','chat-pending'));
       else {
-        const retry=action('重试',()=>send(ctx,t.question,t.key,t.payrow),'text-button');
+        const retry=action('重试',()=>send(ctx,t.question,t.key,t.payrow,t.scope || ''),'text-button');
         retry.disabled=!ready(ctx);group.append(box('chat-error',el('p',t.error),retry));
       }
       log.append(group);
@@ -750,7 +769,7 @@ const PaymentChat = (() => {
       const data=await api(listUrl(ctx,before),{signal:ctx.controller.signal});
       if (current!==ctx) return;
       if (data.sha256!==ctx.bundle.sha256) throw Error('对话所据的底稿版本已变化。');
-      for (const t of data.turns) ctx.turns.set(turnKey(t.key,t.payrow),t);
+      for (const t of data.turns) ctx.turns.set(turnKey(t.key,t.scope || t.payrow),t);
       if (!ctx.loaded || before) ctx.older=data.older;
       ctx.loaded=true;paint(ctx,bottom && !before && ctx.turns.size>0);
       if (before && ctx.view==='history') log.scrollTop+=log.scrollHeight-prior;
@@ -759,23 +778,24 @@ const PaymentChat = (() => {
       if (current===ctx) notice(e.message,()=>historyPage(ctx,before));
     }
   }
-  async function send(ctx,text,key=crypto.randomUUID(),payrow='') {
+  async function send(ctx,text,key=crypto.randomUUID(),payrow='',scope=PaymentChatScope.selected(ctx)) {
     if (current!==ctx || !ready(ctx) || !text.trim()) return;
-    const question=text.trim(), id=turnKey(key,payrow), existing=ctx.turns.get(id);
+    const question=text.trim(), id=turnKey(key,scope || payrow), existing=ctx.turns.get(id);
     if (ctx.view!=='history') showView(ctx,'history');
-    ctx.sending=true;ctx.turns.set(id,{...existing,key,payrow,question,status:'pending'});
+    ctx.sending=true;ctx.turns.set(id,{...existing,key,payrow,scope,question,status:'pending'});
     if (!existing) $('#chat-question').value='';
     notice('');paint(ctx,true);
     try {
       const data=await api(listUrl(ctx,null,payrow),{method:'POST',headers:{'Content-Type':'application/json'},signal:ctx.controller.signal,
-        body:JSON.stringify({key,question})});
+        body:JSON.stringify({key,question,...(scope?{scope,basis:ctx.bundle.sha256}:{})})});
       if (ctx!==current) return;
-      if (data.sha256!==ctx.bundle.sha256 || data.turn.key!==key) throw Error('回答与当前底稿不一致。');
+      if (data.sha256!==ctx.bundle.sha256 || data.turn.key!==key || (data.turn.scope || '')!==scope || data.turn.payrow!==payrow)
+        throw Error('回答与提问时的底稿或范围不一致。');
       ctx.turns.set(id,data.turn);
       if (data.turn.status==='done') notice('已回答');
     } catch (e) {
       if (ctx!==current) return;
-      ctx.turns.set(id,{...existing,key,payrow,question,status:'failed',error:e.message});
+      ctx.turns.set(id,{...existing,key,payrow,scope,question,status:'failed',error:e.message});
     } finally {
       if (ctx===current) {ctx.sending=false;paint(ctx,true);poll(ctx);}
     }
@@ -902,6 +922,8 @@ const PaymentChat = (() => {
     narrow.addEventListener('change',()=>{if (!narrow.matches) closeDrawer();dispatchEvent(new Event('payment-chat-visibility'));});
     $('#chat-compose').onsubmit=e=>{e.preventDefault();if (current) send(current,$('#chat-question').value);};
     $('#chat-question').oninput=()=>{if (current) controls(current);};
+    $('#chat-ask-scope').onchange=()=>{if(current) updateScopeLabel(current);};
+    addEventListener('payment-original-change',()=>{if(current) updateScopeLabel(current);});
     $('#chat-question').onkeydown=e=>{
       if (e.key==='Enter' && !e.isComposing && e.keyCode!==229 && !e.shiftKey) {e.preventDefault();$('#chat-compose').requestSubmit();}
     };

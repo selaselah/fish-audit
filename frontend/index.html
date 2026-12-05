@@ -143,6 +143,7 @@
   <link rel="stylesheet" href="/assets/payment-inspection-report.css">
   <link rel="stylesheet" href="/assets/payment-field-history.css">
   <script src="/assets/payment-run.js" defer></script>
+  <script src="/assets/payment-chat-scope.js" defer></script>
   <script src="/assets/payment-chat.js" defer></script>
   <link rel="stylesheet" href="/assets/payment-chat.css">
   <script src="/peer-review.js" defer></script>
@@ -334,6 +335,7 @@
             </div>
           </div>
           <div class="chat-bottom">
+            <label id="chat-ask-range" hidden>提问范围<select id="chat-ask-scope" aria-label="提问范围"></select></label>
             <form id="chat-compose">
               <textarea id="chat-question" aria-label="询问付款审核助手" placeholder="询问这笔付款…" rows="1" maxlength="1000"></textarea>
               <button id="chat-send" type="submit" aria-label="发送问题" title="发送问题" disabled>↑</button>

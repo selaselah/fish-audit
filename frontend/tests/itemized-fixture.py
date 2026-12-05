@@ -38,7 +38,9 @@ mail_reply="--mail-reply" in sys.argv
 receipt_marks=mail_reply or "--receipt-marks" in sys.argv
 run_progress="--run-progress" in sys.argv
 workbook_roster="--workbook-roster" in sys.argv
-batch_fields="--batch-field-history" in sys.argv
+chat_mismatch="--batch-chat-discrepancy" in sys.argv
+batch_chat=chat_mismatch or "--batch-chat-scope" in sys.argv
+batch_fields=batch_chat or "--batch-field-history" in sys.argv
 acceptance_identity="--acceptance-identity" in sys.argv
 supplier_acceptance=acceptance_identity or "--supplier-acceptance" in sys.argv
 batch_allocations=batch_fields or supplier_acceptance or workbook_roster or "--batch-allocations" in sys.argv
@@ -50,7 +52,7 @@ if batch_fields or supplier_acceptance:
     split_files,split_readings=[],{}
     if batch_fields:
         from batch_field_fixture import application,materials
-        receipts=materials()
+        receipts=materials(misread=not batch_chat,equipment_price="750.00" if chat_mismatch else "800.00")
     else:
         receipts=[*materials(),receipt(corrected=True)]
     if acceptance_identity:
@@ -180,6 +182,25 @@ app=create_app(store,worker)
 if "--serve" in sys.argv:
     from waitress import serve
     assert (corrections or service_period or planned_date or fee_category or invoice_number or delivery_scope or fee_acceptance or receipt_marks or run_progress or batch_allocations) and folder.resolve()==Path(os.environ["AUDIT_DATA_DIR"]).resolve() and int(os.environ["PORT"]) not in (8000,8010)
+    if batch_chat:
+        import payment_chat
+        def select_answer(model,instruction,content,schema,name):
+            assert name=="payment_chat_sources"
+            data=json.loads(content[0]["text"])
+            if "整笔" in data["question"]:
+                answer={"kind":"payment","refs":list(data["rows"])[:3]}
+            elif "全部" in data["question"]:
+                answer={"kind":"invoice_inventory"}
+            elif "合同" in data["question"]:
+                answer={"kind":"findings","refs":[k for k,*_ in data["checks"] if k.startswith("F13-")]}
+            else:
+                deadline=time.monotonic()+45
+                while not (directory/"release-chat").is_file():
+                    if time.monotonic()>deadline: raise RuntimeError("browser did not release the answer")
+                    time.sleep(.05)
+                answer={"kind":"invoice_items","refs":list(data["invoice_items"])}
+            return {"answer":answer},{"model":"fixture","response_id":"scoped-browser-qa"}
+        payment_chat.structured=select_answer
     worker.start()
     serve(app,host="127.0.0.1",port=int(os.environ["PORT"]))
     raise SystemExit

@@ -212,6 +212,22 @@ button.chat-more,#chat-older { min-height:34px; padding:3px 1px; font-size:.8rem
 .chat-pending,.chat-error { font-size:.84rem; padding:8px; color:var(--secondary); }
 .chat-error { color:var(--issue); }
 .chat-bottom { flex:none; padding:10px 12px 12px; border-top:1px solid var(--line); background:var(--surface); }
+#chat-ask-range { display:flex; align-items:center; gap:8px; color:var(--secondary); font-size:.78rem; }
+#chat-ask-range[hidden] { display:none; }
+#chat-ask-scope { flex:1; min-width:0; min-height:32px; font:inherit; color:var(--ink); }
+.scoped-chat-title { display:block; margin-bottom:4px; }
+.scoped-chat-item { display:grid; gap:5px; padding:10px 0; }
+.scoped-chat-item + .scoped-chat-item { border-top:1px solid var(--line); }
+.scoped-chat-heading { display:flex; align-items:center; gap:7px; }
+.scoped-chat-heading > span:first-child { color:var(--muted); font-size:.73rem; white-space:nowrap; }
+.scoped-chat-heading > strong { flex:1; }
+.scoped-chat-payee { color:var(--secondary); }
+.scoped-chat-amounts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin:3px 0; }
+.scoped-chat-amounts dt { color:var(--muted); font-size:.74rem; }
+.scoped-chat-amounts dd { margin:2px 0; font-size:.94rem; font-weight:650; font-variant-numeric:tabular-nums; }
+.scoped-chat-sources { display:flex; gap:14px; align-items:baseline; flex-wrap:wrap; }
+.scoped-chat-excerpt summary { color:var(--secondary); cursor:pointer; font-size:.8rem; }
+.scoped-chat-excerpt[open] { flex-basis:100%; }
 #chat-prompts { display:flex; flex-wrap:wrap; gap:5px; }
 .chat-tools { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .chat-tools label { margin:0; font-size:.77rem; color:var(--secondary); }
@@ -248,7 +264,8 @@ button.chat-more,#chat-older { min-height:34px; padding:3px 1px; font-size:.8rem
   #payment-chat-drawer::backdrop { background:#19263e66; }
   #payment-chat-content { height:100%; }
   #chat-dismiss { display:grid; margin-inline-start:auto; }
-  #payment-chat-drawer .chat-bottom:has(> .modal-page-tools) { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"compose compose" "status tools"; column-gap:8px; align-items:center; }
+  #payment-chat-drawer .chat-bottom:has(> .modal-page-tools) { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"scope scope" "compose compose" "status tools"; column-gap:8px; align-items:center; }
+  #payment-chat-drawer #chat-ask-range { grid-area:scope; }
   #payment-chat-drawer #chat-compose { grid-area:compose; }
   #payment-chat-drawer #chat-status { grid-area:status; }
   #payment-chat-drawer .chat-bottom > .modal-page-tools { grid-area:tools; position:relative; inset:auto; margin-top:6px; justify-self:end; }
