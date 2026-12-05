@@ -31,6 +31,10 @@ def declared_rows(graph, findings, facts, request):
     known = set(recipients)
     checks = defaultdict(list)
     for finding in findings:
+        if finding["rule"] == "I02":
+            owners = {recipient_id(int(ref.split("/")[2])) for ref in finding["evidence"] if ref.startswith("payment/expense/")}
+            for owner in owners.intersection(known):
+                checks[owner].append(finding)
         if finding["rule"] in ("F02", "F03", "F04", "F05", "F06", "F07", "F08", "F09", "F10", "F11", "F12", "F13", "F14", "F17"):
             addressed = known.intersection(finding["evidence"])
             if len(addressed) == 1 or finding["rule"] == "F05":

@@ -15,7 +15,7 @@ from config import BANK, PERFORMANCE, PROFILE, RULE_VERSION, TRAVEL
 from conclusions import STATUS, conclusion
 from graph import KINDS, audit_documents, compact
 from invoice_approval import FORMAT as INVOICE_APPROVAL_FORMAT
-from invoice_comparison import FORMAT as INVOICE_LOOKUP, check_history as check_invoice_history
+from invoice_comparison import ALLOCATION_SINCE as INVOICE_ALLOCATION_SINCE, FORMAT as INVOICE_LOOKUP, check_history as check_invoice_history
 from invoice_identity import FORMAT as INVOICE_IDENTITY_FORMAT, InvoiceIdentities, identity_key, match_claim, within_case
 from invoice_masks import FORMAT as MASK_FORMAT, withheld_invoices
 from invoice_proof import FORMAT as INVOICE_SOURCE_FORMAT
@@ -260,7 +260,9 @@ def execute(graph, profile=PROFILE, payment_lookup=None):
         if not numbers and not masked:
             record("I02", "missing", "缺少可比对的本案发票号码。", [], doc_ids)
         else:
-            check_invoice_history(graph,record)
+            bound = profile == payment_request.PROFILE and graph["payment_request"].get("expense_lines") and RULE_VERSION >= INVOICE_ALLOCATION_SINCE
+            checks = project_checks if bound else ()
+            check_invoice_history(graph,record,checks)
 
     if profile==payment_request.PROFILE:
         if graph["payment_request"]["scope"]==TRAVEL and kinds.get("claim"):

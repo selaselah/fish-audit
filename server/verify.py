@@ -22,7 +22,7 @@ from evidence import has_contract_dates, verify_contract_dates
 from config import CaseError
 from field_receipts import verify_field_sources
 from invoice_approval import FORMAT as INVOICE_APPROVAL_FORMAT, LEGACY_FORMAT as LEGACY_APPROVAL, PROFILES as INVOICE_PROFILES, validate as validate_invoice_approval
-from invoice_comparison import FORMAT as INVOICE_LOOKUP, archived_identity, check_history as check_invoice_history, code_relations, lookup_numbers, screen
+from invoice_comparison import ALLOCATION_SINCE, FORMAT as INVOICE_LOOKUP, archived_identity, check_history as check_invoice_history, code_relations, lookup_numbers, screen
 from invoice_identity import FORMAT as INVOICE_IDENTITY_FORMAT, InvoiceIdentities, identity_relations, printed_claim_pair
 from invoice_masks import FIELDS as NUMBER_FIELDS, FORMAT as MASK_FORMAT, verify_masks, withheld_invoices
 from invoice_proof import FORMAT as INVOICE_SOURCE_FORMAT, invoice_number_edges, source_record as invoice_source_record
@@ -142,7 +142,11 @@ def verify_signed_invoices(bundle, hashes, report, journal, revision, nodes, app
                 expected=[]
                 def record(rule,status,detail,refs,*,invoice_lookup):
                     expected.append((status,detail,list(dict.fromkeys(refs)),invoice_lookup))
-                check_invoice_history(graph,record)
+                checks = ()
+                if (report["policy"]["profile"] == payment_request.PROFILE and graph.get("payment_request", {}).get("expense_lines")
+                        and report["policy"]["version"] >= ALLOCATION_SINCE):
+                    checks = payment_expenses.issued(graph)
+                check_invoice_history(graph,record,checks)
                 actual=[(f["status"],f["detail"],f["evidence"],f.get("invoice_lookup")) for f in report["findings"] if f["rule"]=="I02"]
                 require(actual==expected,"I02 发现与逐票核对的同号候选、代码或证据不符")
     groups = {}

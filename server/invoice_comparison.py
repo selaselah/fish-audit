@@ -8,6 +8,7 @@ from invoice_proof import field_source, invoice_number_edges
 
 
 FORMAT = "signed-invoice-identity-v1"
+ALLOCATION_SINCE = "2026.12.05.10"
 
 
 def archived_id(case_id,revision,fact):
@@ -95,8 +96,23 @@ def code_relations(rows):
     return list(nodes.values()),edges
 
 
-def check_history(graph,record):
+def allocation_index(graph, checks):
+    """An accepted F08 binds exactly one submitted allocation to the numbered invoice unit."""
+    numbers = {fact["id"]: fact.get("unit") or fact["doc"] for fact in graph["facts"] if fact["field"] == "invoice_id"}
+    result = defaultdict(list)
+    for rule, status, _, refs, units in checks:
+        if rule != "F08" or status != "ok" or len(units) != 1:
+            continue
+        facts = [ref for ref in refs if numbers.get(ref) == units[0]]
+        fees = [ref for ref in refs if ref.startswith("payment/expense/")]
+        if len(facts) == len(fees) == 1:
+            result[facts[0]].append(fees[0])
+    return result
+
+
+def check_history(graph,record,expense_checks=()):
     historical=defaultdict(list)
+    allocations=allocation_index(graph,expense_checks) if expense_checks else {}
     for row in graph["prior_invoices"]:
         historical[row["number_key"]].append(row)
     partial=withheld_invoices(graph)
@@ -110,6 +126,7 @@ def check_history(graph,record):
         states = defaultdict(int)
         refs = number["facts"].copy()
         comparisons = []
+        refs.extend(key for fact in number["facts"] for key in allocations.get(fact, ()))
         for row in candidates:
             comparison = compare(number,row)
             states[comparison]+=1

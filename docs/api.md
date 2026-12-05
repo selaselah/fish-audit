@@ -992,6 +992,10 @@ curl -F 'title=本月采购验收' -F 'files=@合同.docx' -F 'files=@发票.pdf
 
 当 `policy.invoice_sources` 为 `signed-invoice-v1` 时，每条 `graph.prior_invoices` 记录均含前案底稿摘要 `report_hash`、人工签收摘要 `signoff_hash`、原件和页图摘要。其 `source` 保存依据类别 `basis`、原文字层的 SHA-256、可定位的行号及签收时间。`native_line` 表示原生文字行匹配，`field_check` 表示带原件核对记录的人工确认。`historical_record` 和 `historical_confirmation` 分别表示旧版底稿的字段记录与旧版人工确认。
 
+从规则版 `2026.12.05.10` 起，按费用行提单的 I02 在 `evidence` 中列出本版 F08 已核对票号、购销双方和项目的收款分配。费用与分配可同时引用同一项 I02。各项查验使用自己的 `invoice_lookup.candidates[].comparison`，完整标识相同、同号异代码和资料待核分别记录。查验范围为出具时本企业的已签收底稿。财务的核验记录与银行付款执行分别取证。
+
+财务可通过 `GET /api/cases/<前案>/reports/<rev>/signed-decision?basis=<report_hash>&signoff=<signoff_hash>` 查看所引的人工决定。企业入口使用 `/api/w/<wid>/cases/…`。两项摘要对应同一版签收后，接口跳转到该版签收报告或底稿的验收意见。摘要不符返回 409。员工无法读取财务底稿，其他企业无法通过前案编号取得签收记录。
+
 证据包的 `prior/{案件}/r{版本}/` 包含所据的 `report.json`、`signoff.json`、对应发票原件、页图和文字层。引用过人工核图或独立复核的版本还带有相应的来源底稿。旧包可按所记的证据格式校验。跨案付款检查也会核对所引人工字段的原件与页图。
 
 最终决定的字段为 `rev`、`reviewer`、`decision`、`note`，决定可为 `approve`、`return` 或 `escalate`。已归档、正在重算或提交过期版本返回 409。下载及操作均以任务和版本为范围。错误响应采用 `{"error":"可读说明"}`。

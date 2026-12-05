@@ -15,6 +15,8 @@ RULES = {
 }
 INVOICE_RULES = {"F08", "F09", "F12"}
 DIRECT = INVOICE_RULES | {"F10", "F13", "F14", "F17"}
+# One invoice comparison may support several allocations. Per-fee corrections use DIRECT.
+ALLOCATION_RULES = DIRECT | {"I02"}
 SOURCE_KEY = "payment_expense_sources"
 FORMAT = "invoice-expense-lines/1"
 SHARED_ROW_SINCE = "2026.12.05.08"
@@ -293,14 +295,14 @@ def hierarchy(report, rows):
     findings = {f["id"]:f for f in report["findings"]}
     direct = defaultdict(list)
     for f in findings.values():
-        if f["rule"] in DIRECT:
+        if f["rule"] in ALLOCATION_RULES:
             for ref in f["evidence"]:
                 if ref.startswith("payment/expense/"):
                     direct[ref].append(f["id"])
     pages = (graph.get(SOURCE_KEY) or {}).get("pages", [])
     assigned, groups = set(), []
     for i, (recipient, location) in enumerate(zip(request["recipients"], rows), 1):
-        common = [k for k in dict.fromkeys([*location["checks"], *location.get("terms",[])]) if findings[k]["rule"] not in DIRECT
+        common = [k for k in dict.fromkeys([*location["checks"], *location.get("terms",[])]) if findings[k]["rule"] not in ALLOCATION_RULES
                   or findings[k]["rule"]=="F12" and not findings[k]["fee_category"]["expense"]]
         lines = []
         for j, item in enumerate(recipient.get("expenses", []), 1):

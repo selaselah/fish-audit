@@ -41,6 +41,7 @@
         {% for a in check.links %} · <a href="{{ a.url }}">{{ a.label }}</a>{% endfor %}</p>{% endfor %}</div>{% endfor %}{% endif %}</section>
   <section id="report-rules"><h2>规则与依据</h2>
     {% for f in report.checks %}<details class="report-rule" id="check-{{ f.id }}" data-rule="{{ f.id }}"{% if report.initial_check==f.id %} open{% endif %}><summary><small>{{ f.id }}</small><strong>{{ f.title }}</strong><span data-status="{{ f.key }}">{{ f.status }}</span></summary>
+      {% if not report.signoff and f.id.startswith('I02-') and f.scope_label %}<p>本单涉及 · {{ f.scope_label }}</p>{% endif %}
       {% if report.signoff %}<div class="signed-finding">{% if f.scope_label %}<p class="signed-scope">{{ f.scope_label }}</p>{% endif %}<h3>财务复核{% if f.review_state %} · {{ f.review_state }}{% endif %}</h3>
         {% if f.reviews %}{% for note in f.reviews %}{{ entry(note) }}{% endfor %}
         {% elif report.signoff.journal_hash %}<p>签收时未留存本项逐项处置。</p>{% else %}<p>历史签收未封存逐项处理记录。</p>{% endif %}

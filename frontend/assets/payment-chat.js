@@ -47,6 +47,15 @@ const PaymentChat = (() => {
       }
       const node=ctx.index.nodes.get(ref);
       if(node?.type==='payment_expense_line' || node?.type==='payment_allocation') {
+        if(f.rule==='I02' && node.type==='payment_allocation') {
+          const place=PaymentChatScope.locate(ctx.bundle,ref);
+          if(!place?.part) continue;
+          const label='费用 '+place.line.number+' · '+place.line.description+' · ¥'+PaymentApplication.display(PaymentApplication.cents(place.part.amount));
+          const params={rev:ctx.rev,payrow:place.part.row,quality_fee:ref,quality_tab:'rules'};
+          const item=Team.paperLink(label,ctx.id,'chat-source chat-submitted-source',new URLSearchParams(params));
+          item.dataset.invoiceAllocation=ref;item.setAttribute('aria-label',label+' · '+place.part.name);
+          sources.push(item);continue;
+        }
         const button=action(node.label+' · ¥'+node.amount,()=>node.type==='payment_expense_line'?PaymentRows.selectLine(node.line):openExpense(ref),'chat-source chat-submitted-source');
         sources.push(button);continue;
       }
@@ -181,6 +190,24 @@ const PaymentChat = (() => {
   }
   function citations(ctx,f) {
     const sources=[...submittedSources(ctx,f),...PaymentExpenses.ruleSources(ctx,f)];
+    if(f.rule==='I02' && f.invoice_lookup?.candidates.length) {
+      const candidates=f.invoice_lookup.candidates.flatMap(({id,comparison})=>{
+        const row=ctx.index.prior.get(id);
+        return row?.source?.format==='signed-invoice-v1' && f.evidence.includes(id)?[{row,comparison}]:[];
+      });
+      if(candidates.length) {
+        const priority={same:0,uncertain:1,different:2};
+        candidates.sort((a,b)=>priority[a.comparison]-priority[b.comparison]);
+        const editions=new Set(candidates.map(({row})=>row.case_id+'/'+row.rev));
+        const history=el('section','','invoice-history-card');
+        history.setAttribute('aria-label','关联的前案签收');
+        history.append(el('strong','前案签收 · '+editions.size+' 份'));
+        const card=({row,comparison})=>signedInvoiceSource(row,comparison,true);
+        history.append(card(candidates[0]));
+        if(candidates.length>1) history.append(lazyFold('其余 '+(candidates.length-1)+' 处同号引文',()=>candidates.slice(1).map(card)));
+        sources.unshift(history);
+      }
+    }
     let pages=originalPages(ctx,f);
     const readerRow=PaymentInspection.dateRow(ctx.bundle,f);
     if (readerRow) {

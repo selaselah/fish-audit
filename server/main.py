@@ -18,7 +18,7 @@ if __name__ == "__main__":
     if local_python.is_file() and Path(sys.prefix).resolve() != local_env:
         os.execv(str(local_python), [str(local_python), *sys.argv])
 
-from flask import Blueprint, Flask, g, jsonify, redirect, request, send_file, send_from_directory
+from flask import Blueprint, Flask, g, jsonify, redirect, request, send_file, send_from_directory, url_for
 from PIL import Image
 from waitress import serve
 from werkzeug.exceptions import HTTPException
@@ -61,7 +61,7 @@ from review import review_text
 from report_comparison import compare as compare_reports
 import signature_purposes
 from rule_replay import RulesUnavailable, replay_from_git
-from storage import Store, authorize_write, encode, stamp
+from storage import Store, authorize_write, encode, source_hashes, stamp
 from supplements import observations
 from walkthrough import EXPENSE_ID, EXPENSE_RULE, PREVIEW_REF, append_reply, list_notes, save_note
 from workbench import inbox, search_evidence
@@ -856,6 +856,26 @@ def create_app(store, worker):
             data.pop("referrals", None)
         data["can_review"] = g.role != "employee"
         return jsonify(data)
+
+    @business.get("/cases/<case_id>/reports/<int:rev>/signed-decision")
+    def signed_decision(case_id, rev):
+        if (set(request.args) != {"basis", "signoff"} or
+                any(len(request.args.getlist(k)) != 1 or not re.fullmatch(r"[a-f0-9]{64}", request.args[k]) for k in request.args)):
+            raise CaseError("查看前案意见需要该版底稿和人工签收的摘要。", 400)
+        with store.connect() as db:
+            db.execute("BEGIN")
+            content, decision = store.signed_version(db, case_id, rev)
+        basis, signed = source_hashes(content, decision)
+        if decision["workspace"] != g.workspace or (basis, signed) != (request.args["basis"], request.args["signoff"]):
+            raise CaseError("所引的前案底稿或签收意见与这版记录不符。", 409)
+        params = {"wid": g.workspace} if g.workspace != "local" else {}
+        if json.loads(content)["graph"].get("payment_request"):
+            params.update(quality_report=basis, report_signoff=signed, report_section="report-outcome")
+        else:
+            params["walktab"] = "report"
+        response = redirect(url_for("workpaper", case_id=case_id, rev=rev, **params))
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
 
     @business.get("/cases/<case_id>/reports/<int:rev>")
     def report(case_id, rev):

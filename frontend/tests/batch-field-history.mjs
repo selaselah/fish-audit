@@ -44,6 +44,10 @@ export async function checkBatchFields(ctx,fixture,{app,workpaper,signedIn,uploa
   await call('Page.navigate',{url:paper+'?rev=1&expense_line=2&quality_tab=rules'});
   await wait('state.bundle?.rev===1 && PaymentRows.line()?.number===2','second submitted expense in R1');
   const first=await evaluate('state.bundle');
+  if(process.argv.includes('--prior-invoice')) {
+    const {checkPriorInvoice}=await import('./prior-invoice.mjs');
+    await checkPriorInvoice(ctx,fixture,first,{id,paper,api,app,signedIn,workpaper});return;
+  }
   if(process.argv.includes('--shared-invoice')) {
     const {checkSharedInvoice}=await import('./shared-invoice.mjs');
     await checkSharedInvoice(ctx,fixture,first,{id,paper,api,app,signedIn});return;

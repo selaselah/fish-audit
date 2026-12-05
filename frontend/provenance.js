@@ -1589,22 +1589,28 @@ function accountComparison(item,graph) {
 
 const invoiceMatchLabel = {same:'完整标识相同',uncertain:'资料不足，需核对',different:'同号异代码，已排除'};
 
-function signedInvoiceSource(row, comparison=row.comparison) {
+function signedInvoiceSource(row, comparison=row.comparison, compact=false) {
   const source = row.source;
   const basis = {native_line:'原生文字层匹配',field_check:'审计人员已核对原件与页图',
     historical_record:'历史底稿记载的票号',historical_confirmation:'历史人工确认记录'}[source.basis];
   const origin = Team.paperLink('查看签收版原页',row.case_id,'source-jump',new URLSearchParams({rev:row.rev,fact:row.fact}));
   origin.target='_blank'; origin.rel='noopener';
   const original = link('下载前案原件',Team.cases()+'/'+row.case_id+'/documents/'+row.doc+'/original?rev='+row.rev,'source-jump');
+  const pins=new URLSearchParams({basis:row.report_hash,signoff:row.signoff_hash});
+  const decision=link('查看签收意见',Team.cases()+'/'+row.case_id+'/reports/'+row.rev+'/signed-decision?'+pins,'source-jump');
+  decision.target='_blank';decision.rel='noopener';
   const where = '第 '+row.page+' 页'+(source.line ? ' · 第 '+source.line+' 行' : '');
   const hashes = lazyFold('核对文件摘要',()=>[
+    ...(compact?[original]:[]),
     el('p','原件 SHA-256'),el('code',row.source_hash),el('p','页图 SHA-256'),el('code',row.page_hash),
     el('p','文字层 SHA-256'),el('code',source.text_sha256),el('p','签收底稿 SHA-256'),el('code',row.report_hash),
     el('p','人工签收 SHA-256'),el('code',row.signoff_hash)]);
-  const panel=box('invoice-source',el('strong',row.title+' · R'+row.rev),
+  const title=el('strong',row.title+' · R'+row.rev);
+  const heading=compact?box('invoice-history-heading',title,el('span',invoiceMatchLabel[comparison],'chat-severity '+({same:'risk',uncertain:'missing',different:'ok'})[comparison])):title;
+  const panel=box('invoice-source',heading,
     el('small','人工决定 · '+statusName(row.decision)+' · '+time(source.signed_at),'small'),
-    el('blockquote',row.quote),el('small',basis+' · '+where,'small'),box('chips',origin,original));
-  if (comparison) panel.append(el('strong',invoiceMatchLabel[comparison]));
+    el('blockquote',row.quote),el('small',basis+' · '+where,'small'),box('chips',origin,decision,...(compact?[]:[original])));
+  if (comparison && !compact) panel.append(el('strong',invoiceMatchLabel[comparison]));
   if (row.identity?.kind==='short_unresolved') panel.append(el('p','前案八位号码缺少可唯一核准的同页代码。','muted'));
   for (const code of row.code_evidence || []) {
     const jump=Team.paperLink('查看代码原文',row.case_id,'source-jump',new URLSearchParams({rev:row.rev,fact:code.fact}));

@@ -1,6 +1,7 @@
 """Bound chat choices to the submitted expense, its allocation, or a specific original."""
 
 import re
+import unicodedata
 from collections import Counter, defaultdict
 
 from config import CaseError
@@ -9,6 +10,10 @@ from payment_review_sources import Originals
 
 
 KEY = re.compile(r"payment/(?:request|expense-line/[1-9][0-9]{0,2}|expense/[1-9][0-9]{0,2}/[1-9][0-9]{0,2})|document/d[0-9]{2,8}")
+TRANSFER_COUNT_QUESTION = re.compile(r"(?:付|打|汇|转)(?:了|过)[0-9一二两三四五六七八九十多几]+(?:笔|次)|(?:实际|确实|已经)(?:重复|多次)(?:转账|打款|付款|汇款)")
+ASKED_INVOICE = re.compile(r"(?:发票号码|发票号|票号)\s*[为是:：]?\s*[「“\"]?([0-9]{8,20})(?![0-9])")
+ASKED_CODE = re.compile(r"代码\s*[为是:：]?\s*[「“\"]?([0-9]{10,12})(?![0-9])")
+PAST_INVOICE = re.compile(r"前案|之前|以前|同号异代码|查重|(?:其他|别的|另一[张份]?)(?:付款|报销)单|已签收底稿")
 TRANSFER_STATE_QUESTION = re.compile(
     r"(?:已经?|实际|确实|曾经|有没有|是否已)(?:实际|成功)?(?:向[^，。？\s]{1,16})?(?:转[账给出入]|打款|汇[给出入款]|付给|到账|入账|划款)"
     r"|(?:已经?|实际|是否已)(?:付款|支付)(?!日|时间|金额|条件|依据|主体|人|方|账户|计划|期限|流程)"
@@ -127,6 +132,36 @@ def project(report, rows, key):
             "verdict":report["result"]["verdict"] if whole else line["result"]["verdict"] if line else None}
 
 
+def asks_invoice_history(question):
+    return bool(PAST_INVOICE.search(question) and re.search(r"发票|票号|这张票|同票|同号", question)
+                and re.search(r"票号|发票代码|同票|同号|查重|签收|出现过|用过|报过|报销过|重复报销", question)
+                and not (TRANSFER_COUNT_QUESTION.search(question) or TRANSFER_STATE_QUESTION.search(question)))
+
+
+def invoice_checks(question, kind, refs, findings, report):
+    if kind not in ("findings", "basis"):
+        return "unsupported", []
+    printed = unicodedata.normalize("NFKC", question)
+    numbers, codes = set(ASKED_INVOICE.findall(printed)), set(ASKED_CODE.findall(printed))
+    archived = {r["id"]:r.get("identity", {}).get("code") for r in report["graph"].get("prior_invoices", ())} if codes else {}
+    chosen, seen_numbers, seen_codes = [], set(), set()
+    for ref in refs:
+        finding = findings[ref]
+        if finding["rule"] != "I02":
+            continue
+        lookup = finding.get("invoice_lookup") or {}
+        number = lookup.get("number") or {}
+        values = {number.get("code")} | {archived.get(c["id"]) for c in lookup.get("candidates", ())}
+        if numbers and number.get("value") not in numbers or codes and codes.isdisjoint(values):
+            continue
+        chosen.append(ref)
+        seen_numbers.add(number.get("value"))
+        seen_codes.update(values)
+    if not numbers <= seen_numbers or not codes <= seen_codes:
+        return "unsupported", []
+    return (kind, chosen) if chosen else ("unsupported", [])
+
+
 def match_question(focus,report,question,kind,refs,facts,findings,inventory):
     """An explicit expense, payee or original cannot be replaced by a different selection."""
     request=report["graph"]["payment_request"]
@@ -165,6 +200,15 @@ def match_question(focus,report,question,kind,refs,facts,findings,inventory):
     items=focus["invoices"] if kind=="invoice_items" else focus["rows"] if kind=="payment" else None
     if requested and items is not None:
         refs=[key for key in refs if all(items[key][field] in labels for field,labels in requested.items())]
+    if requested and kind in ("findings","basis"):
+        history = [k for k in refs if findings[k]["rule"] == "I02"]
+        if history:
+            matched = {k:[row for key,row in focus["rows"].items() if key in findings[k]["evidence"]
+                          and all(row[field] in labels for field,labels in requested.items())] for k in history}
+            refs = [k for k in refs if k not in matched or matched[k]]
+            if all(k in matched for k in refs) and any(labels != {r[field] for k in refs for r in matched[k]}
+                                                        for field,labels in requested.items()):
+                return "unsupported", []
     if not inventory:
         refs=list(dict.fromkeys(refs))[:3]
     if items is not None and any(labels!={items[key][field] for key in refs} for field,labels in requested.items()):

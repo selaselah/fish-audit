@@ -40,7 +40,8 @@ run_progress="--run-progress" in sys.argv
 workbook_roster="--workbook-roster" in sys.argv
 chat_mismatch="--batch-chat-discrepancy" in sys.argv
 shared_invoice="--shared-invoice" in sys.argv
-batch_chat=shared_invoice or chat_mismatch or "--batch-chat-scope" in sys.argv
+prior_invoice="--prior-invoice" in sys.argv
+batch_chat=prior_invoice or shared_invoice or chat_mismatch or "--batch-chat-scope" in sys.argv
 batch_fields=batch_chat or "--batch-field-history" in sys.argv
 acceptance_identity="--acceptance-identity" in sys.argv
 supplier_acceptance=acceptance_identity or "--supplier-acceptance" in sys.argv
@@ -54,6 +55,11 @@ if batch_fields or supplier_acceptance:
     if batch_fields:
         from batch_field_fixture import application,materials
         receipts=materials(misread=not batch_chat,equipment_price="750.00" if chat_mismatch else "800.00")
+        if prior_invoice:
+            from test_payment_invoice_history import sample, CODES
+            current_request, receipts = sample(CODES[1])
+            past_request, past_files = sample(CODES[0])
+            receipts += [("前案" + name, raw, reading, kind, targets) for name, raw, reading, kind, targets in past_files]
         if chat_mismatch and "--chat-return" in sys.argv:
             from test_payment_delivery_scope import contract
             name,raw,reading,kind,targets=materials(misread=False)[1]
@@ -198,6 +204,9 @@ if "--serve" in sys.argv:
         def select_answer(model,instruction,content,schema,name):
             assert name=="payment_chat_sources"
             data=json.loads(content[0]["text"])
+            if prior_invoice:
+                matches = list(data.get("invoice_history", {}))
+                return {"requested_record":"invoice_history", "answer":{"kind":"findings","refs":matches}}, {"model":"fixture","response_id":"signed-browser-qa"}
             if "整笔" in data["question"]:
                 answer={"kind":"payment","refs":list(data["rows"])[:3]}
             elif shared_invoice and "重复引用" in data["question"]:
@@ -248,6 +257,15 @@ if team:
     headers.update(employee_headers)
 if batch_fields:
     request=application()
+    if prior_invoice:
+        from prior_invoice_fixture import signed_parent
+        (directory/"release-allocations").touch()
+        prior = signed_parent(store, worker, prefix, review_headers, client, admin if team else app.test_client(),
+                              admin_headers if team else {}, past_request, past_files)
+        if team:
+            register("expense-outside","外部演练财务")
+        print(json.dumps({"workspace":workspace, "request":current_request, "files":split_files[:2], "prior":prior}))
+        raise SystemExit
     if shared_invoice:
         service,extra=request["expense_lines"][1:]
         extra["description"]=service["description"]

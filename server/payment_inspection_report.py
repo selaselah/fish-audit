@@ -75,7 +75,34 @@ def allocation_followups(report, paper, rev):
     return list(groups.values())
 
 
-def issue(bundle, paper):
+def invoice_history_refs(finding, prior_invoices, paper, cases):
+    refs, signed = [], set()
+    for candidate in finding.get("invoice_lookup", {}).get("candidates", ()):
+        past = prior_invoices.get(candidate["id"])
+        if not past or past["id"] not in finding["evidence"] or past.get("source", {}).get("format") != "signed-invoice-v1":
+            continue
+        prior = past["case_id"]
+        edition = past["rev"]
+        page = past["page"]
+        line = past["source"]["line"]
+        label = f'{past["title"]} · R{edition}'
+        comparison = {"same": "完整标识相同", "uncertain": "标识或归属待核", "different": "同号异代码，已排除"}[candidate["comparison"]]
+        origin = paper.rsplit("/", 1)[0] + "/" + prior + "?"
+        refs.append({"name": f"{label} · {comparison} · 第 {page} 页" + (f"第 {line} 行" if line else ""),
+                     "url": origin + urlencode({"rev": edition, "fact": past["fact"]}), "quote": past["quote"]})
+        for code in past.get("code_evidence", ()):
+            refs.append({"name": f'{label} · 前案发票代码 · 第 {code["page"]} 页',
+                         "url": origin + urlencode({"rev": edition, "fact": code["fact"]}), "quote": code["quote"]})
+        if (prior, edition) in signed:
+            continue
+        signed.add((prior, edition))
+        pins = urlencode({"basis": past["report_hash"], "signoff": past["signoff_hash"]})
+        refs.append({"name": label + " · 前案签收意见 · " + payment_signed_report.DECISIONS[past["decision"]],
+                     "url": f"{cases}/{prior}/reports/{edition}/signed-decision?{pins}", "quote": None})
+    return refs
+
+
+def issue(bundle, paper, cases="/api/cases"):
     report=bundle["report"]
     request_data=report["graph"].get("payment_request")
     if not request_data:
@@ -84,6 +111,7 @@ def issue(bundle, paper):
     def link(**params):
         return paper+"?"+urlencode({"rev":rev,**params})
     findings={f["id"]:f for f in report["findings"]}
+    prior_invoices = {r["id"]: r for r in report["graph"].get("prior_invoices", ())}
     originals=Originals(report,payment_rows.locations(report))
     hierarchy=originals.expense_review
     owners={}
@@ -112,6 +140,9 @@ def issue(bundle, paper):
     checks=[]
     for f in findings.values():
         row,fee=owners.get(f["id"],(None,None))
+        invoice_allocations = [allocation_labels[key] for key in f["evidence"] if key in allocation_labels] if f["rule"] == "I02" else []
+        if len(invoice_allocations) > 1:
+            row, fee = None, None
         planned=f.get("planned_date") if f["rule"]=="F11" else None
         if planned:
             owners_for_date=[r["key"] for r in originals.locations if f["id"] in r["checks"]
@@ -153,6 +184,7 @@ def issue(bundle, paper):
                 label=s.get("label","原页")
                 url=link(review_finding=f["id"],review_ref=s["ref"],**({"payrow":s["payrow"]} if s.get("payrow") else {}))
             refs.append({"name":position+" · "+label,"quote":s.get("quote"),"url":url})
+        refs.extend(invoice_history_refs(f, prior_invoices, paper, cases))
         if mail_sha := f.get("mail"):
             mail = next(m for m in report["graph"]["payment_mail"]["messages"] if m["sha256"] == mail_sha)
             body = next((b for b in mail["bodies"] if b["excerpt"]),None)
@@ -187,7 +219,7 @@ def issue(bundle, paper):
         checks.append({"id":f["id"],"title":f["title"],"status":STATUS.get(f["status"],"状态待核"),"key":f["status"],
                        "version":f.get("version"),"detail":f["detail"],"holds":other_holds,"date_calculation":calculation,
                        "categories":category_lines,"basis":f.get("basis"),"refs":refs,"fee":fee["key"] if fee else None,
-                       "scope_label":(allocation_labels.get(fee["key"]) or f'收款行 {row} · {request_data["recipients"][int(row)-1]["name"]} · 费用 {fee["number"]} {fee["description"]}' if fee else None),
+                       "scope_label":"、".join(invoice_allocations) or (allocation_labels.get(fee["key"]) or f'收款行 {row} · {request_data["recipients"][int(row)-1]["name"]} · 费用 {fee["number"]} {fee["description"]}' if fee else None),
                        "url":link(walktab="report",finding=f["id"],**({"payrow":row} if row else {}))})
     result=report["result"]
     corrected=[{"name":(f.get("label") or f["field"])+" · "+originals.docs[f["doc"]]["name"]+f' 第 {f["page"]} 页',
@@ -319,6 +351,8 @@ def markdown(model):
     output.extend(["## 规则与依据",""])
     for f in m["checks"]:
         output.extend([f'### {literal(f["id"])} · {literal(f["title"])} · {f["status"]}',""])
+        if not sign and f["id"].startswith("I02-") and f["scope_label"]:
+            output.extend(["本单涉及 · " + literal(f["scope_label"]), ""])
         if sign:
             if f["scope_label"]:
                 output.extend([literal(f["scope_label"]),""])
@@ -387,7 +421,8 @@ def response(store,case_id,rev):
         folder = store.files/case_id
         payment_mail_files.check(bundle["report"],docs,lambda sha:payment_mail_files.read_saved(folder,sha),
                                  lambda d:payment_mail_files.read_leaf(folder,d))
-    model=issue(bundle,paper)
+    cases = url_for(".cases", **{key:value for key,value in params.items() if key != "case_id"})
+    model=issue(bundle,paper,cases)
     if signoff:
         payment_signed_report.attach(store,bundle,model,paper,signoff,g.workspace)
         model['signoff']['bundle_url']=url_for('.export',rev=rev,**params)
