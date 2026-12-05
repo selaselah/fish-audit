@@ -87,6 +87,16 @@ export function captureContext(owner, element, pagePoint) {
       report_section:section?.id || 'report-outcome',target:name+' · '+(selected?.dataset.rule || section?.querySelector('h2')?.textContent || '整单结论')};
   }
   if (context.screen==='case' && context.rev && inspection && !inspection.hidden) {
+    const clicked=element?.closest('#chat-inspection a[data-other-finding]');
+    const position=clicked?new URL(clicked.href).searchParams:Team.route().params;
+    const check=position.get('recheck_finding'),opened=element?.closest('[data-chat-finding]');
+    if(check && !pagePoint && (!owner || owner.id==='payment-chat-drawer') &&
+       (clicked || opened?.dataset.chatFinding===check || !element && inspection.querySelector('[data-chat-finding="'+CSS.escape(check)+'"][open]')) &&
+       state.bundle?.sha256===position.get('recheck_basis')) {
+      const keys=['quality_tab','recheck_basis','recheck_finding','quality_fee','payrow'];
+      return {screen:'case',case_id:context.case_id,rev:context.rev,...Object.fromEntries(keys.filter(k=>position.has(k)).map(k=>[k,position.get(k)])),
+        target:fileLabel('补件复核 · '+check)};
+    }
     const expanded=inspection.querySelectorAll('[data-chat-finding][open]');
     const selected=(!element?.closest('.finding-body') && element?.closest('#chat-inspection [data-chat-finding]')) ||
       (!element && owner?.id==='payment-chat-drawer' && expanded.length===1?expanded[0]:null);
@@ -542,7 +552,7 @@ export function returnUrl(c, workspace) {
   const query = new URLSearchParams(knownParams(new URLSearchParams(c.params), [...caseKeys,'preview']));
   if (c.rev) query.set('rev', c.rev);
   if (c.rev && c.payrow) query.set('payrow',c.payrow);
-  for(const key of ['receipt_mark','receipt_fee','receipt_finding','receipt_basis','quality_tab','quality_fee','quality_report','report_section','report_signoff','report_check','field_history','history_basis','history_scope',
+  for(const key of ['receipt_mark','receipt_fee','receipt_finding','receipt_basis','quality_tab','quality_fee','recheck_basis','recheck_finding','quality_report','report_section','report_signoff','report_check','field_history','history_basis','history_scope',
     'invoice_finding','invoice_fee','invoice_basis','invoice_tab','transcript_doc','transcript_page','transcript_basis','transcript_at']) if(c[key]) query.set(key,c[key]);
   if (c.expense) query.set('expense',c.expense);
   if (c.expense_rule) query.set('expense_rule',c.expense_rule);

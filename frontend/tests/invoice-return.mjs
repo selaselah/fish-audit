@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {controls} from './payment-service-period.mjs';
-import {checkVisiblePageTools,inspect,size} from './review-screen.mjs';
+import {checkVisiblePageTools,inspect,openFeedback,size} from './review-screen.mjs';
 import {verifyArchive} from './payment-signoff-holds.mjs';
 
 const js=JSON.stringify;
@@ -11,6 +11,7 @@ const service='payment/expense/2/1',equipment='payment/expense/2/2';
 
 export async function checkInvoiceReturn(ctx,fixture,first,{id,paper,api,app,signedIn,workpaper,upload,designate}) {
   const {call,evaluate,wait}=ctx,{click,fill}=controls(ctx),{workspace}=fixture;
+  const variant=process.argv.includes('--retain-shared-invoice')?'shared':process.argv.includes('--missing-supplement-invoice')?'unchecked':null;
   const hit=first.report.findings.find(f=>f.rule==='I02' && f.status==='risk');
   const prior=first.report.graph.prior_invoices.find(p=>p.id===hit.invoice_lookup.candidates[0].id);
   assert.deepEqual([prior.rev,prior.decision],[2,workspace?'approve':'return']);
@@ -111,17 +112,20 @@ export async function checkInvoiceReturn(ctx,fixture,first,{id,paper,api,app,sig
   assert.equal(await denied(image.href),404);
   await size(ctx,390);await checkVisiblePageTools(ctx,'#upload-dialog');await inspect(ctx,390,panel,'invoice-return-original');
   await size(ctx,1440);
-  await fill('[data-batch-line]:nth-child(3) [data-batch-field=invoice_id]',fixture.number);
+  if(variant!=='shared') await fill('[data-batch-line]:nth-child(3) [data-batch-field=invoice_id]',fixture.number);
   const mapping='#return-expense select[data-return-allocation="'+equipment+'"]';
   await evaluate(q(mapping)+'.focus()');
   await fill(mapping,await evaluate(q(mapping+' option[data-expense="3"][data-allocation="1"]')+'.value'));
   if(!await evaluate(q('#attachment-use-editor')+'.open')) await click('#attachment-use-editor > summary');
   await fill('#attachment-use-file','retain/d02');
   const oldTarget='#attachment-use-targets [data-use-expense="3"]:not([data-use-allocation])';
-  if(await evaluate(q(oldTarget)+'?.checked')) await click(oldTarget);
-  await upload([fixture.replacement]);
-  await designate(2,'invoice','[data-use-expense="3"][data-use-allocation="1"]');
-  await fill('#supplement-note','已补交 800 元设备调试费的发票，现场服务费仍引用原票。');await click('#submit-files');
+  if(variant!=='shared' && await evaluate(q(oldTarget)+'?.checked')) await click(oldTarget);
+  if(!variant) {
+    await upload([fixture.replacement]);
+    await designate(2,'invoice','[data-use-expense="3"][data-use-allocation="1"]');
+  }
+  const note=variant==='shared'?'两项费用均沿用原发票。':variant==='unchecked'?'更正申报票号，本次沿用两份原件。':'已补交 800 元设备调试费的发票，现场服务费仍引用原票。';
+  await fill('#supplement-note',note);await click('#submit-files');
   await wait('state.detail?.supplement_of?.id==='+js(id)+' || '+q('#upload-error')+'.textContent','corrected submission arrives',45000);
   assert.equal(await evaluate(q('#upload-error')+'.textContent'),'');
   const child=await evaluate('state.detail.id');
@@ -143,10 +147,74 @@ export async function checkInvoiceReturn(ctx,fixture,first,{id,paper,api,app,sig
   await wait('state.bundle?.report?.supplement?.parent==='+js(id),'issued new workpaper',90000);
   const fresh=await evaluate('state.bundle'),follow=fresh.report.supplement;
   const [change]=(follow.return_items_followup || follow.peer_return_followup).items;
+  if(variant) {
+    const {checkUnresolvedInvoice}=await import('./supplement-review.mjs');
+    await checkUnresolvedInvoice(ctx,{variant,fresh,change,version,pins,whole:workpaper(child)+'?rev=1'});
+    return;
+  }
   assert.equal(follow.signoff_hash,pins[1]);assert.equal(change.status,'ok');assert.equal(change.declaration.previous_line,3);
   assert.deepEqual(change.sources.map(s=>[s.doc,s.line]),[['d03',4],['d03',6]]);
   const sibling=fresh.report.findings.find(f=>f.rule==='I02' && f.evidence.includes(service));
   assert.equal(sibling.status,'risk');assert.ok(!sibling.evidence.includes(equipment));assert.ok(!fresh.payment_signoff);
+  const section='#chat-inspection .quality-recheck';
+  await call('Page.navigate',{url:workpaper(child)+'?rev=1'});
+  await wait(q(section)+'?.dataset.recheckScope==="whole"','finance sees the whole supplement before selecting a fee');
+  const headline=section+' .peer-return-comparison > summary';
+  assert.match(await evaluate(q(headline)+'.innerText'),/设备调试费.*800\.00/);
+  assert.equal(await evaluate(q(headline+' [data-recheck-count=ok]')+'.innerText'),'相符 1');
+  assert.equal(await evaluate(q('#chat-inspection [data-recheck-signoff]')+'.innerText'),'待财务签收');
+  const rest=fresh.report.findings.filter(f=>f.status!=='ok' && f.id!==change.finding);
+  assert.equal(await evaluate('Number('+q(section+' [data-other-checks]')+'.dataset.otherChecks)'),rest.length);
+  const lead=section+' [data-other-finding="'+sibling.id+'"]';
+  const outstanding=new URL(await evaluate(q(lead)+'.href'));
+  assert.equal(outstanding.searchParams.get('recheck_basis'),fresh.sha256);
+  assert.equal(outstanding.searchParams.get('recheck_finding'),sibling.id);
+  assert.equal(outstanding.searchParams.get('quality_fee'),service);
+  assert.equal(await evaluate(q(section+' [data-other-finding]')+'.dataset.otherFinding'),sibling.id);
+  assert.match(await evaluate(q(lead)+'.innerText'),/现场服务费.*2,000\.00/);
+  await click(section+' .recheck-others-head button');
+  assert.deepEqual((await evaluate('[...'+q(section)+'.querySelectorAll("[data-other-finding]")].map(n=>n.dataset.otherFinding)')).sort(),rest.map(f=>f.id).sort());
+  const across=rest.find(f=>f.rule==='I02' && f.evidence.filter(k=>k.startsWith('payment/expense/')).length>1);
+  const multiple=section+' [data-other-finding="'+across.id+'"]';
+  const multiURL=new URL(await evaluate(q(multiple)+'.href'));
+  assert.match(await evaluate(q(multiple)+'.innerText'),/2 笔分配/);
+  assert.equal(multiURL.searchParams.has('quality_fee') || multiURL.searchParams.has('payrow'),false);
+  await click(section+' .recheck-others-head button');
+  await evaluate('document.querySelector("#chat-inspection").closest(".chat-scroll").scrollTop=0;window.scrollTo(0,0)');
+  await inspect(ctx,1440,section,'finance-supplement-review','nearest');
+  await size(ctx,390);await click('#payment-chat-open');
+  await checkVisiblePageTools(ctx,'#payment-chat-drawer');
+  await inspect(ctx,390,section,'finance-supplement-review','nearest');
+  await click(lead);
+  const exact='#chat-inspection [data-chat-finding="'+sibling.id+'"] > summary';
+  await wait(q(exact)+'===document.activeElement','the outstanding check opens on the specific current allocation');
+  assert.equal(await evaluate(q('#chat-ask-scope')+'.value'),service);
+  assert.equal(await evaluate(q(section)+'===null'),true);
+  await call('Page.reload',{ignoreCache:true});await wait(q(exact)+'===document.activeElement','reloading preserves the specific rule');
+  await checkVisiblePageTools(ctx,'#payment-chat-drawer');
+  await openFeedback(ctx);await fill('#walk-text','走查补件中现场服务费的同票检查。');await click('#walk-save');
+  await wait('!'+q('#walk-dialog')+'.open','feedback saved on the open check');
+  const feedback=await evaluate('api(Team.apiPath("/walkthrough")).then(d=>d.notes.find(n=>n.text==="走查补件中现场服务费的同票检查。")?.context)');
+  assert.deepEqual([feedback.recheck_basis,feedback.recheck_finding,feedback.quality_fee],[fresh.sha256,sibling.id,service]);
+  const back=await evaluate('import("/assets/walkthrough-context.js").then(m=>new URL(m.returnUrl('+js(feedback)+','+js(workspace || null)+'),location.href).href)');
+  const wrong=new URL(outstanding);wrong.searchParams.set('quality_fee',equipment);
+  await call('Page.navigate',{url:wrong.href});
+  await wait(q('#chat-inspection .inspection-empty')+'?.innerText.includes("补件复核")','unrelated allocation link fails closed');
+  assert.equal(await evaluate(q('#chat-inspection [data-chat-finding][open]')+'===null'),true);
+  const stale=new URL(outstanding);stale.searchParams.set('recheck_basis','0'.repeat(64));
+  await call('Page.navigate',{url:stale.href});
+  await wait(q('#chat-inspection .inspection-empty')+'?.innerText.includes("补件复核")','mismatched report fingerprint shows an explicit location error');
+  assert.equal(await evaluate(q('#chat-inspection [data-chat-finding][open]')+'===null'),true);
+  await call('Page.navigate',{url:back});await wait(q(exact)+'===document.activeElement','feedback restores the same original finding and allocation');
+  await call('Page.navigate',{url:multiURL.href});
+  await wait(q('#chat-inspection [data-chat-finding="'+across.id+'"] > summary')+'===document.activeElement','a check covering multiple other allocations opens at whole-payment scope');
+  assert.equal(await evaluate(q('#chat-ask-scope')+'.value'),'payment/request');
+  await size(ctx,1440);
+  await call('Page.navigate',{url:workpaper(child)+'?rev=1&expense_line=3&quality_tab=rules'});
+  await wait(q(section)+'?.dataset.recheckScope==="payment/expense-line/3"','returned equipment requirement follows the fee tab');
+  assert.equal(await evaluate(q(lead)+'===null'),true);
+  await call('Page.navigate',{url:workpaper(child)+'?rev=1&payrow=2&quality_fee='+equipment+'&quality_tab=rules'});
+  await wait(q(section)+'?.dataset.recheckScope==='+js(equipment),'the allocation keeps only applicable rechecks');
   const comparison='#chat-inspection .peer-return-comparison',check=comparison+' [data-return-comparison]';
   await click(comparison+' > summary');await click(check+' > summary');
   const links=await evaluate('[...'+q(check)+'.querySelectorAll("a")].map(a=>a.href)');
@@ -189,8 +257,17 @@ export async function checkInvoiceReturn(ctx,fixture,first,{id,paper,api,app,sig
   await fill('#review-note','已复核补交的设备调试发票、现场服务的前案说明和整单资料。');await click('#submit-review');
   await wait('state.bundle?.payment_signoff?.decision==="approve"','new edition approved by finance');
   const signed=await evaluate('state.bundle.payment_signoff');
+  await wait(q('#chat-inspection [data-recheck-signoff]')+'?.innerText==="财务已签收通过"','human signoff has its own state beside the issued AI suggestion');
   await verifyArchive(ctx,api.replace(id+'/reports/',child+'/reports/')+'1/bundle','supplement-approved',[fresh.sha256,signed.sha256]);
-  await signedIn('employee');await call('Page.navigate',{url:home+'?return_view=progress'});
+  await signedIn('employee');
+  if(workspace) {
+    await call('Page.navigate',{url:outstanding.href});
+    await wait('state.detail?.id==='+js(child)+' && state.detail.can_review===false','employee opens own task under enterprise permissions');
+    assert.equal(await evaluate(q('#payment-chat')+'.hidden && !state.bundle'),true);
+    const response=await evaluate('post(Team.apiPath("/walkthrough"),{id:crypto.randomUUID().replaceAll("-",""),text:"核对这笔分配",context:'+js(feedback)+'}).then(()=>201,e=>e.status)');
+    assert.equal(response,403);
+  }
+  await call('Page.navigate',{url:home+'?return_view=progress'});
   await wait(q(submitted)+'?.innerText.includes("付款审核通过")','signed human outcome on the employee home');
   await click('#refresh-supplements');await wait(q(submitted)+'?.innerText.includes("付款审核通过")','refresh keeps the signed status');
   for(const width of [1440,390]) {await size(ctx,width);await inspect(ctx,width,submitted,'employee-supplement-progress');}

@@ -203,6 +203,11 @@ export async function checkFeeAcceptance(ctx,fixture) {
   await call('Page.navigate',{url:cur});
   const diff='#chat-inspection [data-expense-followup="matched"]';
   await wait(q(diff)+'?.innerText.includes("部分验收")','child comparison in right sidebar');
+  const summary='#chat-inspection .quality-recheck';
+  assert.equal(await evaluate(q(summary)+'.dataset.recheckScope'),fee);
+  assert.equal(await evaluate(q(summary+' [data-recheck-count="attention"]')+'.innerText'),'仍有异常 1');
+  await click(summary+' .recheck-jump');
+  assert.equal(await evaluate(q(diff)+'===document.activeElement'),true);
   assert.deepEqual(await evaluate('[...'+q(diff)+'.querySelectorAll(".return-version blockquote")].map(q=>q.textContent)'),[follow.target.sources[0].quote,follow.sources[0].quote]);
   await inspect(ctx,1440,diff,shot('finance-receipt-comparison'));
   for(const [finding,phrase] of [[follow.target.finding,firstResult],[follow.finding,'部分验收']]) {

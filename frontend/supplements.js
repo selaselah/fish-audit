@@ -443,11 +443,10 @@ function allocationDeclaration(d) {
   return panel;
 }
 
-function returnItemsFollowup(report,rev,fee,line,row) {
+function returnItemsFollowup(report,rev,items) {
   const prior=report.supplement,follow=prior?.return_items_followup || prior?.peer_return_followup;
   if(!follow) return null;
-  const items=follow.items.filter(c=>fee?c.expense===fee:line?line.allocations.some(a=>a.key===c.expense):
-    row?c.expense?.split('/')[2]===row:true);
+  items ??= follow.items;
   if(!items.length) return null;
   const fold=el('details','','return-target peer-return-comparison');
   fold.append(el('summary',(prior.return_items_followup?'前次退回':'前次复核退回')+' · '+items.length+' 项'));

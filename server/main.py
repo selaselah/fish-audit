@@ -42,6 +42,7 @@ import payment_page_citations
 import payment_attachment_citations
 import payment_transcript
 import payment_signed_report
+import payment_supplement_review
 import payment_invoice_review
 import payment_review_sources
 import peer_payment_returns
@@ -410,6 +411,10 @@ def create_app(store, worker):
                 or (wid is None and app.config["AUDIT_MODE"] != "local")):
             raise CaseError("未找到该底稿入口。",404)
         route = ("w/"+wid+"/" if wid else "")+"case/"+case_id
+        if request.args.keys() & {"recheck_basis","recheck_finding"}:
+            if any(len(request.args.getlist(k))!=1 for k in request.args) or not payment_supplement_review.valid_link(request.args):
+                raise CaseError("请选择本版补件复核中的异常检查及其分配。",400)
+            return redirect("/app#"+route+"?"+urlencode(request.args.to_dict()))
         if request.args.keys() & {"return_rev","return_basis","return_expense","return_signoff"}:
             required = {"return_rev", "return_basis", "return_signoff"}
             if (set(request.args) not in (required, required | {"return_expense"})

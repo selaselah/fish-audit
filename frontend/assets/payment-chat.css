@@ -42,6 +42,37 @@ body:has(#case:not([hidden]) .combined) .header-inner { padding-inline:0; }
 .quality-tabs button[aria-selected=true] {color:var(--accent);box-shadow:inset 0 -2px currentColor}
 .quality-tabs strong {font-variant-numeric:tabular-nums;font-size:.72rem;font-weight:600}
 .quality-content {min-width:0;padding-top:7px}
+.recheck-signoff {display:block;color:var(--secondary);font-size:.76rem;margin-top:2px}
+.quality-recheck {border:1px solid var(--line);border-radius:7px;margin:6px 0 10px;min-width:0;overflow-wrap:anywhere}
+.recheck-heading,.recheck-others-head,.recheck-summary-head,.recheck-counts {display:flex;align-items:center;gap:5px 8px;flex-wrap:wrap}
+.recheck-heading,.recheck-others-head,.recheck-summary-head {justify-content:space-between}
+.recheck-heading {padding:5px 9px;border-bottom:1px solid var(--line);background:var(--surface-muted,#f4f6fa);border-radius:7px 7px 0 0}
+.quality-recheck .recheck-heading h3 {font-size:.86rem;margin:0}
+.recheck-heading a,.recheck-others-head button {font-size:.76rem}
+.quality-recheck .peer-return-comparison {border:0;border-radius:0;background:transparent;padding:0 9px;margin:0}
+.recheck-summary {position:relative;display:grid;gap:3px;min-width:0;padding:7px 16px 7px 0;cursor:pointer;list-style:none;text-align:start}
+.recheck-summary::-webkit-details-marker {display:none}
+.recheck-summary::after {content:'›';position:absolute;inset-inline-end:0;top:8px;color:var(--secondary)}
+.peer-return-comparison[open] > .recheck-summary::after {transform:rotate(90deg)}
+.recheck-summary-head strong,.recheck-others-head strong {font-size:.78rem;font-weight:650}
+.recheck-counts {gap:3px}
+.recheck-count {border-radius:4px;padding:1px 5px;color:#6d4612;background:#fcf2df;font-size:.72rem;font-weight:600}
+.recheck-count[data-recheck-count=ok] {color:#215b42;background:#e7f3ec}
+.recheck-subject {font-size:.85rem;font-weight:620;font-variant-numeric:tabular-nums}
+.recheck-byline,.recheck-finding-name small {color:var(--secondary);font-size:.73rem}
+.quality-recheck .recheck-jump {margin:0 9px;border:0;background:none;color:inherit;width:calc(100% - 18px);border-radius:0}
+.recheck-note {padding:5px 9px}.recheck-note summary {cursor:pointer}
+.recheck-note p {white-space:pre-wrap;margin:5px 0}
+.recheck-others {padding:3px 9px 5px;border-top:1px solid var(--line)}
+.recheck-others-head button {display:inline-flex;align-items:center;gap:4px;padding:2px 1px;min-height:26px}
+.recheck-others-head button[aria-expanded=true] i {transform:rotate(180deg)}
+.recheck-finding {display:flex;align-items:center;gap:6px;width:100%;min-width:0;text-align:start;padding:5px 0;background:transparent;border:0;color:inherit;text-decoration:none}
+.recheck-finding:hover .recheck-finding-name strong {text-decoration:underline}
+.recheck-finding-name {flex:1;display:grid;gap:1px;min-width:0}
+.recheck-finding-name strong {font-size:.82rem;font-variant-numeric:tabular-nums;font-weight:600}
+.recheck-more:not([hidden]) {border-top:1px solid var(--line)}
+.recheck-more .recheck-finding + .recheck-finding {border-top:1px solid var(--line)}
+@media(max-width:620px) {.quality-recheck :is(button,summary,.recheck-heading a,.recheck-finding) {min-height:44px;align-content:center}}
 .quality-guidance {margin-block:3px 8px}
 .quality-guide {border-bottom:1px solid var(--line)}
 .quality-guide summary {display:flex;align-items:center;gap:6px;min-height:44px;cursor:pointer}

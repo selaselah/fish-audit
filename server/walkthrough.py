@@ -11,6 +11,7 @@ import payment_review_log
 import payment_invoice_review
 import payment_review_sources
 import payment_signed_report
+import payment_supplement_review
 import payment_rows
 import signature_purposes
 import signer_clock
@@ -99,6 +100,7 @@ def check_context(value):
         patterns.update(payment_transcript.LINK_FIELDS)
         patterns.update(case_id=r"[a-f0-9]{32}", tab=r"report|evidence|graph|activity|reviewlog", doc=r"d[0-9]{2,8}", payrow=payment_rows.ROW_KEY,
                         expense=EXPENSE_ID, expense_rule=EXPENSE_RULE,quality_tab=r"attention|rules|guidance",quality_fee=EXPENSE_ID,
+                        recheck_basis=r"[a-f0-9]{64}",recheck_finding=payment_review_sources.FINDING,
                         run=r"[1-9][0-9]{0,8}",run_event=r"[1-9][0-9]{0,15}",run_fee=EXPENSE_ID,
                         receipt_mark=r"[1-9][0-9]{0,15}",receipt_finding=r"F14-[1-9][0-9]{0,7}",receipt_fee=EXPENSE_ID,receipt_basis=r"[a-f0-9]{64}",
                         quality_report=r"[a-f0-9]{64}",report_section=r"report-(?:outcome|fees|rules|originals)",
@@ -163,7 +165,11 @@ def check_context(value):
         required={"screen","case_id","rev","field_history","history_basis"}
         if not required.issubset(result) or set(result)-required-{"target","history_scope"}:
             raise CaseError("请选择同一版底稿及其字段更正记录。",400)
-    if {"quality_tab","quality_fee","quality_report","report_section","report_signoff","report_check"}.intersection(result) and not transcript_link:
+    if {"recheck_basis","recheck_finding"}.intersection(result):
+        location={k:v for k,v in result.items() if k not in {"screen","case_id","target"}}
+        if not payment_supplement_review.valid_link(location):
+            raise CaseError("请选择同一版补件复核的检查和分配。",400)
+    elif {"quality_tab","quality_fee","quality_report","report_section","report_signoff","report_check"}.intersection(result) and not transcript_link:
         report="quality_report" in result
         fields={"quality_report","report_section","report_signoff","report_check"} if report else {"quality_tab","quality_fee","payrow"}
         if (not result.get("rev") or set(result)-fields-{"screen","case_id","rev","target"} or
@@ -638,6 +644,13 @@ def save_note(store, workspace, author, role, data, *, local_employee_owner=None
             payment=issued["report"]["graph"].get("payment_request")
             if not payment or "quality_report" in context and context["quality_report"]!=issued["sha256"]:
                 raise CaseError("走查位置与付款底稿的版本或摘要不符。",409)
+            if "recheck_basis" in context:
+                if role=="employee" or local_employee_owner is not None:
+                    raise CaseError("补件质检走查需要财务身份。",403)
+                if context["recheck_basis"]!=issued["sha256"]:
+                    raise CaseError("走查位置与本版补件底稿摘要不符。",409)
+                if not payment_supplement_review.includes(issued["report"],context["recheck_finding"],context.get("quality_fee")):
+                    raise CaseError("本版补件复核没有对应的其余异常检查。",404)
             if "report_signoff" in context:
                 if role=="employee" or local_employee_owner is not None:
                     raise CaseError("签收报告走查需要财务身份。",403)

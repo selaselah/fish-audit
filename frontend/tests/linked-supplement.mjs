@@ -72,6 +72,17 @@ export async function checkLinkedSupplement(ctx,{id,paper,api,signedIn,items,iss
   assert.deepEqual(await evaluate('state.bundle.report.findings.filter(f=>f.rule==="F09").map(f=>f.status)'),Array(4).fill('ok'));
   assert.equal(await evaluate('state.detail.decisions.length'),0);
   const pane='#chat-inspection .peer-return-comparison';
+  const overview='#chat-inspection .quality-recheck';
+  const expected=manual?'unmapped':'ok';
+  await wait(q(overview+' [data-recheck-count="'+expected+'"]')+'?.getClientRects().length','matched and ambiguous rechecks are distinguished before expanding');
+  assert.equal(await evaluate(q(overview+' [data-recheck-count="'+expected+'"]')+'.innerText'),manual?'待人工对应 2':'相符 1');
+  if(manual) {
+    await call('Page.navigate',{url:paper.replace(id,child)+'?rev=1&expense_line=3&quality_tab=rules'});
+    await wait('PaymentRows.line()?.number===3','open identically named current expense');
+    assert.equal(await evaluate(q(overview)+'===null'),true);
+    await call('Page.navigate',{url:paper.replace(id,child)+'?rev=1'});
+    await wait(q(overview+' [data-recheck-count=unmapped]')+'?.isConnected','unassigned requirements stay on the whole payment');
+  }
   await click(pane+' > summary');
   if(manual) {
     assert.ok(comparisons.every(c=>!c.expense && !c.declaration && !c.finding));

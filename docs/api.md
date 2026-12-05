@@ -98,6 +98,8 @@ I02 的员工原页使用 `return_rev`、`return_item`、`return_expense`、`ret
 
 员工在补件详情的 `submitted_allocations` 查看自己的申报回执。财务在 `return_items_followup`、`peer_return_followup` 或单项 `expense_followup` 查看 `declaration`、本次实际执行的规则状态及原件位置。`declaration.changes` 记录两版申报字段的差异，账号保留尾号。已指定分配但本版没有相应检查时，状态为 `unchecked`。未指定的事项按原有身份字段核对，无法唯一对应时保留人工核验。签收决定仍针对整张付款单。
 
+财务工作台的补件复核使用已发布的退回对照和本版 `findings`。在 `/workpaper/<case_id>` 或对应的企业底稿路径中，`rev`、`quality_tab=rules`、`recheck_basis`（本版底稿 SHA-256）、`recheck_finding`（本版规则结果 ID）可定位到「其余异常」。要指定某笔分配，同时传 `payrow` 和 `quality_fee`。同一项结果用于多笔分配时，单笔链接只定位到原退回对照尚未覆盖的用途。这些参数也可用于财务走查意见的 `context`。保存意见时，摘要不符返回 409，结果或分配与底稿不符返回 404。
+
 ### 提单人申报的附件用途
 
 从 `2026.12.05.01` 起，提单和补件接受可选的 `payment_request.attachment_uses` 数组。每份原件最多填一项。财务工作台和本版 HTML、Markdown 报告均可查看归属。质检卡的证据仍取自该版规则实际引用的原页。

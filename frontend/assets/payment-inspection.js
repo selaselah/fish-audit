@@ -282,11 +282,19 @@ const PaymentInspection = (() => {
     ctx.qualityLocation=Team.route().params.toString();
     PaymentRows.render(state.detail,ctx.bundle);
     PaymentReviewDesk.render(state.detail,ctx.bundle);
+    PaymentChatScope.sync(ctx);
   }
   function restore(ctx,params,row) {
     const token=params.toString();
     if(ctx.qualityLocation===token) return;
     const previous=ctx.qualityLocation;ctx.qualityLocation=token;
+    if(params.has('recheck_finding') || params.has('recheck_basis')) {
+      const target=PaymentSupplementReview.locationTarget(ctx,params);
+      const index=target?priorityFindings(ctx.bundle.report.findings).findIndex(f=>f.id===target.finding.id):-1;
+      Object.assign(ctx.queue,{invalid:target?false:'recheck',section:'rules',expense:target?.expense || null,whole:false,source:null,
+        filter:'all',status:'',limit:Math.max(12,index+1),open:new Set(target?[target.finding.id]:[])});
+      ctx.inspectionKey=null;return;
+    }
     if(params.has('run_event')) {
       const run=PaymentRun.read(state.detail,params);
       params=PaymentRun.issued(run.target,run.row,run.feeKey);

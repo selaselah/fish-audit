@@ -383,6 +383,7 @@ const PaymentChat = (() => {
     const fee=PaymentInspection.expense(bundle,source?.expense || view.expense || implicit,selectedRow?.key);
     const lineChecks=line && new Set([...line.checks,...line.shared]);
     const rowScope=!source && !view.whole?selectedRow:null;
+    const reviewScope={expense:view.expense,line,row:rowScope?.key};
     const context=source?.row?answerContext(ctx,source.row):rowScope?answerContext(ctx,rowScope.key) || ctx:ctx;
     const explicit=bundle.report.graph.payment_request?.expense_lines;
     const memberChecks=fee && (explicit?[...new Set([...fee.fee.checks,...fee.group.checks])]:fee.fee.checks);
@@ -400,7 +401,7 @@ const PaymentChat = (() => {
     const card=el('article','','chat-result-card inspection-card');
     card.setAttribute('aria-label','本版付款质检结果');
     if(payment && view.invalid) {
-      card.append(el('p','当前链接无法定位到这版付款的费用或质检栏目。','inspection-empty'),
+      card.append(el('p',view.invalid==='recheck'?'该链接与本版补件复核的检查或收款分配不符。':'当前链接无法定位到这版付款的费用或质检栏目。','inspection-empty'),
         action('查看整笔付款',()=>chooseScope(''),'text-button'));
       return card;
     }
@@ -415,7 +416,7 @@ const PaymentChat = (() => {
       $('#chat-inspection .quality-scope select')?.focus({preventScroll:true});
     }
     const result=bundle.report.result;
-    const titleBar=box('quality-verdict-head',el('small',payment?'整单结论 · R'+ctx.rev:'本版审核建议'));
+    const titleBar=box('quality-verdict-head',el('small',payment?'整单 AI 建议 · R'+ctx.rev:'本版审核建议'));
     if(payment) {
       const reportButton=action('审核报告',()=>PaymentInspectionReport.open(ctx),'text-button');
       reportButton.dataset.openPaymentReport='';reportButton.setAttribute('aria-haspopup','dialog');titleBar.append(reportButton);
@@ -423,6 +424,12 @@ const PaymentChat = (() => {
     const verdict=box('inspection-verdict',titleBar,el('strong',statusName(result.verdict)));
     verdict.dataset.verdict=result.verdict;
     appendHumanReview(verdict,result,'small');
+    if(payment && bundle.report.supplement) {
+      const signed=bundle.payment_signoff?.decision;
+      const human=({approve:'财务已签收通过',return:'财务已退回补件',escalate:'已转交第二人复核'})[signed] ||
+        (ctx.rev===state.detail.rev && state.detail.status==='ready'?'待财务签收':'');
+      if(human) {const line=el('small',human,'recheck-signoff');line.dataset.recheckSignoff=signed || 'pending';verdict.append(line);}
+    }
     if(payment) {
       const holds=PaymentSignoffChecks.list(bundle,PaymentSignoffChecks.required(bundle));
       if(holds) verdict.append(holds);
@@ -503,6 +510,10 @@ const PaymentChat = (() => {
     select.onchange=()=>{view.status=select.value;view.limit=12;show();};
     card.append(verdict);
     if(payment && !source) card.append(PaymentInspection.scopePicker(bundle,rowScope?.key,view.expense,chooseScope));
+    if(payment && !source && bundle.report.supplement) {
+      const recheck=PaymentSupplementReview.render(ctx,items,reviewScope);
+      if(recheck) card.append(recheck);
+    }
     if(payment) {
       const member=PaymentRows.documentScope()?.member;
       const owned=explicit && line && !source?new Set(member?fee?.fee.checks:line.checks):null;
@@ -523,12 +534,10 @@ const PaymentChat = (() => {
       if(declared) content.append(declared);
     }
     const returned=bundle?.report?.supplement?.expense_followup;
-    if(bundle?.report?.supplement?.mail_followup && !fee && !rowScope && !source) content.append(PaymentMailLines.followup(bundle.report,bundle.rev));
-    if(returned && (!fee && !rowScope || fee && returned.current?.expense===fee.fee.key)) content.append(expenseFollowup(bundle.report,bundle.rev));
-    if(!source) {
-      const prior=returnItemsFollowup(bundle.report,bundle.rev,fee?.fee.key,line,rowScope?.key);
-      if(prior) content.append(prior);
-    }
+    if(bundle.report.supplement?.mail_followup && !source && !view.expense && !line && !rowScope)
+      content.append(PaymentMailLines.followup(bundle.report,bundle.rev));
+    if(returned && !source && PaymentSupplementReview.inScope(returned.current?.expense,reviewScope))
+      content.append(expenseFollowup(bundle.report,bundle.rev));
     if(payment) {
       const change=section=>{
         Object.assign(view,{section,status:'',filter:'',limit:12});
@@ -1040,10 +1049,16 @@ const PaymentChat = (() => {
   }
   function followLocation(ctx) {
     const params=Team.route().params;
-    const scoped=params.has('quality_tab') || params.has('run_event') || !ctx.bundle && (params.has('run_fee') || params.has('run') && params.has('expense_line'));
+    const recheck=params.has('recheck_finding') || params.has('recheck_basis');
+    const scoped=recheck || params.has('quality_tab') || params.has('run_event') || !ctx.bundle && (params.has('run_fee') || params.has('run') && params.has('expense_line'));
     if(scoped && ctx.presentedQuality!==params.toString()) {
       ctx.presentedQuality=params.toString();
+      if(recheck) showView(ctx,'inspection');
       if(narrow.matches && !$('#payment-chat-drawer').open) openDrawer();
+      if(recheck && !ctx.queue.invalid) {
+        const id=params.get('recheck_finding'),head=id && $('#chat-inspection [data-chat-finding="'+CSS.escape(id)+'"] > summary');
+        if(head) {head.focus({preventScroll:true});head.scrollIntoView({block:'nearest'});}
+      }
     } else if(!scoped) ctx.presentedQuality=null;
     if(ctx.bundle) {
       PaymentInspectionReport.follow(ctx);
