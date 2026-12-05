@@ -474,11 +474,15 @@ const PaymentChat = (() => {
     card.append(verdict);
     if(payment && !source) card.append(PaymentInspection.scopePicker(bundle,rowScope?.key,view.expense,chooseScope));
     if(payment) {
-      const refs=new Set(items.flatMap(f=>f.evidence));
+      const member=PaymentRows.documentScope()?.member;
+      const owned=explicit && line && !source?new Set(member?fee?.fee.checks:line.checks):null;
+      const scoped=owned?items.filter(f=>owned.has(f.id)):items;
+      const refs=new Set(scoped.flatMap(f=>f.evidence));
       const edits=bundle.report.graph.facts.filter(f=>f.amendment && (source?f.id===source.ref:fee || line?refs.has(f.id):rowScope?rowScope.refs.has(f.id) || refs.has(f.id):true));
       if(edits.length) {
         const row=source?source.row:rowScope?.key;
-        const key=fee?.fee.key || (row?'payment/recipient/'+row:null);
+        const key=owned?member || line.key:
+          fee?.fee.key || (row?'payment/recipient/'+row:null);
         edits.sort((a,b)=>b.amendment.rev-a.amendment.rev);
         card.append(PaymentFieldHistory.button(bundle,edits,'字段更正 · '+edits.length,key));
       }

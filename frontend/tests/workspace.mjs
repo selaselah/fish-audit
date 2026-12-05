@@ -97,10 +97,11 @@ const returnPoints=mailReply || (itemized || itemizedTeam) && process.argv.inclu
 const receiptMarks=(itemized || itemizedTeam) && (returnPoints || process.argv.includes('--receipt-marks'));
 const runProgress=(itemized || itemizedTeam) && process.argv.includes('--run-progress');
 const workbookRoster=(itemized || itemizedTeam) && process.argv.includes('--workbook-roster');
+const batchFields=(itemized || itemizedTeam) && process.argv.includes('--batch-field-history');
 const acceptanceIdentity=(itemized || itemizedTeam) && process.argv.includes('--acceptance-identity');
 const supplierAcceptance=acceptanceIdentity || (itemized || itemizedTeam) && process.argv.includes('--supplier-acceptance');
-const batchAllocations=supplierAcceptance || workbookRoster || (itemized || itemizedTeam) && process.argv.includes('--batch-allocations');
-const batchFixture=acceptanceIdentity?'--acceptance-identity':supplierAcceptance?'--supplier-acceptance':workbookRoster?'--workbook-roster':'--batch-allocations';
+const batchAllocations=batchFields || supplierAcceptance || workbookRoster || (itemized || itemizedTeam) && process.argv.includes('--batch-allocations');
+const batchFixture=batchFields?'--batch-field-history':acceptanceIdentity?'--acceptance-identity':supplierAcceptance?'--supplier-acceptance':workbookRoster?'--workbook-roster':'--batch-allocations';
 const signoffHolds=(itemized || itemizedTeam) && process.argv.includes('--signoff-holds');
 const fixtureMode=signoffHolds?'--signoff-holds':batchAllocations?batchFixture:runProgress?'--run-progress':mailReply?'--mail-reply':receiptMarks?'--receipt-marks':paymentMail?'--payment-mail':acceptanceTable?'--acceptance-table':feeAcceptance?'--fee-acceptance':deliveryScope?'--delivery-scope':invoiceNumber?'--invoice-number-review':feeCategory?'--fee-category':plannedDate?'--planned-date':servicePeriod?'--service-period':null;
 const periodFixtureEnv=fixtureMode?{OPENAI_API_KEY:'offline-regression',PYTHONDONTWRITEBYTECODE:'1',AUDIT_DATA_DIR:join(scratch,'data')}:{};
@@ -353,7 +354,7 @@ try {
     await checkSignoffHolds({root,call,evaluate,wait,scratch},itemizedCase);
   } else if (batchAllocations) {
     const {checkBatchAllocations}=await import('./payment-batch.mjs');
-    const scenario=supplierAcceptance?'supplier':process.argv.includes('--initial-return')?'initial':workbookRoster || process.argv.includes('--roster-lines')?'roster':'batch';
+    const scenario=batchFields?'fields':supplierAcceptance?'supplier':process.argv.includes('--initial-return')?'initial':workbookRoster || process.argv.includes('--roster-lines')?'roster':'batch';
     await checkBatchAllocations({root,call,evaluate,wait,scratch},itemizedCase,scenario);
   } else if (runProgress) {
     const {checkPaymentRun}=await import('./payment-run.mjs');

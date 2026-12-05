@@ -38,16 +38,21 @@ mail_reply="--mail-reply" in sys.argv
 receipt_marks=mail_reply or "--receipt-marks" in sys.argv
 run_progress="--run-progress" in sys.argv
 workbook_roster="--workbook-roster" in sys.argv
+batch_fields="--batch-field-history" in sys.argv
 acceptance_identity="--acceptance-identity" in sys.argv
 supplier_acceptance=acceptance_identity or "--supplier-acceptance" in sys.argv
-batch_allocations=supplier_acceptance or workbook_roster or "--batch-allocations" in sys.argv
-if supplier_acceptance:
+batch_allocations=batch_fields or supplier_acceptance or workbook_roster or "--batch-allocations" in sys.argv
+if batch_fields or supplier_acceptance:
     sys.path.insert(0,str(root/"server"/"tests"))
     from test_payment_batch import sha
     from supplier_receipt_fixture import application,materials,obscured_contract,receipt
     directory=Path(sys.argv[1]).parent
     split_files,split_readings=[],{}
-    receipts=[*materials(),receipt(corrected=True)]
+    if batch_fields:
+        from batch_field_fixture import application,materials
+        receipts=materials()
+    else:
+        receipts=[*materials(),receipt(corrected=True)]
     if acceptance_identity:
         receipts.append(obscured_contract())
     for name,raw,reading,kind,targets in receipts:
@@ -164,7 +169,7 @@ if run_progress:
 else:
     store=Store(folder)
 def audit(graph,findings):
-    if "--serve" in sys.argv and (corrections or invoice_number and any(f.get("amendment") for f in graph["facts"])):
+    if "--serve" in sys.argv and (corrections or (invoice_number or batch_fields) and any(f.get("amendment") for f in graph["facts"])):
         deadline=time.monotonic()+30
         while not (folder.parent/"release-recalculation").is_file():
             if time.monotonic()>deadline: raise RuntimeError("browser did not observe recalculation")
@@ -207,6 +212,9 @@ if team:
     submitter,_,employee_headers=members["employee"]
     client,_,review_headers=members["auditor"]
     headers.update(employee_headers)
+if batch_fields:
+    print(json.dumps({"workspace":workspace,"request":application(),"files":split_files}))
+    raise SystemExit
 if supplier_acceptance:
     print(json.dumps({"workspace":workspace,"request":application(),"files":split_files[:5],"corrected_receipt":split_files[5],
                       "obscured_receipt":split_files[6] if acceptance_identity else None}))

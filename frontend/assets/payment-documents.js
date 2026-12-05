@@ -53,7 +53,7 @@ const PaymentDocuments=(()=>{
     }
     return [...groups.values()].filter(g=>!scope || g.facts.length);
   }
-  function panel(bundle,detail,scope,read,{workbench=false,receiptEntry=null,submission=null}={}) {
+  function panel(bundle,detail,scope,read,{workbench=false,receiptEntry=null,submission=null,readable}={}) {
     const graph=bundle.report.graph, request=graph.payment_request, groups=workbench?[]:invoices(graph,scope);
     const root=el('section','','panel payment-documents');
     root.setAttribute('aria-label',workbench?'单据字段、原页引用与申请信息':'申请信息与发票字段');
@@ -69,7 +69,7 @@ const PaymentDocuments=(()=>{
     let page,active,original,selected,expense,lookup,allowedChecks=scope?.checks;
     const byPage=new Map();
     if (workbench) for (const f of graph.facts) {
-      if (scope && !scope.refs.has(f.id)) continue;
+      if (!readable(f)) continue;
       const key=f.doc+'/p'+f.page;
       if (!byPage.has(key)) byPage.set(key,[]);
       byPage.get(key).push(f);
@@ -157,9 +157,11 @@ const PaymentDocuments=(()=>{
         title.append(tag(f.status));dd.append(el('strong',value));
         const actions=box('page-field-actions',jump);
         const checks=citing(bundle.report,f.id,allowedChecks);
+        if(scope?.expenseLine && !checks.length) dd.append(el('small','本范围暂无质检引用','small'));
         if(f.amendment) {
-          const key=expense && checks.length?expense.key:scope?.key?'payment/recipient/'+scope.key:null;
-          actions.append(PaymentFieldHistory.button(bundle,[f],'更正记录',key));
+          const key=scope?.expenseLine && request.expense_lines?scope.member || 'payment/expense-line/'+scope.expenseLine:
+            expense && checks.length?expense.key:scope?.key?'payment/recipient/'+scope.key:null;
+          actions.append(PaymentFieldHistory.button(bundle,[f],scope && !key?'整单更正记录':'更正记录',key));
         }
         if (detail.can_review!==false && checks.length) {
           const related=action(checks.length+' 项质检',()=>{

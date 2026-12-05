@@ -1455,7 +1455,16 @@ V0 表示尚未发布。已发布版本保留所属企业、发布人、时间�
 
 ## 核对付款字段的更正记录
 
-`GET /api/cases/<case_id>/reports/<rev>/field-history?basis=<底稿摘要>&fact=<字段引用>` 返回所选版次的字段读数。企业版沿用 `/api/w/<wid>/cases/` 和付款底稿的访问权限。可传 `scope=payment/expense/1/2` 查看第一个收款人的第二项费用，也可传 `payment/recipient/1` 查看该收款行。
+`GET /api/cases/<case_id>/reports/<rev>/field-history?basis=<底稿摘要>&fact=<字段引用>` 返回所选版次的字段读数。企业版沿用 `/api/w/<wid>/cases/` 和付款底稿的访问权限。
+
+| `scope` | 返回范围 |
+| --- | --- |
+| 省略 | 整单内实际引用该字段的关联检查 |
+| `payment/expense-line/2` | 员工提交的第 2 条费用下，实际引用该字段的分配检查及费用合计检查 |
+| `payment/expense/2/1` | 第 2 个收款目的地下的第 1 笔分配。以 `fee.expense_line` 定位员工提交的费用，以 `fee.allocation` 定位该费用下的分配序号 |
+| `payment/recipient/2` | 第 2 个收款目的地归属的检查及字段 |
+
+申报了费用行时，`scope.label` 与 `fee.label` 使用申报顺序，例如「费用 2 · 现场服务费 / 分配 2 · 演练乙服务公司」。历史单仅记录收款行时沿用其收款行及行内费用序号。附件可同时供多项费用查阅，字段进入范围内的规则对照需要至少一版检查实际引用它。
 
 `kind=verified` 时，`change.before` 为财务核图时的版次，`change.after` 为首次纳入该更正的下一版。两者均返回底稿摘要。`older_reading` 和 `newer_reading` 保留引文，人工补录的前值为 null。有原页文字定位时，`line` 给出行号。只有能与归档模型调用中的同页同项逐字核对的读数才标为 `origin=model`。`receipt` 给出核图时的文件及页图摘要。
 

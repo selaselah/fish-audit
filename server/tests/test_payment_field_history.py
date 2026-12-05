@@ -68,7 +68,7 @@ class PaymentFieldHistoryTests(unittest.TestCase):
         row=self.history(self.second,scope="payment/recipient/1").json
         self.assertEqual({p["after"]["fee"]["key"] for p in row["change"]["checks"] if (p["after"] or {}).get("fee")},
                          {"payment/expense/1/1",scope})
-        for wrong in ("payment/expense/2/1","payment/recipient/2","payment/expense/1/100"):
+        for wrong in ("payment/expense/2/1","payment/recipient/2","payment/expense/1/100","payment/expense-line/1"):
             self.assertEqual(self.history(self.second,scope=wrong).status_code,404,wrong)
         for malformed in ("","payment/expense/01/2"):
             self.assertEqual(self.history(self.second,scope=malformed).status_code,400)

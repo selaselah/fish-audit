@@ -2,9 +2,6 @@
 const PaymentInvoiceReview=(()=>{
   const contexts=new WeakMap(),tabNames=['attention','rules','guidance'];
   const linkKeys=['invoice_finding','invoice_fee','invoice_basis','invoice_tab'];
-  function actor() {
-    return [Team.cases(),Team.session?.user?.id || '',Team.current?.role || Team.session?.local_review_role || 'auditor'].join('/');
-  }
   function current(result) {
     return state.detail?.id===result.case_id && state.bundle?.rev===result.rev && state.bundle.sha256===result.basis;
   }
@@ -49,11 +46,7 @@ const PaymentInvoiceReview=(()=>{
     if(!doc || !fact || owner?.fee.key!==result.expense) return null;
     return {doc,fact};
   }
-  function activeTab() {
-    const tab=$('#quality-panel')?.getAttribute('aria-labelledby')?.replace('quality-tab-','');
-    return tabNames.includes(tab)?tab:'rules';
-  }
-  function linkData(result,tab=activeTab()) {
+  function linkData(result,tab=PaymentInspection.activeTab()) {
     return {invoice_finding:result.finding,invoice_fee:result.expense,invoice_basis:result.basis,invoice_tab:tab};
   }
   function register(node,result) {
@@ -106,7 +99,7 @@ const PaymentInvoiceReview=(()=>{
     if(corrected.length) return [PaymentFieldHistory.button(ctx.bundle,corrected,'查看票号更正记录',owner.fee.key)];
     if(f.status!=='missing' ||
        !owner.fee.checks.some(id=>ctx.findings.get(id)?.rule==='F08' && ctx.findings.get(id).status==='missing')) return [];
-    const fee=owner.fee.key, identity=actor(), params={basis:ctx.bundle.sha256,expense:fee,finding:f.id};
+    const fee=owner.fee.key, identity=PaymentInspection.actor(), params={basis:ctx.bundle.sha256,expense:fee,finding:f.id};
     const details=el('details','','invoice-number-review'),head=el('summary'),content=box('invoice-number-body');
     head.append(glyph('search'),el('span','核对发票号码'),glyph('chevron-down'));
     details.append(head,content);
@@ -117,7 +110,7 @@ const PaymentInvoiceReview=(()=>{
       const waiting=el('p','正在核对原件…','small');waiting.setAttribute('role','status');content.replaceChildren(waiting);
       try {
         const result=await fetchReading(ctx.id,ctx.bundle.rev,params);
-        if(!details.isConnected || identity!==actor() || !current(result) || result.expense!==fee || result.finding!==f.id || result.basis!==params.basis) return;
+        if(!details.isConnected || identity!==PaymentInspection.actor() || !current(result) || result.expense!==fee || result.finding!==f.id || result.basis!==params.basis) return;
         if(result.kind==='manual') {
           content.replaceChildren(el('p',result.reason),Team.paperLink('查看提交附件',ctx.id,'text-button',new URLSearchParams({rev:ctx.bundle.rev,walktab:'evidence'})));
         } else {
@@ -142,33 +135,5 @@ const PaymentInvoiceReview=(()=>{
     details.addEventListener('toggle',load);
     return [details];
   }
-  function intent(result) {
-    return {caseId:result.case_id,rev:result.rev,basis:result.basis,fee:result.expense,rule:result.finding.split('-')[0],
-      target:result.candidate.id,actor:actor(),tab:activeTab()};
-  }
-  function remember(pending) {
-    const params=new URLSearchParams({rev:pending.rev,payrow:pending.fee.split('/')[2],quality_fee:pending.fee,quality_tab:pending.tab});
-    const hash=Team.hash('case/'+pending.caseId+'?'+params);
-    state.pinned=0;
-    history.replaceState({...history.state,invoiceCorrection:{...pending,hash}},'',hash);
-  }
-  function pendingFor(detail) {
-    const p=history.state?.invoiceCorrection;
-    return p && p.actor===actor() && p.caseId===detail.id && p.hash===location.hash?p:null;
-  }
-  function resume(detail,bundle) {
-    const p=pendingFor(detail);
-    if(!p || !bundle || bundle.rev===p.rev) return;
-    const next={...history.state};delete next.invoiceCorrection;
-    history.replaceState(next,'',location.href);
-    const fact=bundle.report.graph.facts.find(f=>f.id===p.target);
-    const receipt=fact?.amendment?.source_check;
-    const owner=PaymentInspection.expense(bundle,p.fee);
-    const checks=owner && bundle.report.findings.filter(f=>f.rule===p.rule && owner.fee.checks.includes(f.id) && f.evidence.includes(p.fee));
-    if(bundle.rev===p.rev+1 && fact?.field==='invoice_id' && receipt?.operation==='correct' && receipt.case_id===p.caseId &&
-       receipt.rev===p.rev && receipt.report_hash===p.basis && checks?.length===1) {
-      PaymentChat.openInspection(checks[0],p.fee,p.tab);
-    } else chooseRevision(bundle.rev);
-  }
-  return {disclosure,binding,editorValues,originalStrip,intent,remember,pendingFor,resume,hasRoute,follow,register,walkthrough};
+  return {disclosure,binding,editorValues,originalStrip,hasRoute,follow,register,walkthrough};
 })();

@@ -6,6 +6,7 @@ import re
 
 from config import CaseError
 from field_receipts import field_actions, validate_field_actions
+from payment_batch import distribute, line_id
 from payment_expenses import DIRECT
 from payment_request import checksum
 from payment_rows import locations
@@ -14,7 +15,7 @@ from report_comparison import IssuedFindings, RULES as CONTRACT_RULES
 
 FACT = re.compile(r"d[0-9]{2,8}/p[1-9][0-9]{0,7}/(?:[ft][1-9][0-9]{0,7}|h[a-f0-9]{12})")
 DIGEST = re.compile(r"[a-f0-9]{64}")
-SCOPE = re.compile(r"payment/(?:recipient/[1-9][0-9]{0,2}|expense/[1-9][0-9]{0,2}/[1-9][0-9]{0,2})")
+SCOPE = re.compile(r"payment/(?:(?:recipient|expense-line)/[1-9][0-9]{0,2}|expense/[1-9][0-9]{0,2}/[1-9][0-9]{0,2})")
 
 
 def inconsistent():
@@ -53,26 +54,53 @@ def find_fact(bundle,ref):
     return next((f for f in bundle["report"]["graph"]["facts"] if f["id"]==ref),None)
 
 
+def fee_locations(request):
+    declared={}
+    if "expense_lines" in request:
+        _,groups=distribute(request["expense_lines"])
+        declared={address:(n,k) for n,group in enumerate(groups,1) for k,address in enumerate(group,1)}
+    fees={}
+    for i,recipient in enumerate(request["recipients"],1):
+        for j,item in enumerate(recipient.get("expenses",()),1):
+            key=f"payment/expense/{i}/{j}"
+            name,payee=item["description"],recipient["name"]
+            fee={"key":key,"row":str(i),"number":j,"name":name,"recipient":payee}
+            if (i,j) in declared:
+                n,k=declared[i,j]
+                fee.update(expense_line=line_id(n),allocation=k,label=f"费用 {n} · {name} / 分配 {k} · {payee}")
+            else:
+                fee["label"]=f"收款行 {i} · {payee} / 费用 {j} · {name}"
+            fees[key]=fee
+    return fees
+
+
 def scope_of(bundle,key):
     if key is None:
         return None
     if not SCOPE.fullmatch(key):
-        raise CaseError("请选择付款收款行或费用行。",400)
+        raise CaseError("请选择本版的费用行、收款分配或收款行。",400)
     parts=key.split("/")
     row=int(parts[2])
-    try:
-        payee=bundle["report"]["graph"]["payment_request"]["recipients"][row-1]
-        label=f'收款行 {row} · {payee["name"]}'
-        if len(parts)==4:
-            fee=payee.get("expenses",[])[int(parts[3])-1]
-            label+=f' / 费用 {parts[3]} · {fee["description"]}'
-    except IndexError as exc:
-        raise CaseError("这版付款没有所选的收款行或费用行。",404) from exc
-    return {"key":key,"row":str(row),"expense":key if len(parts)==4 else None,"label":label}
+    request=bundle["report"]["graph"]["payment_request"]
+    if parts[1]=="expense-line":
+        lines=request.get("expense_lines",[])
+        if row<=len(lines):
+            return {"key":key,"row":None,"expense":None,"expense_line":key,"label":f'费用 {row} · {lines[row-1]["description"]}'}
+    elif parts[1]=="expense":
+        if fee:=fee_locations(request).get(key):
+            return {"key":key,"row":str(row),"expense":key,"label":fee["label"]}
+    elif row<=len(request["recipients"]):
+        return {"key":key,"row":str(row),"expense":None,"label":f'收款行 {row} · {request["recipients"][row-1]["name"]}'}
+    raise CaseError("这版付款没有所选的费用行、收款分配或收款行。",404)
 
 
 def scoped_items(bundle,scope):
     report=bundle["report"]
+    if line:=scope.get("expense_line"):
+        fees=fee_locations(report["graph"]["payment_request"])
+        members={key for key,item in fees.items() if item.get("expense_line")==line}
+        return {f["id"] for f in report["findings"] if f["rule"] in DIRECT and members.intersection(f["evidence"])
+                or f["rule"]=="F16" and line in f["evidence"]},set()
     if scope["expense"]:
         return {f["id"] for f in report["findings"] if f["rule"] in DIRECT and scope["expense"] in f["evidence"]},set()
     row=next(r for r in locations(report) if r["key"]==scope["row"])
@@ -91,9 +119,7 @@ def issued_checks(bundle,ref,include_contracts):
     application_hash=checksum(request)
     if application_hash!=graph.get("payment_request_sha256"):
         raise inconsistent()
-    fees={f"payment/expense/{i}/{j}":{"key":f"payment/expense/{i}/{j}","row":str(i),"number":j,
-                                      "name":item["description"],"recipient":recipient["name"]}
-          for i,recipient in enumerate(request["recipients"],1) for j,item in enumerate(recipient.get("expenses",()),1)}
+    fees=fee_locations(request)
     citing={e["to"] for e in graph["edges"] if e["type"]=="supports_result" and e["from"]==ref and e["evidence"]==[ref]}
     contracts={}
     if include_contracts:

@@ -4,6 +4,65 @@ const PaymentFieldHistory=(()=>{
   const states={ok:'相符',issue:'问题',risk:'风险',missing:'待补证'};
   function close() {if(active?.open) active.close();}
   function reset() {followed=null;close();}
+  function intent(bundle,fact,invoice) {
+    if(!fact || !bundle?.report.graph.payment_request) return null;
+    const graph=bundle.report.graph,scope=PaymentRows.documentScope(),line=PaymentRows.line();
+    const doc=graph.documents.find(d=>d.id===fact.doc && d.sha256===fact.source_sha256);
+    if(!doc || graphIndex(graph).facts.get(fact.id)!==fact) return null;
+    const fee=invoice?.expense || scope?.member;
+    const parent=graph.payment_request.expense_lines && (fee?
+      bundle.expense_review.expense_lines.find(l=>l.allocations.some(a=>a.key===fee))?.number:line?.number);
+    if(!invoice) {
+      if(!fee && !parent) return null;
+      const use=PaymentAttachmentUses.material(graph.payment_request,doc);
+      if(!scope?.refs.has(fact.id) && !PaymentAttachmentUses.applies(use,bundle.expense_review.expense_lines,scope)) return null;
+    }
+    return {caseId:bundle.report.case_id,rev:bundle.rev,basis:bundle.sha256,actor:PaymentInspection.actor(),target:fact.id,
+      doc:doc.id,page:fact.page,original:doc.sha256,pageHash:fact.page_sha256,fee,line:parent,
+      rule:invoice?.finding.split('-')[0],tab:PaymentInspection.activeTab()};
+  }
+  function route(p,rev,preview=false) {
+    const params=new URLSearchParams({rev,quality_tab:p.tab});
+    if(p.fee) {params.set('payrow',p.fee.split('/')[2]);params.set('quality_fee',p.fee);}
+    else params.set('expense_line',p.line);
+    if(preview) {params.set('walktab','report');params.set('preview',p.target);}
+    return Team.hash('case/'+p.caseId+'?'+params);
+  }
+  function remember(p) {
+    const hash=route(p,p.rev);
+    state.pinned=0;
+    history.replaceState({...history.state,fieldCorrection:{...p,hash}},'',hash);
+  }
+  function pendingFor(detail) {
+    const p=history.state?.fieldCorrection || history.state?.invoiceCorrection;
+    return p && p.actor===PaymentInspection.actor() && p.caseId===detail.id && p.hash===location.hash?p:null;
+  }
+  function resume(detail,bundle) {
+    const p=pendingFor(detail);
+    if(!p || !bundle || bundle.rev===p.rev) return;
+    const next={...history.state};delete next.fieldCorrection;delete next.invoiceCorrection;
+    history.replaceState(next,'',location.href);
+    const fact=graphIndex(bundle.report.graph).facts.get(p.target),edit=fact?.amendment,receipt=edit?.source_check;
+    const owner=p.fee && PaymentInspection.expense(bundle,p.fee);
+    const line=bundle.expense_review?.expense_lines?.find(l=>l.number===p.line && (!p.fee || l.allocations.some(a=>a.key===p.fee)));
+    const sourceMatches=p.original?receipt?.doc===p.doc && receipt.page===p.page && receipt.original_sha256===p.original &&
+      receipt.page_sha256===p.pageHash && fact?.field===p.field:fact?.field==='invoice_id';
+    const sameScope=(p.fee?owner:line) && (!p.line || line);
+    const matched=sameScope && sourceMatches && bundle.rev===p.rev+1 && receipt?.format==='field-source-v1' &&
+      receipt.operation==='correct' && edit.target===p.target && receipt.case_id===p.caseId &&
+      receipt.rev===p.rev && receipt.report_hash===p.basis;
+    if(matched) {
+      state.pinned=bundle.rev;
+      history.replaceState(next,'',route(p,bundle.rev,!p.rule));
+    } else chooseRevision(bundle.rev);
+    PaymentRows.render(detail,bundle);PaymentReviewDesk.render(detail,bundle);PaymentChat.render(detail,bundle);
+    if(!matched) return;
+    if(!p.rule) PaymentReviewDesk.followInspection(fact);
+    if(p.rule && owner) {
+      const checks=bundle.report.findings.filter(f=>f.rule===p.rule && owner.fee.checks.includes(f.id) && f.evidence.includes(p.fee));
+      if(checks.length===1) PaymentChat.openInspection(checks[0],p.fee,p.tab);
+    }
+  }
   function paper(id,rev,text,params={}) {
     const a=Team.paperLink(text,id,'text-button',new URLSearchParams({rev,...params}));
     a.target='_blank';a.rel='noopener';return a;
@@ -23,7 +82,7 @@ const PaymentFieldHistory=(()=>{
   function checkRow(data,pair) {
     const f=pair.after || pair.before,fee=f.fee,fold=el('details','','field-history-check');
     const summary=el('summary'),name=box('',el('strong',f.title));
-    const scope=fee?'收款行 '+fee.row+' · '+fee.recipient+' / 费用 '+fee.number+' · '+fee.name:'';
+    const scope=fee?.label;
     name.prepend(el('small',[f.rule,scope].filter(Boolean).join(' · ')));
     const entries=[[pair.before,data.change.before],[pair.after,data.change.after]].filter(([item])=>item);
     summary.append(name);
@@ -44,7 +103,7 @@ const PaymentFieldHistory=(()=>{
       if(same) fold.append(box('field-history-check-detail',el('small','两版结论说明'),el('p',f.detail)));
       if(fee && data.scope?.key!==fee.key) {
         const url={field_history:data.reading.id,history_basis:data.edition.sha256,history_scope:fee.key};
-        fold.append(paper(data.case_id,data.edition.rev,'仅看这项费用的更正记录',url));
+        fold.append(paper(data.case_id,data.edition.rev,fee.expense_line?'仅看这笔分配的更正记录':'仅看这项费用的更正记录',url));
       }
     });
     return fold;
@@ -96,7 +155,7 @@ const PaymentFieldHistory=(()=>{
     if(signed) receipt.append(el('span',signed.reviewer),ExecutionTrace.stamp(signed.time),el('p',signed.note));
     parts.push(receipt);return parts;
   }
-  function open(bundle,facts,scope=null,invalid=false) {
+  function open(bundle,facts,scope=null,invalid=false,fromField=false) {
     if(!bundle || !facts.length && !invalid || active?.open) return;
     const id=bundle.report.case_id,rev=bundle.rev,basis=bundle.sha256;
     const d=el('dialog','','quality-report-dialog field-history-dialog');d.id='field-history-dialog';
@@ -138,13 +197,17 @@ const PaymentFieldHistory=(()=>{
         if(data.scope) d.dataset.historyScope=data.scope.key;
         if(scope) {
           scopeLabel.textContent=data.scope?.label || '整笔付款';
-          scopeButton.textContent=selectedScope?'查看整笔关联':scope.startsWith('payment/expense/')?'返回本费用':'返回本收款行';
+          scopeButton.textContent=selectedScope?'查看整笔关联':scope.startsWith('payment/recipient/')?'返回本收款行':
+            scope.startsWith('payment/expense/') && bundle.report.graph.payment_request.expense_lines?'返回本笔分配':'返回本费用';
           scopeButton.disabled=false;scopeBar.hidden=false;
         }
       } catch(error) {
         if(d.open && request===controller) {
           scopeBar.hidden=true;status.replaceChildren(el('span',error.message));
-          if(!invalid) status.append(action('重试',load,'text-button'));
+          if(fromField && selectedScope && error.status===404) {
+            scopeLabel.textContent='所选费用范围';scopeButton.textContent='查看整笔关联';
+            scopeButton.disabled=false;scopeBar.hidden=false;
+          } else if(!invalid) status.append(action('重试',load,'text-button'));
         }
       }
     }
@@ -153,7 +216,7 @@ const PaymentFieldHistory=(()=>{
     document.body.append(d);active=d;d.showModal();load();
   }
   function button(bundle,facts,label,scope=null) {
-    const b=action(label,()=>open(bundle,facts,scope),'text-button field-history-open');
+    const b=action(label,()=>open(bundle,facts,scope,false,true),'text-button field-history-open');
     b.dataset.fieldHistory=facts.length===1?facts[0].id:'all';
     b.setAttribute('aria-haspopup','dialog');return b;
   }
@@ -168,5 +231,5 @@ const PaymentFieldHistory=(()=>{
       [...params.keys()].every(k=>['rev','field_history','history_basis','history_scope'].includes(k) && params.getAll(k).length===1);
     open(bundle,valid?[f]:[],params.get('history_scope'),!valid);
   }
-  return {button,follow,reset};
+  return {button,follow,reset,intent,remember,pendingFor,resume};
 })();

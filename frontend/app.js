@@ -1620,7 +1620,7 @@ function renderCase(forcePanel = false) {
   PaymentRows.render(data,state.bundle);
   PaymentReviewDesk.render(data,state.bundle);
   PaymentChat.render(data,state.bundle);
-  PaymentInvoiceReview.resume(data,state.bundle);
+  PaymentFieldHistory.resume(data,state.bundle);
   const employeeStatus=employeePaymentStatus(data),badge=caseStatus(data);
   if(employeeStatus) badge.textContent=employeeStatus;
   $('#case-status').replaceChildren(badge);
@@ -1804,8 +1804,8 @@ async function refresh() {
       if (epoch !== state.epoch) return;
       const requested = Number(route.params.get('rev'));
       const run=PaymentRun.read(data,route.params);
-      const pendingInvoice=PaymentInvoiceReview.pendingFor(data);
-      const rev = data.can_review === false ? 0 : run ? (run.target<=data.rev?run.target:0) : pendingInvoice ? data.rev :
+      const pendingCorrection=PaymentFieldHistory.pendingFor(data);
+      const rev = data.can_review === false ? 0 : run ? (run.target<=data.rev?run.target:0) : pendingCorrection ? data.rev :
         (state.pinned || (Number.isSafeInteger(requested) && requested>0 ? requested : data.rev));
       let bundle = state.bundle;
       const decision=data.decisions?.find(d=>d.rev===rev);
@@ -1901,7 +1901,11 @@ async function refresh() {
       if (inspectionFinding) {
         if(savedTab==='report' && !route.params.has('payrow') && PaymentSignoffChecks.required(bundle).some(f=>f.id===inspectionFinding.id))
           PaymentSignoffChecks.openFinding(bundle,inspectionFinding);
-        else PaymentChat.openInspection(inspectionFinding);
+        else {
+          const owner=bundle.report.graph.payment_request?.expense_lines && PaymentInspection.findingExpense(bundle,inspectionFinding);
+          const fee=owner && owner.group.row===route.params.get('payrow')?owner.fee.key:null;
+          PaymentChat.openInspection(inspectionFinding,fee);
+        }
       }
       if (focusFinding) {
         const target = $(focusFinding);
@@ -2307,10 +2311,8 @@ async function openAmend(doc, page, fact, printed) {
       printed={quote:counterpart.quote,field:counterpart.field};
     }
     state.amend = {id:current.id, rev:state.bundle.rev, doc, page, target:fact?.id || null};
-    if (invoice) {
-      state.amend.invoice_review={basis:invoice.basis,expense:invoice.expense,finding:invoice.finding};
-      state.amend.returnToFee=PaymentInvoiceReview.intent(invoice);
-    }
+    if (invoice) state.amend.invoice_review={basis:invoice.basis,expense:invoice.expense,finding:invoice.finding};
+    state.amend.returnToFee=PaymentFieldHistory.intent(issued,fact,invoice);
     $('#amend-form').reset();
     $('#amend-reviewer').value=Team.reviewerName(); $('#amend-reviewer').readOnly=!!Team.current;
     $('#amend-error').textContent = '';
@@ -2371,7 +2373,8 @@ $('#amend-form').addEventListener('submit', async event => {
   const button = $('#amend-submit'); button.disabled = true;
   const label = button.textContent; button.textContent = '正在核对原件与页图…';
   try {
-    await post(Team.cases() + '/' + id + '/amend', {...source, field:$('#amend-field').value,
+    const field=$('#amend-field').value;
+    const result=await post(Team.cases() + '/' + id + '/amend', {...source, field,
       quote:$('#amend-quote').value, value:$('#amend-value').value, region:$('#amend-region').value,
       reviewer:$('#amend-reviewer').value, note:$('#amend-note').value});
     if (state.amend!==editing || state.detail?.id!==id || !$('#amend-dialog').open) {
@@ -2379,8 +2382,9 @@ $('#amend-form').addEventListener('submit', async event => {
       return;
     }
     $('#amend-dialog').close();
-    if (returnToFee && state.detail?.id===id && state.bundle?.sha256===returnToFee.basis)
-      PaymentInvoiceReview.remember(returnToFee);
+    if (returnToFee && returnToFee.actor===PaymentInspection.actor() && result.id===id && result.fact===returnToFee.target &&
+        state.bundle?.sha256===returnToFee.basis)
+      PaymentFieldHistory.remember({...returnToFee,field});
     else chooseRevision();
     await refresh();
   } catch (error) { if (state.amend===editing) $('#amend-error').textContent = error.message; }

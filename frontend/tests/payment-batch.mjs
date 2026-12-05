@@ -48,6 +48,11 @@ export async function checkBatchAllocations(ctx,fixture,scenario) {
     const {checkSupplierAcceptance}=await import('./supplier-acceptance.mjs');
     await checkSupplierAcceptance(ctx,fixture,{app,workpaper,signedIn,upload,designate});return;
   }
+  if(scenario==='fields') {
+    await writeFile(join(scratch,'release-allocations'),'');
+    const {checkBatchFields}=await import('./batch-field-history.mjs');
+    await checkBatchFields(ctx,fixture,{app,workpaper,signedIn,upload,designate});return;
+  }
   if(scenario==='roster') {
     await writeFile(join(scratch,'release-allocations'),'');
     const {checkPaymentRoster}=await import('./payment-roster.mjs');

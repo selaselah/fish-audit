@@ -30,12 +30,6 @@ const PaymentReviewDesk = (() => {
     sourceKey=key;stream?.dispose();stream=null;transcript?.dispose();transcript=null;selectPage=null;delete panel.dataset.reviewPage;delete panel.dataset.reviewFact;
     const info=$('#payment-information');info.hidden=!desk;info.replaceChildren();
     if (!desk && panel.contains(info)) panel.after(info);
-    fields=desk?PaymentDocuments.panel(bundle,detail,scope,(doc,page,fact)=>{
-      selectPage?.(doc+'/p'+page,fact,true);
-      const reader=transcript?.isText()?transcript.pane:viewport;
-      reader.focus({preventScroll:true});reader.scrollIntoView({block:'nearest'});
-    },{workbench:true,receiptEntry:receipt?.entry,submission}):null;
-    if (fields) info.append(fields.root);
     const request=graph?.payment_request || detail.payment_request;
     const allDocs=graph?.documents || detail.documents, declared=new Map();
     const lines=request?.attachment_uses?.length?PaymentBatchDesk.lines(request,bundle):[];
@@ -44,6 +38,13 @@ const PaymentReviewDesk = (() => {
       if(use) declared.set(doc.id,use);
     }
     const applicable=doc=>PaymentAttachmentUses.applies(declared.get(doc),lines,scope);
+    const readable=f=>!scope || scope.refs.has(f.id) || scope.expenseLine && applicable(f.doc);
+    fields=desk?PaymentDocuments.panel(bundle,detail,scope,(doc,page,fact)=>{
+      selectPage?.(doc+'/p'+page,fact,true);
+      const reader=transcript?.isText()?transcript.pane:viewport;
+      reader.focus({preventScroll:true});reader.scrollIntoView({block:'nearest'});
+    },{workbench:true,receiptEntry:receipt?.entry,submission,readable}):null;
+    if (fields) info.append(fields.root);
     const docs=allDocs.filter(d=>!scope || scope.pages.has(d.id) || applicable(d.id) || observed?.doc===d.id || mark?.doc===d.id || submittedDoc===d.id);
     const ordinary=(doc,page)=>!scope || scope.pages.get(doc)?.has(page);
     const options=new Map(), files=new Map();
@@ -114,7 +115,7 @@ const PaymentReviewDesk = (() => {
         },
         onOriginal({fact,rects,line}) {
           const field=fact && graphIndex(graph).facts.get(fact);
-          if(field && (!scope || scope.refs.has(fact))) select(panel.dataset.reviewPage,field);
+          if(field && readable(field)) select(panel.dataset.reviewPage,field);
           else select(panel.dataset.reviewPage,null,false,false,line?{rawLine:line,rects,option:'原件文字层 · 第 '+line+' 行'}:null);
           selectedRects=rects;stream.show(panel.dataset.reviewPage,rects);viewport.focus({preventScroll:true});
         },
@@ -123,7 +124,7 @@ const PaymentReviewDesk = (() => {
       frame.append(transcript.pane);preview.append(transcript.controls);
     }
     function select(ref,fact=null,pin=false,fromScroll=false,invoice=null) {
-      if (!options.has(ref) || fact && (ref!==fact.doc+'/p'+fact.page || scope && !scope.refs.has(fact.id))) return;
+      if (!options.has(ref) || fact && (ref!==fact.doc+'/p'+fact.page || !readable(fact))) return;
       const {doc,page}=options.get(ref), file=files.get(doc.id);
       if (selectedFile!==file) {
         const use=declared.get(doc.id);declaration.hidden=!use;
@@ -177,7 +178,7 @@ const PaymentReviewDesk = (() => {
     const fact=graph && graphIndex(graph).facts.get(preferred);
     if (requested && (params.getAll('preview').length!==1 || params.getAll('rev').length!==1 || params.getAll('payrow').length>1 ||
         !options.has(pageRef) || params.get('rev')!==String(bundle?.rev) || (params.get('payrow') || '')!==(scope?.key || '') ||
-        requested!==pageRef && (!fact || scope && !scope.refs.has(requested)))) {
+        requested!==pageRef && (!fact || !readable(fact)))) {
       frame.hidden=true;message.textContent='此位置未列入当前版本或付款行。请选择左侧文件。';
       return;
     }
