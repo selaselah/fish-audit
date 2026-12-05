@@ -140,8 +140,10 @@ def submitted_payments(store, db, workspace, owner, requested):
     for item in page["items"]:
         if item["status"] == "closed":
             try:
-                _, signed = store.signed_version(db, item["id"], item["rev"])
+                raw, signed = store.signed_version(db, item["id"], item["rev"])
                 item["decision"] = signed["decision"]
+                if signed["decision"] == "return":
+                    item["basis"], item["signoff"] = source_hashes(raw, signed)
             except CaseError as exc:
                 if exc.status != 409:
                     raise

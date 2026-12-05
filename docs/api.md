@@ -1280,7 +1280,7 @@ H04/H05 继续返回原有的 `warranty_check` 和逐单期间状态。v3、v4 �
 员工报销首页的 `GET …/reimbursements/mine` 在未搜索、状态为全部的第一页附带 `payment_returns` 和 `payment_supplements`。两个列表使用同一读事务，按当前公司和员工标识查询，各自每页三笔并返回 `total`、`page`、`page_size`、`pages` 和 `items`。
 
 - `payment_returns` 按退回签收时间倒序展示待本人补交的付款，用 `return_page` 翻页。条目含单号、标题、版次、决定时间、整单留言、底稿摘要 `basis` 和签收摘要 `signoff`。签收时发给员工的事项以 `expense` 分配标识分组。`requirement_count` 为所选规则事项数，`allocation_count` 为涉及的分配数。`allocations` 最多预览两笔，各自带费用名称、收款人、申报金额和事项数。旧版单项退回沿用当时的分配标识。只有整单留言时，预览为空。原件和签收的完整要求由本人详情提供。归档核验失败时返回该条的 `unavailable: true`，其余待办仍可查阅。
-- `payment_supplements` 按更新时间倒序展示本人每条补件链最新提交的付款，用 `supplement_page` 翻页。条目给出 `id`、`rev`、`status`、`progress` 和原退回的 `parent`、`parent_rev`、`parent_hash`、`signoff_hash`。已签收时附 `decision`，归档核验失败时标记 `unavailable`。本人补交后，原单从待补件列表移出。新单再次退回时，同时出现在补件进度和待办中。财务签收通过在页面显示为「付款审核通过」。
+- `payment_supplements` 按更新时间倒序展示本人每条补件链最新提交的付款，用 `supplement_page` 翻页。条目给出 `id`、`rev`、`status`、`progress` 和原退回的 `parent`、`parent_rev`、`parent_hash`、`signoff_hash`。已签收时附 `decision`，归档核验失败时标记 `unavailable`。本人补交后，原单从待补件列表移出。新单再次退回时，同时出现在补件进度和待办中。此时进度条目带本次退回的 `basis` 和 `signoff`，用于打开最新要求。财务签收通过在页面显示为「付款审核通过」。
 
 员工可凭 `return_rev`、`return_basis`、`return_signoff` 打开签收的退回要求，附上 `return_expense` 可定位到其中一笔分配。本机通过 `/app#employee/case/<id>?…` 进入，企业稳定地址为 `/w/<wid>/workpaper/<id>?…`。员工详情按身份鉴权，页面核对版次、两项摘要和签收分配后定位。财务转交第二人复核的内部说明仅供审核端查阅。
 

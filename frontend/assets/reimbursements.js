@@ -74,10 +74,15 @@ const Reimbursements = (() => {
     const row=el('article','','claim-supplement-row');
     const a=Team.paperLink('',item.id,'claim-payment-return');a.dataset.submittedPayment=item.id;
     const status=item.unavailable?el('span','签收资料待核实','tag'):caseStatus(item);
-    if(!item.unavailable) status.textContent=employeePaymentStatus(item) || statusName(item.status);
+    if(!item.unavailable) status.textContent=item.decision==='return'?'财务再次退回':employeePaymentStatus(item) || statusName(item.status);
     a.append(box('claim-return-text',el('strong',item.title),el('small','最近更新 '+time(item.updated))),status);
-    row.append(a,Team.paperLink('原单退回要求 · R'+item.parent_rev,item.parent,'claim-parent-link',
-      returnLocation(item.parent_rev,item.parent_hash,item.signoff_hash)));
+    row.append(a);
+    if(item.decision==='return') {
+      row.append(Team.paperLink('查看本次退回要求 · R'+item.rev,item.id,'claim-parent-link',returnLocation(item.rev,item.basis,item.signoff)));
+    } else {
+      row.append(Team.paperLink('原单退回要求 · R'+item.parent_rev,item.parent,'claim-parent-link',
+        returnLocation(item.parent_rev,item.parent_hash,item.signoff_hash)));
+    }
     return row;
   }
   function paymentReturns(r,params,data) {

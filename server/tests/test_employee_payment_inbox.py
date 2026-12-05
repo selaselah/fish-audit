@@ -120,6 +120,9 @@ class EmployeePaymentInboxTests(unittest.TestCase):
         data = self.client.get(self.home).json
         again, = data["payment_supplements"]["items"]
         self.assertEqual((again["id"], again["decision"]), (child, "return"))
+        new_decision = self.client.get("/api/employee/cases/" + child).json["decisions"][-1]
+        self.assertEqual((again["basis"], again["signoff"]), (new_decision["return_basis"], new_decision["return_signoff"]))
+        self.assertNotEqual(again["signoff"], again["signoff_hash"])
         self.assertIn(child, [r["id"] for r in data["payment_returns"]["items"]])
         self.assertEqual(self.client.get(s.own).json["supplements"][0]["decision"], "return")
         self.assertEqual(self.client.get("/api/inbox?object=finance&status=pending_review").json["total"], 0)

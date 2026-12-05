@@ -159,6 +159,25 @@ export async function checkInvoiceReturn(ctx,fixture,first,{id,paper,api,app,sig
   }
   await call('Page.navigate',{url:workpaper(child)+'?rev=1'});
   await wait('state.bundle?.report.case_id==='+js(child)+' && !'+q('#page-dialog')+'.open','finance signs the corrected whole payment');
+  if(process.argv.includes('--repeat-payment-return')) {
+    await evaluate('post(Team.cases()+"/"+state.detail.id+"/signoff",'+js({rev:1,decision:'return',reviewer:'经办财务',
+      note:'请补充现场服务款的付款依据。',return_target:{kind:'expense_items',basis:fresh.sha256,
+        findings:[{finding:sibling.id,expense:service}]}})+')');
+    await signedIn('employee');await call('Page.navigate',{url:home+'?return_view=progress'});
+    await wait(q(submitted)+'?.innerText.includes("财务再次退回")','employee sees the second return in supplement progress');
+    await click(recent);
+    await wait('state.detail?.id==='+js(child)+' && '+q('#supplement-family [data-located-return=whole]')+'?.isConnected',
+      'progress opens the newly signed return on the child payment');
+    const received=await evaluate('state.detail.decisions.at(-1)');
+    assert.deepEqual(received.return_items.map(i=>[i.expense,i.amount]),[[service,'2000.00']]);
+    assert.notEqual(received.return_signoff,pins[1]);
+    await call('Page.navigate',{url:home+'?return_view=pending'});
+    const current='#reimbursements article:has([data-returned-payment="'+child+'"])';
+    await wait(q(current+' [data-return-allocation="'+service+'"]')+'?.isConnected','new request also arrives in employee to-dos');
+    assert.equal(await evaluate(q(current+' [data-return-allocation="'+equipment+'"]')+'===null'),true);
+    console.log('PASS · 补件再次退回时，员工从进度打开本次 2,000 元要求，前次 800 元仍留在原单');
+    return;
+  }
   for(const f of fresh.report.findings.filter(f=>f.status!=='ok')) {
     await evaluate('post(Team.cases()+"/"+state.detail.id+"/reports/1/review-log",'+js({key:crypto.randomUUID(),sha256:fresh.sha256,
       finding:f.id,action:'review',expected:0,reviewer:'本单财务',note:'隔离走查，已复核该项原件及前案用途。'})+')');
