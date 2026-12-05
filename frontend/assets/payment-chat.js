@@ -664,6 +664,7 @@ const PaymentChat = (() => {
   }
   function answerCard(ctx,answer,place) {
     if(place) {
+      ctx={...ctx,answerBundle:ctx.bundle};
       const scoped=PaymentChatScope.card(ctx,answer,place);
       if(scoped) return scoped;
     }
@@ -684,6 +685,10 @@ const PaymentChat = (() => {
         if(answer.shared?.[id]) check.prepend(el('small',answer.shared[id]));
         if (answer.kind==='findings') check.append(el('p',f.detail),...citations(ctx,f));
         if (f.basis) check.append(ruleBasis(ctx,f,answer.kind==='basis'));
+        if(place && (answer.kind==='basis' || ['F10','F12'].includes(f.rule))) {
+          const draft=PaymentChatScope.returnButton(ctx,f);
+          if(draft) check.append(draft);
+        }
         check.dataset.chatFinding=f.id;card.append(check);
       }
     } else if (answer.kind==='evidence') {
@@ -946,12 +951,15 @@ const PaymentChat = (() => {
     const rev=bundle?.rev || 0;
     const key=[Team.current?.id,Team.session?.user?.id,detail.id,rev,bundle?.sha256].join('/');
     const selectedRowKey=PaymentRows.scope()?.key;
+    const reviewable=canReviewCurrentPaper();
     if (current?.key===key) {
+      const refreshAnswers=current.bundle!==bundle || current.reviewable!==reviewable;
       if (current.selectedRowKey!==selectedRowKey || current.lineNumber!==PaymentRows.line()?.number) {
         Object.assign(current.queue,{whole:false,source:null,expense:null,section:null,invalid:false,filter:'',status:'',limit:12});
         current.qualityLocation=null;
       }
-      current.selectedRowKey=selectedRowKey;current.lineNumber=PaymentRows.line()?.number;current.bundle=bundle;
+      current.selectedRowKey=selectedRowKey;current.lineNumber=PaymentRows.line()?.number;current.bundle=bundle;current.reviewable=reviewable;
+      if(refreshAnswers && current.loaded) paint(current);
       if(bundle?.report.graph.payment_request) PaymentInspection.restore(current,Team.route().params,selectedRowKey);
       syncInspection(current,detail);
       if(bundle?.report.graph.payment_request || !bundle && detail.payment_request) followLocation(current);
@@ -959,7 +967,7 @@ const PaymentChat = (() => {
     }
     current?.controller.abort();clearTimeout(current?.timer);PaymentInspectionReport.close();PaymentFieldHistory.reset();
     const wholeLabel=(bundle?bundle.report.graph.payment_request:detail.payment_request)?'整笔付款':'全部凭证';
-    const ctx={id:detail.id,key,rev,bundle,selectedRowKey,lineNumber:PaymentRows.line()?.number,wholeLabel,controller:new AbortController(),
+    const ctx={id:detail.id,key,rev,bundle,reviewable,selectedRowKey,lineNumber:PaymentRows.line()?.number,wholeLabel,controller:new AbortController(),
       url:Team.cases()+'/'+detail.id+'/reports/'+rev+'/chat',turns:new Map(),older:false,loaded:false,sending:false,
       owners:new Map(),queue:{filter:'',status:'',limit:12,open:new Set()},positions:{}};
     current=ctx;$('#payment-chat').hidden=false;$('#payment-chat-open').hidden=false;

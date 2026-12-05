@@ -46,7 +46,7 @@ export async function checkBatchFields(ctx,fixture,{app,workpaper,signedIn,uploa
   const first=await evaluate('state.bundle');
   if(process.argv.includes('--batch-chat-scope')) {
     const {checkScopeChat}=await import('./batch-chat-scope.mjs');
-    await checkScopeChat(ctx,fixture,first,{id,paper,api,app,signedIn});return;
+    await checkScopeChat(ctx,fixture,first,{id,paper,api,app,signedIn,upload,designate,workpaper});return;
   }
   const candidate=first.report.graph.facts.find(f=>f.doc==='d02' && f.field==='invoice_id');
   const field='#payment-information [data-page-fact="'+candidate.id+'"]';

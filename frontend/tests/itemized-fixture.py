@@ -53,6 +53,16 @@ if batch_fields or supplier_acceptance:
     if batch_fields:
         from batch_field_fixture import application,materials
         receipts=materials(misread=not batch_chat,equipment_price="750.00" if chat_mismatch else "800.00")
+        if chat_mismatch and "--chat-return" in sys.argv:
+            from test_payment_delivery_scope import contract
+            name,raw,reading,kind,targets=materials(misread=False)[1]
+            receipts.append(("补交"+name,raw,reading,kind,targets))
+            request=application()
+            service,equipment=request["expense_lines"][1:]
+            part=equipment["allocations"][0]
+            raw,_,reading=contract("交付项目："+service["description"],"交付项目："+equipment["description"],
+                                   payer=request["payer"],seller=part["name"],reference=part["reference"])
+            receipts.append(("乙方交付范围合同.pdf",raw,reading,"contract",targets))
     else:
         receipts=[*materials(),receipt(corrected=True)]
     if acceptance_identity:
@@ -234,7 +244,7 @@ if team:
     client,_,review_headers=members["auditor"]
     headers.update(employee_headers)
 if batch_fields:
-    print(json.dumps({"workspace":workspace,"request":application(),"files":split_files}))
+    print(json.dumps({"workspace":workspace,"request":application(),"files":split_files[:2],"supplement_files":split_files[2:]}))
     raise SystemExit
 if supplier_acceptance:
     print(json.dumps({"workspace":workspace,"request":application(),"files":split_files[:5],"corrected_receipt":split_files[5],

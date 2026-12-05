@@ -160,23 +160,47 @@ async function loadReturnItems(id,rev,basis,peer=false) {
   return data.items;
 }
 
-function prepareReturnItems(review,bundle) {
+function prepareReturnItems(review,bundle,initial=null) {
   const host=$('#review-return-items');host.replaceChildren();host.inert=false;
   if(review.facts || !bundle.expense_review?.expense_lines?.length) return;
   const selected=new Set(),holds=new Set(bundle.expense_review.approval_holds);
   const details=el('details','','initial-return-picker'),head=el('summary'),count=el('span','选择事项');
   const body=el('div');head.append(el('strong','发给提单人的补件事项'),count);details.append(head,body);host.append(details);
-  let loaded=false,loading=false,shown=false;
-  const picker={selected,basis:bundle.sha256,ready:!holds.size,show() {
-    if(!shown && holds.size) {details.open=true;load();}
+  let loaded=false,loading=false,shown=false,suggestedNote='',issuedItems;
+  const picker={selected,basis:bundle.sha256,ready:!holds.size && !initial,show() {
+    if(!shown && (holds.size || initial)) {details.open=true;load();}
     shown=true;
   }};
   review.returnPicker=picker;
-  function updateCount() {count.textContent=selected.size?'已选 '+selected.size+' 项':'只发整单意见';}
+  function updateCount() {
+    count.textContent=selected.size?'已选 '+selected.size+' 项':'只发整单意见';
+    if(picker.ready && state.review===review && review.waitingForReturnItems) {
+      $('#review-error').textContent='';delete review.waitingForReturnItems;
+    }
+    const note=$('#review-note');
+    if(initial && state.review===review && note.value===suggestedNote) {
+      suggestedNote=selected.size?'请按下列 '+selected.size+' 项要求补件后重新提交付款单。':'';
+      note.value=suggestedNote;
+    }
+  }
   const choose={included:id=>selected.has(id),toggle(id,on) {
     if(on) selected.add(id);else selected.delete(id);
+    if(initial) renderSelection(id);
     updateCount();
   }};
+  function renderSelection(changed) {
+    const expanded=body.querySelector('details[open]') || changed && !selected.has(changed);
+    const chosen=issuedItems.filter(i=>selected.has(i.finding)),others=issuedItems.filter(i=>!selected.has(i.finding));
+    body.replaceChildren();
+    if(chosen.length) body.append(returnedItems(review.id,review.rev,chosen,choose,''));
+    if(others.length) {
+      const more=el('details','','optional-return-items');
+      more.open=Boolean(expanded);
+      more.append(el('summary','添加其他补件事项 · '+others.length+' 项'),returnedItems(review.id,review.rev,others,choose,''));
+      body.append(more);
+    }
+    if(changed) body.querySelector('input[value="'+CSS.escape(changed)+'"]')?.focus({preventScroll:true});
+  }
   async function load() {
     if(!details.open || loaded || loading) return;
     loading=true;picker.ready=false;count.textContent='正在读取…';
@@ -184,10 +208,13 @@ function prepareReturnItems(review,bundle) {
     try {
       const items=await loadReturnItems(review.id,review.rev,picker.basis);
       if(!details.isConnected) return;
-      const required=items.filter(i=>holds.has(i.finding));
-      for(const item of required) selected.add(item.finding);
-      body.replaceChildren(items.length?returnedItems(review.id,review.rev,items,choose,'',required.length?holds:null):
-        el('p','本版没有可单独指定的费用事项，可在退回原因中说明需补的材料。','small'));
+      if(initial && !items.some(i=>i.finding===initial.finding && i.expense===initial.expense))
+        throw Error('这版底稿的补件事项中无法定位提问所指的分配和检查。');
+      for(const item of items) if(holds.has(item.finding) || item.finding===initial?.finding) selected.add(item.finding);
+      if(initial) {
+        issuedItems=items;renderSelection();
+      } else body.replaceChildren(items.length?returnedItems(review.id,review.rev,items,choose,'',selected.size?holds:null):
+          el('p','本版没有可单独指定的费用事项，可在退回原因中说明需补的材料。','small'));
       loaded=picker.ready=true;updateCount();
     } catch(error) {
       count.textContent='读取失败';

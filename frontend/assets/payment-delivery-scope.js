@@ -6,6 +6,17 @@ const PaymentDeliveryScope=(()=>{
     const sheet=source.worksheet;
     return sheet?[sheet.name,[sheet.payee,sheet.amount,sheet.project].filter(Boolean).join(' / ')].join(' · '):'';
   }
+  function openOriginal(bundle,source,target,before,previous,link) {
+    history.replaceState(history.state,'',target);
+    state.openedCitation=target;
+    OriginalReader.open(source.doc,source.page,{lineHint:source.rawLine,rawRef:source.ref,printedSource:source});
+    $('#page-dialog').addEventListener('close',()=>{
+      if(location.hash!==target || state.detail?.id!==bundle.report.case_id || state.bundle?.rev!==bundle.rev ||
+         state.bundle.sha256!==bundle.sha256) return;
+      history.replaceState(history.state,'',before);state.openedCitation=previous;
+      if(link?.isConnected) link.focus({preventScroll:true});
+    },{once:true});
+  }
   function sourceLink(ctx,owner,finding,s,fromReceipt=false) {
     const params=new URLSearchParams({rev:ctx.bundle.rev,payrow:owner.group.row,expense:owner.fee.key,expense_rule:finding.id,
       walktab:'report',walkdoc:s.doc,walkpage:s.page,walkline:s.line,walkraw:s.ref});
@@ -13,15 +24,7 @@ const PaymentDeliveryScope=(()=>{
       const route=Team.route(),match=locate(state.bundle,params),activeRow=PaymentRows.scope()?.key;
       if(!match || state.detail?.id!==ctx.id || state.bundle.sha256!==ctx.bundle.sha256 ||
         route.page!=='case/'+ctx.id || route.id!==(Team.current?.id || null) || activeRow && activeRow!==owner.group.row) return false;
-      const before=location.href,previous=state.openedCitation,source=match.source;
-      history.replaceState(history.state,'',target);
-      state.openedCitation=target;
-      OriginalReader.open(source.doc,source.page,{lineHint:source.rawLine,rawRef:source.ref,printedSource:source});
-      $('#page-dialog').addEventListener('close',()=>{
-        if(location.hash!==target || state.bundle?.sha256!==ctx.bundle.sha256) return;
-        history.replaceState(history.state,'',before);state.openedCitation=previous;
-        if(link.isConnected) link.focus({preventScroll:true});
-      },{once:true});
+      openOriginal(ctx.bundle,match.source,target,location.href,state.openedCitation,link);
       return true;
     }:undefined);
     link.dataset.scopeSource=s.ref;link.setAttribute('aria-haspopup','dialog');
@@ -102,7 +105,7 @@ const PaymentDeliveryScope=(()=>{
           const positions=clauses.slice(0,2).map(s=>'《'+s.name+'》第 '+s.page+' 页第 '+s.line+' 行'+
             (s.quote.length<=120?'「'+s.quote+'」':''));
           const note=[owner.group.name+'「'+owner.fee.description+'」。',...positions,request[meta.state] || finding.detail];
-          draftSupplement(note.join(' '),finding);
+          draftSupplement(note.join(' '),finding,null,ctx.answerBundle);
         }
       },'text-button'));
     }
@@ -148,7 +151,7 @@ const PaymentDeliveryScope=(()=>{
           pending:'请补交本项目的验收或复验记录，并说明本行整改事项的处理结果。',opinion:'请说明整体验收意见对本项交付的影响，并提供确认记录。',
           table_unclear:'请提供能同时看清表头和本项目各栏的验收原件。',confirmation:'请补交注明实际验收日期和签认人的正式验收单。',delivery:'请补充本项服务的验收标准、验收结论和签认原件。',conflict:'请说明适用的验收版本，并补交对应原件。'};
         draftSupplement([owner.group.name+'「'+owner.fee.description+'」。',...locations,meta.identity_questions?.length?finding.detail:request[meta.state] ||
-          '请补交注明本项费用、合同号、验收结论、日期和签认人的验收单。'].join(' '),finding);
+          '请补交注明本项费用、合同号、验收结论、日期和签认人的验收单。'].join(' '),finding,null,ctx.answerBundle);
       },'text-button');
       requestMaterial.dataset.returnExpense=meta.expense;pane.append(requestMaterial);
     }
@@ -170,7 +173,7 @@ const PaymentDeliveryScope=(()=>{
       }
     }
     if(finding.status!=='ok' && canReviewCurrentPaper()) {
-      const button=action('按此分配退回补件',()=>draftSupplement(finding.detail+' 请核实申报或补交具名清单。',finding),'text-button');
+      const button=action('按此分配退回补件',()=>draftSupplement(finding.detail+' 请核实申报或补交具名清单。',finding,null,ctx.answerBundle),'text-button');
       button.dataset.returnAllocation=owner.fee.key;pane.append(button);
     }
     return [pane];
@@ -196,11 +199,9 @@ const PaymentDeliveryScope=(()=>{
   }
   function follow(bundle,params) {
     if(state.openedCitation===location.hash) return;
-    const match=locate(bundle,params);
+    const target=location.hash,match=locate(bundle,params);
     if(match && PaymentChat.openInspection(match.finding,match.source.expense,'rules')) {
-      const s=match.source;
-      state.openedCitation=location.hash;
-      OriginalReader.open(s.doc,s.page,{lineHint:s.rawLine,rawRef:s.ref,printedSource:s});
+      openOriginal(bundle,match.source,target,location.href,location.hash);
     } else {
       if($('#page-dialog').open) $('#page-dialog').close();
       PaymentChat.closeInspectionDrawer();

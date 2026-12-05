@@ -98,6 +98,7 @@ const receiptMarks=(itemized || itemizedTeam) && (returnPoints || process.argv.i
 const runProgress=(itemized || itemizedTeam) && process.argv.includes('--run-progress');
 const workbookRoster=(itemized || itemizedTeam) && process.argv.includes('--workbook-roster');
 const batchChat=(itemized || itemizedTeam) && process.argv.includes('--batch-chat-scope');
+const chatReturnArgs=batchChat && process.argv.includes('--chat-return')?['--chat-return']:[];
 const batchFields=batchChat || (itemized || itemizedTeam) && process.argv.includes('--batch-field-history');
 const acceptanceIdentity=(itemized || itemizedTeam) && process.argv.includes('--acceptance-identity');
 const supplierAcceptance=acceptanceIdentity || (itemized || itemizedTeam) && process.argv.includes('--supplier-acceptance');
@@ -271,7 +272,7 @@ try {
     const args=['frontend/tests/itemized-fixture.py',join(scratch,'data')];
     if(fixtureMode) {
       assert.ok(!seeded && root==='http://127.0.0.1:'+port && ![8000,8010].includes(port));
-      args.push(fixtureMode);
+      args.push(fixtureMode,...chatReturnArgs);
     }
     if(process.argv.includes('--inspection')) args.push('--inspection');
     if(fieldHistory) args.push('--corrections');
@@ -288,7 +289,7 @@ try {
     else pointWorkspace=JSON.parse(result);
   }
   const serverArgs=fixtureMode || fieldHistory?['frontend/tests/itemized-fixture.py',join(scratch,'data'),
-    fixtureMode || '--corrections','--serve']:['server/main.py'];
+    fixtureMode || '--corrections',...chatReturnArgs,'--serve']:['server/main.py'];
   if (!seeded) start(process.env.AUDIT_PYTHON || 'server/.venv/bin/python', serverArgs, {...process.env,...periodFixtureEnv,
     PORT:String(port), AUDIT_BIND:'127.0.0.1', AUDIT_ACCESS_MODE:walkthroughLocal || itemized || companyLocal?'local':'saas', AUDIT_PUBLIC_ORIGIN:walkthroughLocal || itemized || companyLocal?'':root,
     AUDIT_DATA_DIR:join(scratch, 'data')});

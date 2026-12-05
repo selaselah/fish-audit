@@ -512,8 +512,8 @@
       <label>审计人员<input id="reviewer" required maxlength="50" autocomplete="name"></label>
       <label><span id="review-note-label">核验依据与处理意见</span><textarea id="review-note" rows="3" required maxlength="2000"></textarea></label>
       <div id="review-error" role="alert"></div>
-      <div class="actions"><button class="primary" id="submit-review">保存核验记录</button></div>
     </form>
+    <div class="actions" data-modal-tools-host><button class="primary" type="submit" form="review-form" id="submit-review">保存核验记录</button></div>
   </dialog>
   <dialog id="peer-dialog" aria-labelledby="peer-title">
     <form id="peer-form">

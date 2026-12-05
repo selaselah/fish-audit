@@ -2152,11 +2152,12 @@ function canReviewCurrentPaper() {
   return state.detail?.status==='ready' && state.detail.rev===state.bundle?.rev &&
     (!Team.current || ['admin','auditor'].includes(Team.current.role));
 }
-function draftSupplement(note,finding=null,entry=null) {
-  if (!canReviewCurrentPaper()) return;
-  openReview();
+function draftSupplement(note,finding=null,entry=null,answerBundle=null) {
+  if (!canReviewCurrentPaper() || answerBundle && state.bundle!==answerBundle) return;
   const owner=finding && PaymentInspection.findingExpense(state.bundle,finding);
-  if(owner && (['F13','F14','F17'].includes(finding.rule) || state.bundle.expense_review?.allocation_returns && ['F08','F09'].includes(finding.rule))) {
+  const item=answerBundle && owner && !entry?{finding:finding.id,expense:owner.fee.key}:null;
+  openReview(undefined,false,item);
+  if(!item && owner && (['F13','F14','F17'].includes(finding.rule) || state.bundle.expense_review?.allocation_returns && ['F08','F09'].includes(finding.rule))) {
     state.review.returnTarget={basis:state.bundle.sha256,finding:finding.id,expense:owner.fee.key,...(entry?{entry:entry.seq}:{})};
     const holder=$('#review-return-target');
     holder.replaceChildren(box('return-target-head',el('strong','退回费用 · '+owner.fee.description),
@@ -2174,8 +2175,9 @@ function draftSupplement(note,finding=null,entry=null) {
   }
   $('#review-decision input[value=return]').click();
   const input=$('#review-note');
-  input.value=note;input.classList.add('prefilled-review');
-  input.focus();input.setSelectionRange(0,0);input.scrollTop=0;
+  input.value=item?'':note;input.classList.add('prefilled-review');
+  if(item) $('#review-return-items > details > summary').focus();
+  else {input.focus();input.setSelectionRange(0,0);input.scrollTop=0;}
 }
 
 const reviewDecisions = {
@@ -2236,9 +2238,9 @@ function reviewContext(facts) {
   context.append(line);
 }
 
-function openReview(facts,reviewVisibility=false) {
+function openReview(facts,reviewVisibility=false,initialReturn=null) {
   state.review = {id: state.detail.id, rev: state.bundle.rev, facts};
-  prepareReturnItems(state.review,state.bundle);
+  prepareReturnItems(state.review,state.bundle,initialReturn);
   $('#review-error').textContent = '';
   $('#review-title').textContent = facts ? '记录原图核验' : state.bundle.report.graph.payment_request?'本笔付款审核':'人工验收';
   reviewContext(facts);
@@ -2397,6 +2399,7 @@ $('#review-form').addEventListener('submit', async event => {
   const decision = event.currentTarget.elements.decision.value;
   if (!decision) return;
   if(decision==='return' && !pending.returnTarget && pending.returnPicker && !pending.returnPicker.ready) {
+    pending.waitingForReturnItems=true;
     $('#review-error').textContent='请在补件事项读取后核对要发给提单人的内容。';
     $('#review-return-items summary')?.focus();return;
   }

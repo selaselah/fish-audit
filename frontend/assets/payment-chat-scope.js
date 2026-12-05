@@ -39,6 +39,14 @@ const PaymentChatScope=(()=>{
     sync(ctx);
     return !$('#chat-ask-range').hidden?$('#chat-ask-scope').value:'';
   }
+  function returnButton(ctx,finding) {
+    const owner=PaymentInspection.findingExpense(ctx.bundle,finding);
+    if(!owner || finding.status==='ok' || state.bundle!==ctx.bundle || !canReviewCurrentPaper()) return null;
+    const button=action('拟退回补件',()=>draftSupplement('',finding,null,ctx.bundle),'text-button');
+    button.dataset.chatReturn=finding.id;
+    button.setAttribute('aria-label','拟整单退回补件 · '+owner.fee.description+' · '+owner.group.name);
+    return button;
+  }
   function card(ctx,answer,place) {
     const card=box('chat-answer scoped-chat-card');
     if(answer.kind==='summary') {
@@ -68,14 +76,19 @@ const PaymentChatScope=(()=>{
         if(!printed || finding?.rule!=='F09' || !fee.checks.includes(finding.id) || !finding.evidence.includes(page?.id) ||
            s.expense!==part.key || doc?.sha256!==s.source_sha256 || page?.sha256!==s.page_sha256 || place.doc && doc.id!==place.doc.id ||
            fee.comparison?.invoice_amount!==item.invoice_amount) continue;
-        const badge=tag(finding.status);badge.title='金额检查 '+finding.id;heading.append(badge);
+        const rule=Team.paperLink('',ctx.id,'scoped-chat-rule',new URLSearchParams({
+          rev:ctx.rev,payrow:owner.group.row,walktab:'report',finding:finding.id}));
+        rule.setAttribute('aria-label','查看费用 '+line.number+' · '+part.name+'的金额检查 '+finding.id);
+        const badge=tag(finding.status);badge.append(glyph('chevron-right'));rule.append(badge);heading.append(rule);
         amounts.append(amount('票面金额',fee.comparison.invoice_amount));
         const difference=PaymentExpenses.difference(fee);
         if(difference) record.append(el('strong',difference,'expense-difference'));
         const link=PaymentReviewLog.sourceLink(s,ctx.id,ctx.rev,finding.id);
         link.setAttribute('aria-label',link.textContent);link.textContent='看原件 · 第 '+s.page+' 页 '+s.line+' 行';
         const excerpt=el('details','','scoped-chat-excerpt');excerpt.append(el('summary','引文'),el('blockquote',printed.quote));
-        record.append(box('scoped-chat-sources',link,excerpt));
+        const sources=box('scoped-chat-sources',link,excerpt),draft=returnButton(ctx,finding);
+        if(draft) sources.append(draft);
+        record.append(sources);
       }
       record.dataset.answerAllocation=part.key;records.push(record);
     }
@@ -89,5 +102,5 @@ const PaymentChatScope=(()=>{
     }
     return card;
   }
-  return {locate,sync,selected,card};
+  return {locate,sync,selected,card,returnButton};
 })();

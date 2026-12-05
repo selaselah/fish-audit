@@ -8,7 +8,8 @@ import {verifyArchive} from './payment-signoff-holds.mjs';
 const js=JSON.stringify;
 const q=s=>'document.querySelector('+js(s)+')';
 
-export async function checkScopeChat(ctx,fixture,first,{id,paper,api,app,signedIn}) {
+export async function checkScopeChat(ctx,fixture,first,entry) {
+  const {id,paper,api,app,signedIn}=entry;
   const {root,call,evaluate,wait,scratch}=ctx,{click,fill}=controls(ctx);
   assert.ok(!['8000','8010'].includes(new URL(root).port));
   const member='payment/expense/2/1',extra='payment/expense/2/2',doc='document/d02';
@@ -39,7 +40,7 @@ export async function checkScopeChat(ctx,fixture,first,{id,paper,api,app,signedI
   await click('#payment-original [data-payment-file="d02"]');
   await fill(selector,doc);await ask('这份发票实际支持全部哪些费用？请分别列出票面金额和原行。');
   await wait(q(turn(doc))+ '?.querySelectorAll("[data-answer-allocation]").length===2','two grounded rows in the explicit document scope');
-  const reads=await evaluate('[...'+q(turn(doc))+'.querySelectorAll("[data-answer-allocation]")].map(e=>[e.dataset.answerAllocation,e.innerText,e.querySelector("a").href])');
+  const reads=await evaluate('[...'+q(turn(doc))+'.querySelectorAll("[data-answer-allocation]")].map(e=>[e.dataset.answerAllocation,e.innerText,e.querySelector(".review-source-link").href])');
   for(const [i,[key,text,href]] of reads.entries()) {
     assert.equal(key,i?extra:member);assert.ok(text.includes(i?'800.00':'2,000.00'));
     if(i && process.argv.includes('--chat-mismatch')) {
@@ -81,6 +82,10 @@ export async function checkScopeChat(ctx,fixture,first,{id,paper,api,app,signedI
   const second=await evaluate('state.bundle');
   await verifyArchive(ctx,api+'2/bundle','scope-chat-next');
   await writeFile(join(process.env.AUDIT_UI_SHOTS || scratch,'scope-chat-pins.json'),JSON.stringify([first.sha256,second.sha256]));
+  if(process.argv.includes('--chat-return')) {
+    const {checkChatReturn}=await import('./batch-chat-return.mjs');
+    return checkChatReturn(ctx,fixture,{...entry,first,second});
+  }
   await signedIn('employee');await call('Page.navigate',{url:app+'reimbursements'});
   await wait('typeof Team!=="undefined" && !!Team.session','employee portal');
   const employee=fixture.workspace?endpoint:'/api/employee/cases/'+id;

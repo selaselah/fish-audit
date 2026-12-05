@@ -247,7 +247,7 @@ const PaymentExpenses = (() => {
         const amount=showAmount && f.rule==='F09' && difference(line);
         if(amount && items.length) items.unshift(el('strong',amount,'expense-difference'));
         if(['F08','F09'].includes(f.rule) && ctx.bundle.expense_review?.allocation_returns && f.status!=='ok' && canReviewCurrentPaper()) {
-          const button=action('按此分配退回补件',()=>draftSupplement('请补充'+line.description+'付给'+group.name+'的凭证，核对本次分配 ¥'+line.amount+'。',f),'outline');
+          const button=action('按此分配退回补件',()=>draftSupplement('请补充'+line.description+'付给'+group.name+'的凭证，核对本次分配 ¥'+line.amount+'。',f,null,ctx.answerBundle),'outline');
           button.dataset.returnAllocation=line.key;items.push(button);
         }
         return [...review,...items];

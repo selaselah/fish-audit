@@ -367,7 +367,8 @@ dialog::backdrop { background: rgb(24 30 47 / 45%); }
 #review-note.prefilled-review { field-sizing:content; min-height:6rem; max-height:min(32dvh,12rem); }
 @media (max-width: 540px) {
   #review-dialog { max-height: calc(100svh - 24px); }
-  #review-dialog .actions { position: sticky; bottom: 0; background: var(--surface); padding-block: 10px 4px; }
+  #review-dialog .actions { position:sticky; bottom:0; z-index:2; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; align-items:center; background:var(--surface); padding-block:10px 4px; }
+  #review-dialog .actions > .modal-page-tools { position:relative; inset:auto; }
   .review-choice { padding: 9px 8px; }
   #review-context summary { min-height: 44px; }
   #submit-review { width: 100%; min-height: 44px; }

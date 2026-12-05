@@ -221,6 +221,9 @@ button.chat-more,#chat-older { min-height:34px; padding:3px 1px; font-size:.8rem
 .scoped-chat-heading { display:flex; align-items:center; gap:7px; }
 .scoped-chat-heading > span:first-child { color:var(--muted); font-size:.73rem; white-space:nowrap; }
 .scoped-chat-heading > strong { flex:1; }
+.scoped-chat-rule { display:inline-flex; align-items:center; min-height:28px; text-decoration:none; }
+.scoped-chat-rule .ui-glyph { margin-inline-start:3px; font-size:.68rem; }
+.scoped-chat-rule:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .scoped-chat-payee { color:var(--secondary); }
 .scoped-chat-amounts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin:3px 0; }
 .scoped-chat-amounts dt { color:var(--muted); font-size:.74rem; }
