@@ -1,6 +1,6 @@
 // Original images share one scroll area. A single document can expose a subset of pages for a payment row.
 const PaymentPageStream=(()=>{
-  function create(viewport,onRead,observed) {
+  function create(viewport,onRead,observed,citation) {
     let controller,observer,active,frame=0,alignedAt=null;
     const sheets=new Map();
     function stop() {
@@ -29,7 +29,8 @@ const PaymentPageStream=(()=>{
         if (item.job) return item.job;
         const source=item.ref===observed?.ref?base()+'/documents/'+doc.id+'/pages/'+item.page+'?run_event='+observed.seq:
           workpaperSource(doc.id,'pages/'+item.page);
-        item.job=loadReviewImage(item.image,source,abort.signal).then(()=>{
+        const expected=citation && item.ref===citation.doc+'/p'+citation.page?citation.page_sha256:undefined;
+        item.job=loadReviewImage(item.image,source,abort.signal,expected).then(()=>{
           if (!abort.signal.aborted) item.plane.style.aspectRatio=item.image.naturalWidth+' / '+item.image.naturalHeight;
         }).catch(error=>{
           if (abort.signal.aborted) return;

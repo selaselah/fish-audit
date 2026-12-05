@@ -86,9 +86,11 @@ export function captureContext(owner, element, pagePoint) {
       ...(report.dataset.reportSignoff?{report_signoff:report.dataset.reportSignoff}:{}),...(selected?{report_check:selected.dataset.rule}:{}),
       report_section:section?.id || 'report-outcome',target:name+' · '+(selected?.dataset.rule || section?.querySelector('h2')?.textContent || '整单结论')};
   }
-  if (context.screen==='case' && context.rev && inspection && !inspection.hidden) {
-    const requirement=!pagePoint && state.bundle?.report.case_id===context.case_id && state.bundle.rev===context.rev && PaymentSupplementReview.feedback(state.bundle,owner,element);
+  if (context.screen==='case' && context.rev && !pagePoint && state.bundle?.report.case_id===context.case_id && state.bundle.rev===context.rev) {
+    const requirement=PaymentSupplementReview.feedback(state.bundle,owner,element);
     if(requirement) return {screen:'case',case_id:context.case_id,rev:context.rev,...requirement,target:fileLabel(requirement.target)};
+  }
+  if (context.screen==='case' && context.rev && inspection && !inspection.hidden) {
     const clicked=element?.closest('#chat-inspection a[data-other-finding]');
     const position=clicked?new URL(clicked.href).searchParams:Team.route().params;
     const check=position.get('recheck_finding'),opened=element?.closest('[data-chat-finding]');

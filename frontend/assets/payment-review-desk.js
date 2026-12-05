@@ -1,8 +1,9 @@
 // Keep the submitted payment, the original page and the human decision accessible on every workpaper tab.
 const PaymentReviewDesk = (() => {
-  let sourceKey, outcomeKey, stream, transcript, selectPage, fields, selectedReceipt, activeExpense;
+  let sourceKey, outcomeKey, stream, transcript, selectPage, fields, selectedReceipt, activeExpense, priorReader;
 
   function clear() {
+    priorReader?.abort();priorReader=null;
     fields?.dispose();
     stream?.dispose();stream=null;transcript?.dispose();transcript=null;selectPage=null;fields=null;sourceKey=null;outcomeKey=null;
     selectedReceipt=null;activeExpense=null;
@@ -19,17 +20,33 @@ const PaymentReviewDesk = (() => {
   function originals(detail,bundle,scope) {
     const panel=$('#payment-original'), graph=bundle?.report.graph;
     const desk=state.tab==='report' && !!bundle;
+    const params=Team.route().params;
+    const citation=desk && detail.can_review!==false && params.has('recheck_return') && params.has('recheck_source') &&
+      PaymentSupplementReview.locationTarget({bundle},params)?.citation;
     const observed=PaymentRun.pagePoint(detail);
     const receipt=desk && selectedReceipt?.basis===bundle.sha256 && (!scope?.key || scope.key===selectedReceipt.row)?selectedReceipt:null;
     const mark=receipt?.entry?.visual,submission=receipt?.submission;
     const submittedDoc=submission?.reply.attachment.doc;
     const markedPage=mark && mark.doc+'/p'+mark.page;
-    const key=JSON.stringify([detail.id,bundle?.rev,bundle?.sha256,scope?.key,scope?.expenseLine,scope?.member,desk,observed?.seq,receipt?.entry?.seq,submission?.point.seq,canReviewCurrentPaper(),bundle?null:detail.documents.map(d=>[d.id,d.pages,d.sha256])]);
+    const key=JSON.stringify([detail.id,bundle?.rev,bundle?.sha256,scope?.key,scope?.expenseLine,scope?.member,desk,observed?.seq,receipt?.entry?.seq,submission?.point.seq,canReviewCurrentPaper(),citation?params.toString():null,bundle?null:detail.documents.map(d=>[d.id,d.pages,d.sha256])]);
     if (key===sourceKey) return;
-    fields?.dispose();
+    fields?.dispose();fields=null;priorReader?.abort();priorReader=null;
     sourceKey=key;stream?.dispose();stream=null;transcript?.dispose();transcript=null;selectPage=null;delete panel.dataset.reviewPage;delete panel.dataset.reviewFact;
     const info=$('#payment-information');info.hidden=!desk;info.replaceChildren();
-    if (!desk && panel.contains(info)) panel.after(info);
+    if ((!desk || citation?.previous) && panel.contains(info)) panel.after(info);
+    if(citation?.previous) {
+      info.hidden=true;priorReader=new AbortController();
+      panel.replaceChildren(PaymentSupplementReview.archivedOriginal(bundle,citation,params,priorReader.signal));return;
+    }
+    const source=citation?.source,sourceRef=source && source.doc+'/p'+source.page;
+    if(source) {
+      const index=graphIndex(graph);
+      if(!source.source_sha256 || !source.page_sha256 || index.documents.get(source.doc)?.sha256!==source.source_sha256 ||
+          index.nodes.get(sourceRef)?.sha256!==source.page_sha256) {
+        if(panel.contains(info)) panel.after(info);
+        info.hidden=true;panel.replaceChildren(el('p','本次原件与所选引用的归档摘要不符。','original-status'));return;
+      }
+    }
     const request=graph?.payment_request || detail.payment_request;
     const allDocs=graph?.documents || detail.documents, declared=new Map();
     const lines=request?.attachment_uses?.length?PaymentBatchDesk.lines(request,bundle):[];
@@ -45,13 +62,13 @@ const PaymentReviewDesk = (() => {
       reader.focus({preventScroll:true});reader.scrollIntoView({block:'nearest'});
     },{workbench:true,receiptEntry:receipt?.entry,submission,readable}):null;
     if (fields) info.append(fields.root);
-    const docs=allDocs.filter(d=>!scope || scope.pages.has(d.id) || applicable(d.id) || observed?.doc===d.id || mark?.doc===d.id || submittedDoc===d.id);
+    const docs=allDocs.filter(d=>!scope || scope.pages.has(d.id) || applicable(d.id) || observed?.doc===d.id || mark?.doc===d.id || submittedDoc===d.id || source?.doc===d.id);
     const ordinary=(doc,page)=>!scope || scope.pages.get(doc)?.has(page);
     const options=new Map(), files=new Map();
     const nav=el('nav','','payment-file-list');nav.setAttribute('aria-label','付款附件列表');
     const groups=new Map();
     for (const doc of docs) {
-      const pages=OriginalReader.pageNumbers(doc,graph).filter(page=>ordinary(doc.id,page) || applicable(doc.id) || observed?.ref===doc.id+'/p'+page || markedPage===doc.id+'/p'+page || submittedDoc===doc.id);
+      const pages=OriginalReader.pageNumbers(doc,graph).filter(page=>ordinary(doc.id,page) || applicable(doc.id) || observed?.ref===doc.id+'/p'+page || markedPage===doc.id+'/p'+page || submittedDoc===doc.id || sourceRef===doc.id+'/p'+page);
       const first=pages.length?doc.id+'/p'+pages[0]:'';
       const button=AttachmentPreview.fileButton(doc,pages,graph,()=>{
         if (button.getAttribute('aria-pressed')!=='true') selectPage(first,null,true);
@@ -166,14 +183,19 @@ const PaymentReviewDesk = (() => {
         dispatchEvent(new Event('payment-original-change'));
       }
     }
-    stream=PaymentPageStream.create(viewport,ref=>{if (panel.dataset.reviewPage!==ref) select(ref,null,true,true);},observed);
+    stream=PaymentPageStream.create(viewport,ref=>{if (panel.dataset.reviewPage!==ref) select(ref,null,true,true);},observed,source);
     selectPage=select;
+    if(source) {
+      if(!options.has(sourceRef)) {frame.hidden=true;message.textContent='本次附件没有这条引用对应的原页。';return;}
+      selectPage(sourceRef,null,false,false,{rawLine:source.line,rects:source.rects,option:'本次原文 · '+PaymentSupplementReview.sourcePosition(source)});
+      return;
+    }
     if(observed && options.has(observed.ref)) {selectPage(observed.ref);return;}
     if(markedPage && options.has(markedPage)) {selectPage(markedPage);return;}
     if(submittedDoc && files.get(submittedDoc)?.pages.length) {
       selectPage(submittedDoc+'/p'+files.get(submittedDoc).pages[0]);return;
     }
-    const params=Team.route().params, requested=params.get('preview');
+    const requested=params.get('preview');
     const preferred=requested || scope?.preferred || '', pageRef=preferred.split('/').slice(0,2).join('/');
     const fact=graph && graphIndex(graph).facts.get(preferred);
     if (requested && (params.getAll('preview').length!==1 || params.getAll('rev').length!==1 || params.getAll('payrow').length>1 ||

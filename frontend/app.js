@@ -178,13 +178,21 @@ function renderList() {
     button.setAttribute('aria-pressed', String(button.dataset.filter === state.filter));
   }
 }
-async function loadReviewImage(image, source, signal) {
+async function loadReviewImage(image, source, signal, expectedHash) {
   const response = await fetch(source, {cache:'no-store',signal});
   if (!response.ok) {
     const detail = [401,403,404,409].includes(response.status) && await response.json().catch(()=>null);
     throw new Error(detail?.error || '原页加载失败。');
   }
-  const objectUrl = URL.createObjectURL(await response.blob());
+  const blob = await response.blob();
+  if (expectedHash) {
+    if(!globalThis.crypto?.subtle) throw Error('当前浏览器无法核对原页摘要。');
+    const digest = await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+    const actual = Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+    if (actual!==expectedHash) throw Error('收到的原页与归档摘要不符。');
+  }
+  signal?.throwIfAborted();
+  const objectUrl = URL.createObjectURL(blob);
   try {
     image.src = objectUrl;
     await image.decode();

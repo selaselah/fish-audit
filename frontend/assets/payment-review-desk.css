@@ -187,3 +187,13 @@
   .payment-file-preview .payment-preview-tools { background:var(--surface); backdrop-filter:none; }
 }
 .payment-preview-tools .original-zoom-label { min-height:44px; }
+.previous-original > .review-pane-heading { min-height:44px; padding:0 .8rem; align-items:center; border-bottom:1px solid var(--line); }
+.previous-original > .review-pane-heading a { display:inline-flex; align-items:center; min-height:44px; }
+.previous-original-body { display:grid; grid-template-columns:minmax(0,3fr) minmax(13rem,2fr); gap:1rem; }
+.previous-original-page { min-height:4rem; max-height:clamp(17rem,48dvh,38rem); padding:.5rem; overflow:auto; overscroll-behavior:contain; background:var(--subtle,#f4f6fa); }
+.previous-original-info { min-width:0; padding:.7rem; overflow-wrap:anywhere; }
+.previous-original-info small { display:block; margin-block:.4rem; color:var(--secondary); }
+.previous-original-info blockquote { margin:.7rem 0; padding-inline-start:.7rem; border-inline-start:2px solid var(--line); white-space:pre-wrap; }
+@container (max-width:565px) {
+  .previous-original-body { grid-template-columns:minmax(0,1fr); gap:0; }
+}

@@ -70,6 +70,18 @@ export async function revisitSource(ctx,{card,old,current,basis,token,source,edi
   await call('Page.reload',{ignoreCache:true});await wait(q(link)+'===document.activeElement','source focus survives a fresh load');
   assert.equal(await evaluate(q(link)+'.href'),original);
   assert.equal(await evaluate('document.querySelectorAll("#chat-inspection [data-located-recheck-source]").length'),1);
+  if(token.startsWith('previous.')) {
+    const prior='#payment-original [data-return-original-rev="'+edition+'"]';
+    await wait(q(prior)+'?.dataset.pageHash && '+q(prior+' img')+'?.naturalWidth>0','the original pane loads the selected signed edition');
+    assert.equal(await evaluate(q(prior)+'.dataset.pageHash'),source.page_sha256);
+    assert.ok(await evaluate(q(prior)+'.innerText.includes('+js(source.name)+')'));
+    assert.equal(await evaluate(q('#payment-information')+'.checkVisibility()'),false);
+  } else {
+    await wait(q('#payment-original')+'.dataset.reviewPage==='+js(source.doc+'/p'+source.page),'original pane follows the selected current document');
+    assert.equal(await evaluate(q('#payment-original [aria-pressed="true"][data-payment-file]')+'?.dataset.paymentFile'),source.doc);
+    const where=source.worksheet?.amount || (source.line?'第 '+source.line+' 行':'第 '+source.page+' 页');
+    assert.ok(await evaluate(q('#payment-original .original-status')+'.textContent.includes('+js(where)+')'));
+  }
   return {href,saved};
 }
 

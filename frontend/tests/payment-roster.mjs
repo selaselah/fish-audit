@@ -8,6 +8,17 @@ import {verifyArchive} from './payment-signoff-holds.mjs';
 const js=JSON.stringify;
 const q=s=>'document.querySelector('+js(s)+')';
 
+async function substitutePageOnReturn(ctx,from,to,href) {
+  await ctx.evaluate(`(()=>{
+    const real=window.fetch.bind(window);
+    window.fetch=(input,init)=>{
+      if(new URL(input,location.href).pathname===${js(from)}) {window.fetch=real;return real(${js(to)},init);}
+      return real(input,init);
+    };
+    location.hash=${js(new URL(href).hash)};
+  })()`);
+}
+
 export async function checkPaymentRoster(ctx,fixture,{app,workpaper,signedIn,upload,designate}) {
   const {root,call,evaluate,wait}=ctx,{click,fill}=controls(ctx);
   const parts=fixture.request.expense_lines[0].allocations,pins={};
@@ -120,8 +131,44 @@ export async function checkPaymentRoster(ctx,fixture,{app,workpaper,signedIn,upl
   if(workbook) {
     const {revisitSource}=await import('./return-requirement-location.mjs');
     const card=panel+' [data-return-comparison="'+bad.id+'"]';
+    const archived='#payment-original [data-return-original-rev="1"]';
+    const cases=await evaluate('Team.cases()'),former=cases+'/'+first+'/documents/'+before.doc+'/pages/'+before.page;
+    const replacement=cases+'/'+child+'/documents/'+after.doc+'/pages/'+after.page;
+    let previousHref;
     for(const [token,source] of [['previous.1',before],['current.1',after]]) {
       const result=await revisitSource(ctx,{card,old:follow.returned,current:follow.expense,basis:corrected.sha256,token,source,edition:1,fromQuote:true});
+      if(token==='previous.1') {
+        assert.equal(before.doc,after.doc);assert.notEqual(before.page_sha256,after.page_sha256);
+        previousHref=result.href;
+        await inspect(ctx,1440,archived,'return-original-workbook','nearest');
+        await size(ctx,390);
+        if(await evaluate(q('#payment-chat-drawer')+'.open')) await click('#chat-dismiss');
+        await inspect(ctx,390,archived,'return-original-workbook','nearest');
+        await size(ctx,1440);
+        await click('#chat-history-view');
+        await wait(q('#chat-inspection')+'.hidden','the archived original remains available during a finance conversation');
+        await openFeedback(ctx);await click('#walk-pick');await click(archived+' blockquote');
+        await wait(q('#walk-location')+'?.textContent.includes("退回时 R1") && '+q('#walk-location')+'.textContent.includes("D6")','archived left pane records the original sheet');
+        await fill('#walk-text','从退回时原件核对 D6。');await click('#walk-save');
+        await wait('!'+q('#walk-dialog')+'.open','archived workbook note persisted');
+        const recorded=await evaluate('api(Team.apiPath("/walkthrough")).then(d=>d.notes.find(n=>n.text==="从退回时原件核对 D6。").context)');
+        assert.deepEqual([recorded.recheck_source,recorded.recheck_basis,recorded.recheck_origin],[token,corrected.sha256,follow.returned.expense]);
+        assert.equal(await evaluate('[...'+q('#chat-ask-scope')+'.options].some(o=>o.value.startsWith("document/"))'),false);
+        await click(archived+' a');
+        await wait('!'+q(archived)+' && !Team.route().params.has("recheck_source") && '+q('#payment-information')+'.checkVisibility()','return to current materials in the same requirement');
+        await substitutePageOnReturn(ctx,former,replacement+'?rev=1',result.href);
+        await wait(q(archived+' .original-status')+'?.textContent.includes("归档摘要不符")','new workbook bytes are rejected for the signed original');
+        assert.equal(await evaluate(q(archived+' img')+'.naturalWidth'),0);
+        await click(archived+' .original-status button');
+        await wait(q(archived)+'.dataset.pageHash==='+js(before.page_sha256),'retry restores the verified old page');
+      } else {
+        await call('Page.navigate',{url:previousHref});await wait(q(archived)+'?.dataset.pageHash','finance switches to the signed sheet');
+        await substitutePageOnReturn(ctx,replacement,former+'?rev=1',result.href);
+        const page='#payment-original [data-native-page="'+source.doc+'/p'+source.page+'"]';
+        await wait(q(page+' .stream-error')+'?.textContent.includes("归档摘要不符")','old bytes are rejected for the current sheet');
+        assert.equal(await evaluate(q(page+' img')+'.naturalWidth'),0);
+        await click(page+' .stream-error button');await wait(q(page+' img')+'.naturalWidth>0','retry opens the verified new worksheet');
+      }
       await click(card+' a[data-located-recheck-source]');
       await wait(q('#page-dialog')+'?.open && '+q('.located')+'?.textContent.includes('+js(source.worksheet.amount)+')','saved source opens the actual workbook cells');
       await call('Page.navigate',{url:result.href});await wait(q(card+' a[data-located-recheck-source]')+'===document.activeElement','return to the same workbook citation');

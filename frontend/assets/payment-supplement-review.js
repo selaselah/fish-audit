@@ -24,7 +24,7 @@ const PaymentSupplementReview=(()=>{
     const element=event.target;
     if(!element.closest || element.closest('[data-walkthrough-ui]')) return;
     const item=element.closest('#chat-inspection') && element.closest(requirementSelector);
-    readingRequirement=item?(element.closest('[data-recheck-source]') || item):null;
+    readingRequirement=element.closest('[data-return-original-rev]') || (item?(element.closest('[data-recheck-source]') || item):null);
   }
 
   function matchesCheck(item,finding) {
@@ -42,6 +42,15 @@ const PaymentSupplementReview=(()=>{
   function feedback(bundle,owner,element) {
     if(!bundle || owner && owner.id!=='payment-chat-drawer') return null;
     const selected=element || readingRequirement,node=selected?.closest(requirementSelector);
+    const archived=selected?.closest('[data-return-original-rev]');
+    if(archived?.isConnected && archived.getClientRects().length) {
+      const params=Team.route().params;
+      const citation=params.has('recheck_return') && params.has('recheck_source') && locationTarget({bundle},params)?.citation;
+      if(citation?.previous) {
+        const link=new URLSearchParams(params);link.delete('rev');
+        return {...Object.fromEntries(link),target:'退回时 R'+citation.rev+' · '+citation.source.name+' · '+sourcePosition(citation.source)};
+      }
+    }
     const section=node?.closest('#chat-inspection');
     if(!node?.isConnected || !node.getClientRects().length || section?.querySelector('.quality-recheck')?.dataset.recheckBasis!==bundle.sha256) return null;
     const prior=bundle.report.supplement,card=node.matches('[data-return-comparison]');
@@ -61,7 +70,7 @@ const PaymentSupplementReview=(()=>{
       context.recheck_source=token;
       const previous=token.startsWith('previous.');
       const edition=previous?(prior.return_items_followup || prior.peer_return_followup)?.source_rev || prior.rev:bundle.rev;
-      const where=PaymentDeliveryScope.cellLocation(source) || '第 '+source.page+' 页'+(source.line?'第 '+source.line+' 行':'');
+      const where=sourcePosition(source);
       context.target=old.description+' · '+money(old.amount)+' · '+(previous?'退回时':'本次')+' R'+edition+' · '+source.name+' · '+where;
     }
     return context;
@@ -152,15 +161,57 @@ const PaymentSupplementReview=(()=>{
     if(params.size!==keys.length || keys.some(k=>params.getAll(k).length!==1) || params.get('quality_tab')!=='rules' ||
        params.get('rev')!==String(ctx.bundle.rev) || params.get('recheck_basis')!==ctx.bundle.sha256 || key && row!==key.split('/')[2]) return null;
     if(original) {
-      const item=originalItem(ctx.bundle.report.supplement,params.get('recheck_return'),params.get('recheck_origin'));
-      if(!item || key && (!['matched','unchecked'].includes(item.state) || key!==item.expense || !PaymentInspection.expense(ctx.bundle,key,row)) ||
-         params.has('recheck_source') && !sourceAt(ctx.bundle,item,params.get('recheck_source'))) return null;
-      return {expense:key};
+      const prior=ctx.bundle.report.supplement,item=originalItem(prior,params.get('recheck_return'),params.get('recheck_origin'));
+      if(!item || key && (!['matched','unchecked'].includes(item.state) || key!==item.expense || !PaymentInspection.expense(ctx.bundle,key,row))) return null;
+      if(!params.has('recheck_source')) return {expense:key};
+      const token=params.get('recheck_source'),source=sourceAt(ctx.bundle,item,token);
+      if(!source) return null;
+      const previous=token.startsWith('previous.'),follow=prior.return_items_followup || prior.peer_return_followup;
+      return {expense:key,citation:{source,previous,original:item.returned,
+        caseId:previous?prior.parent:ctx.bundle.report.case_id,rev:previous?(follow?.source_rev || prior.rev):ctx.bundle.rev}};
     }
     const data=project(ctx,ctx.bundle.report.findings,{});
     const target=data?.others?.find(r=>r.finding.id===params.get('recheck_finding'));
     if(!target || key && (!target.keys.includes(key) || !PaymentInspection.expense(ctx.bundle,key,row)?.fee.checks.includes(target.finding.id))) return null;
     return {finding:target.finding,expense:key};
+  }
+
+  function sourcePosition(source) {
+    return PaymentDeliveryScope.cellLocation(source) || '第 '+source.page+' 页'+(source.line?'第 '+source.line+' 行':'');
+  }
+
+  function archivedOriginal(bundle,citation,params,signal) {
+    const {source,original,caseId,rev}=citation;
+    const panel=el('section','','previous-original');panel.dataset.returnOriginalRev=rev;
+    const back=new URLSearchParams(params);back.delete('recheck_source');
+    const heading=box('review-pane-heading',el('h2','退回时原件 · R'+rev),
+      Team.paperLink('返回本次附件',bundle.report.case_id,'text-button',back));
+    const where=sourcePosition(source),image=el('img');image.alt=source.name+' · '+where;
+    const plane=box('attachment-plane',image),scroll=box('previous-original-page',plane);
+    scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label',image.alt);
+    const overlay=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    overlay.setAttribute('viewBox','0 0 1000 1000');overlay.setAttribute('preserveAspectRatio','none');overlay.setAttribute('aria-hidden','true');
+    markPageRects(overlay,source.rects || []);plane.append(overlay);plane.hidden=true;
+    const sourceInfo=box('previous-original-info',el('strong',source.name),el('small',where),
+      el('p',[original.description,original.payee,money(original.amount)].filter(Boolean).join(' · ')));
+    if(source.quote) sourceInfo.append(el('blockquote',source.quote));
+    const status=el('p','','original-status');status.setAttribute('role','status');
+    scroll.prepend(status);panel.append(heading,box('previous-original-body',scroll,sourceInfo));
+    const url=Team.cases()+'/'+caseId+'/documents/'+source.doc+'/pages/'+source.page+'?rev='+rev;
+    async function read() {
+      status.hidden=false;status.textContent='正在核对退回时原页…';
+      try {
+        if(!/^[a-f0-9]{64}$/.test(source.page_sha256)) throw Error('该引用缺少归档页图摘要。');
+        await loadReviewImage(image,url,signal,source.page_sha256);
+        if(signal.aborted) return;
+        panel.dataset.pageHash=source.page_sha256;plane.hidden=false;status.hidden=true;
+        const mark=overlay.querySelector('rect');
+        if(mark) scroll.scrollTop+=mark.getBoundingClientRect().top-scroll.getBoundingClientRect().top-scroll.clientHeight*.35;
+      } catch(error) {
+        if(!signal.aborted) status.replaceChildren(el('span',error.message),action('重试',read,'text-button'));
+      }
+    }
+    read();return panel;
   }
 
   function otherChecks(ctx,rows,scope) {
@@ -230,5 +281,5 @@ const PaymentSupplementReview=(()=>{
     card.append(otherChecks(ctx,data.others,scope));
     return card;
   }
-  return {feedback,inScope,isLocation,locationTarget,rememberRequirement,render,revealRequirement};
+  return {archivedOriginal,feedback,inScope,isLocation,locationTarget,rememberRequirement,render,revealRequirement,sourcePosition};
 })();
