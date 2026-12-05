@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 from config import CaseError, MAX_FILES
@@ -15,6 +16,7 @@ from test_payment_service_period_signoff import repack
 from verify import verify, verify_return_seal
 
 
+@patch.dict("os.environ", {"OPENAI_API_KEY": "offline-return-points-fixture"})
 class ReturnPointsTests(unittest.TestCase):
     setUp=mark_cases.ReceiptMarkTests.setUp
     start=mark_cases.ReceiptMarkTests.start
