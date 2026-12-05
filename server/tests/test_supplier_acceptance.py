@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 
 import model
+import peer_payment_returns
 import payment_fee_acceptance as acceptance
 import supplier_receipt_fixture as fixture
 import test_payment_attachment_citations as citations
@@ -105,3 +106,76 @@ class SupplierAcceptanceTests(unittest.TestCase):
         with self.client.get(self.url+'/bundle') as response:
             self.assertEqual(response.status_code,200)
             self.assertEqual(verify(BytesIO(response.data))[:2],(self.case,1))
+
+    def test_obscured_contract_identifies_the_printed_difference_without_assigning_a_verdict(self):
+        self.issue(fixture.application(),fixture.materials(fixture.obscured_contract()))
+        report=self.bundle['report']
+        first, second, extra=[f for f in report['findings'] if f['rule']=='F14']
+        self.assertEqual([f['fee_acceptance']['state'] for f in (first,second,extra)],['confirmation','unclear','confirmation'])
+        self.assertEqual(self.bundle['expense_review']['approval_holds'],[])
+        meta=second['fee_acceptance']
+        self.assertEqual(meta['identity_questions'],[{'row':'d05/p1/l6','header':'d05/p1/l4','field':'contract_id',
+                                                     'declared':fixture.CONTRACTS[1],'printed':'HT-****'}])
+        self.assertNotIn('identity_questions',first['fee_acceptance'])
+        src,header=self.bundle['acceptance_sources'][second['id']]
+        self.assertEqual((src['section'],src['label'],header['line']),('identity_row','合同号待核原行',4))
+        self.assertTrue(src['rects'] and '不合格' in src['quote'])
+        file=next(d for d in self.read(expense_line=1,expense=meta['expense']).json['files'] if d['doc']=='d05')
+        self.assertEqual(file['positions'][0]['line'],6)
+        page=self.client.get(self.url+'/documents/d05/page-citations',query_string={'basis':self.bundle['sha256'],'page':1}).json
+        uses=[(g['payee'],u['section']) for g in page['groups'] for p in g['sources'] if p.get('line')==6
+              for u in p['uses'] if u['finding']==second['id']]
+        self.assertEqual(uses,[(batch.PARTIES[1],'identity_row')])
+        with patch.object(model,'structured',return_value=({'followups':[]},{})):
+            _,trace=model.audit_graph(report['graph'],report['findings'])
+        self.assertEqual(trace['input']['fee_acceptance_lines']['d05/p1/l6'],src['quote'])
+        choice,=peer_payment_returns.options(report,{second['id']})
+        self.assertEqual([s['section'] for s in choice['sources']],['identity_row','table_header'])
+        self.assertEqual(choice['sources'][0]['identity_question'],meta['identity_questions'][0])
+        self.assertIn('合同号',choice['requirement'])
+        body={'rev':1,'reviewer':'演练财务','note':choice['requirement'],'decision':'return','return_target':{
+            'basis':self.bundle['sha256'],'kind':'expense_items','findings':[second['id']]}}
+        self.assertEqual(self.client.post('/api/cases/'+self.case+'/signoff',json=body).status_code,200)
+        item,=self.client.get('/api/employee/cases/'+self.case).json['decisions'][-1]['return_items']
+        self.assertEqual(item,choice)
+        with self.client.get(self.url+'/bundle') as response:
+            self.assertEqual(verify(BytesIO(response.data),True,render_addenda=True)[:2],(self.case,1))
+            def misattribute(_,data,journal):
+                question=next(f for f in data['findings'] if f['id']==second['id'])['fee_acceptance']['identity_questions'][0]
+                question['printed']=fixture.CONTRACTS[1]
+            with self.assertRaises(ValueError):
+                verify(repack(BytesIO(response.data),misattribute))
+
+    def test_crossed_identifiers_show_two_possible_owners_and_unreadable_rows_remain_unassigned(self):
+        rows=fixture.items()
+        rows[1]=(fixture.CONTRACTS[0],*rows[1][1:])
+        a,b,c=self.report(rows=rows)
+        self.assertEqual([(q['field'],q['row']) for f in (a,b) for q in f['fee_acceptance']['identity_questions']],
+                         [('seller','d05/p1/l6'),('contract_id','d05/p1/l6')])
+        self.assertEqual([f['status'] for f in (a,b,c)],['risk','missing','missing'])
+        self.assertNotIn('identity_questions',c['fee_acceptance'])
+        for changed in [('HT-****','同上'),('HT-X999','其他供应商')]:
+            rows[1]=(*changed,*rows[1][2:])
+            checks=self.report(rows=rows)
+            self.assertTrue(all('identity_questions' not in f['fee_acceptance'] for f in checks))
+        for opts in ({'scan':True},{'buyer':'其他采购单位'},{'before':['供应方：'+batch.PARTIES[0]]}):
+            rows[1]=('HT-****',batch.PARTIES[1],*rows[1][2:])
+            self.assertNotIn('identity_questions',self.report(rows=rows,**opts)[1]['fee_acceptance'])
+
+    def test_replaying_v3_keeps_its_ambiguity_and_new_signoff_catches_a_newly_isolated_failure(self):
+        rows=fixture.items()
+        rows[0]=(*rows[0][:3],'不合格','待整改')
+        rows[1]=('HT-****',*rows[1][1:])
+        with patch.dict('jobs.VERSION',{'version':acceptance.SUPPLIER_SINCE}), patch('controls.RULE_VERSION',acceptance.SUPPLIER_SINCE):
+            old=self.report(rows=rows)
+        report=self.bundle['report']
+        self.assertEqual(report['graph'][acceptance.KEY]['format'],acceptance.SUPPLIER_TABLE)
+        self.assertEqual(old[0]['fee_acceptance']['state'],'conflict')
+        self.assertFalse(any('identity_questions' in f['fee_acceptance'] for f in old))
+        with self.assertRaisesRegex(ValueError,'旧版底稿'):
+            acceptance.check_legacy_approval(report['graph'],report['findings'])
+        with self.client.get(self.url+'/bundle') as response:
+            verify(BytesIO(response.data))
+        fresh=self.report(rows=rows)
+        self.assertEqual(self.bundle['expense_review']['approval_holds'],[fresh[0]['id']])
+        self.assertEqual(fresh[0]['fee_acceptance']['state'],'failed')

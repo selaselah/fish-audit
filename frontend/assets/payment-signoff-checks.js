@@ -28,7 +28,12 @@ const PaymentSignoffChecks=(()=>{
 
   function openFinding(bundle,f) {
     const where=locationOf(bundle,f);
-    if(where.owner && f.status==='issue' && ['F13','F14','F17'].includes(f.rule)) {
+    if(where.owner && f.fee_acceptance?.identity_questions?.length) {
+      const rows=bundle.acceptance_sources[f.id].filter(s=>s.section==='identity_row');
+      if(rows.length===1) {
+        PaymentPageCitations.openCheck(bundle,{kind:'allocation',expense:where.key},f,rows[0]);return true;
+      }
+    } else if(where.owner && f.status==='issue' && ['F13','F14','F17'].includes(f.rule)) {
       const rows=originals(bundle,f,where);
       const item=f.fee_acceptance?.state==='failed'?rows.filter(s=>s.section==='subject'):rows;
       if(item.length===1) {

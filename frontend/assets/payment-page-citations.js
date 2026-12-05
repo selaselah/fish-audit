@@ -2,7 +2,7 @@
 const PaymentPageCitations=(()=>{
   const names={expense_line:'发票项目',expense_header:'票面表头',field:'票面字段',page:'整页影像'};
   function priority(use) {
-    if(['expense_line','period_line'].includes(use.kind) || ['subject','clause','invoice','roster_row'].includes(use.section)) return 0;
+    if(['expense_line','period_line'].includes(use.kind) || ['subject','identity_row','clause','invoice','roster_row'].includes(use.section)) return 0;
     return use.kind==='field' || use.kind==='page'?2:1;
   }
 

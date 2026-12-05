@@ -822,8 +822,14 @@ const PaymentChat = (() => {
     if(state.bundle && !PaymentRun.active(detail)) {
       openExpense(key);
       const owner=current?.bundle===state.bundle && PaymentInspection.expense(state.bundle,key);
-      const issue=owner && priorityFindings(owner.fee.checks.map(id=>current.findings.get(id)))[0];
-      if(issue?.status==='issue' && ['F13','F14','F17'].includes(issue.rule)) PaymentSignoffChecks.openFinding(state.bundle,issue);
+      const checks=owner?priorityFindings(owner.fee.checks.map(id=>current.findings.get(id))):[];
+      const first=checks[0];
+      if(first?.status==='issue') {
+        if(['F13','F14','F17'].includes(first.rule)) PaymentSignoffChecks.openFinding(state.bundle,first);
+      } else {
+        const pending=checks.find(f=>f.fee_acceptance?.identity_questions?.length);
+        if(pending) PaymentSignoffChecks.openFinding(state.bundle,pending);
+      }
     } else await PaymentRun.follow(detail,row,key);
     if(state.detail?.id!==detail.id || !current) return;
     showView(current,'inspection');
@@ -859,6 +865,14 @@ const PaymentChat = (() => {
     if(!head) return false;
     if(feeKey || Team.route().params.has('quality_tab')) PaymentInspection.pin(ctx,queue.section,queue.expense);
     head.focus({preventScroll:true});head.scrollIntoView({block:'nearest'});
+    if(finding.fee_acceptance?.identity_questions?.length) requestAnimationFrame(()=>{
+      const values=head.parentElement?.querySelector('[data-receipt-identity]'),scroll=head.closest('.chat-scroll');
+      if(!values?.getClientRects().length || !scroll) return;
+      const viewport=scroll.getBoundingClientRect();
+      const below=values.getBoundingClientRect().bottom-viewport.bottom+8;
+      const above=head.getBoundingClientRect().top-viewport.top;
+      if(below>0 && above>0) scroll.scrollTop+=Math.min(below,above);
+    });
     return true;
   }
   function initialize() {

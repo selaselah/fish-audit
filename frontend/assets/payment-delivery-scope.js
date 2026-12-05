@@ -47,6 +47,15 @@ const PaymentDeliveryScope=(()=>{
     source.dataset.receiptRow=s.ref;
     return source;
   }
+  function receiptIdentity(ctx,owner,finding,s,question) {
+    const contract=question.field==='contract_id',key=contract?'合同号':'供应方';
+    const values=el('dl','','receipt-table-values');
+    values.append(el('dt',contract?'表内供应方':'表内合同号'),el('dd',contract?s.table.seller:s.table.contract_id),
+      el('dt','表内'+key),el('dd',question.printed),el('dt',contract?'申请合同号':'申报收款人'),el('dd',question.declared));
+    const pane=box('delivery-scope-source',el('strong',key+'待核'),values,box('delivery-scope-location',sourceFile(ctx,s),sourceLink(ctx,owner,finding,s)));
+    pane.dataset.receiptIdentity=s.ref;
+    return pane;
+  }
   function contractForReceipt(ctx,owner,meta) {
     if(!meta.contract) return null;
     const check=owner.fee.checks.map(id=>ctx.findings.get(id)).find(f=>f?.rule==='F13' &&
@@ -111,8 +120,11 @@ const PaymentDeliveryScope=(()=>{
     pane.append(box('delivery-scope-head',el('strong',owner.fee.description),status));
     const main=sources.filter(s=>!['binding','number'].includes(s.section));
     const rows=main.filter(s=>s.table);
-    const shown=rows.length?main.filter(s=>['subject','result','note','stage','table_opinion'].includes(s.section)):main.slice(0,7);
-    for(const s of shown) pane.append(s.table?receiptTable(ctx,owner,finding,s):evidence(ctx,owner,finding,s));
+    const shown=rows.length?main.filter(s=>['identity_row','subject','result','note','stage','table_opinion'].includes(s.section)):main.slice(0,7);
+    for(const s of shown) {
+      if(s.identity_question) pane.append(receiptIdentity(ctx,owner,finding,s,s.identity_question));
+      else pane.append(s.table?receiptTable(ctx,owner,finding,s):evidence(ctx,owner,finding,s));
+    }
     const contract=contractForReceipt(ctx,owner,meta);
     if(contract) pane.append(contract);
     if(rows.length) {
@@ -130,12 +142,12 @@ const PaymentDeliveryScope=(()=>{
     if(finding.status!=='ok' && canReviewCurrentPaper()) {
       const requestMaterial=action('请员工补充本项验收材料',()=>{
         if(state.bundle!==ctx.bundle || !canReviewCurrentPaper()) return;
-        const quoted=main.filter(s=>['subject','result','note','stage'].includes(s.section)).slice(0,3);
+        const quoted=main.filter(s=>['identity_row','subject','result','note','stage'].includes(s.section)).slice(0,3);
         const locations=quoted.map(s=>'《'+s.name+'》第 '+s.page+' 页第 '+s.line+' 行'+(s.quote.length<=100?'「'+s.quote+'」':''));
         const request={failed:'请补交本项目整改和复验结果。',partial:'请补交剩余项目的交付、整改及最终验收记录。',
           pending:'请补交本项目的验收或复验记录，并说明本行整改事项的处理结果。',opinion:'请说明整体验收意见对本项交付的影响，并提供确认记录。',
           table_unclear:'请提供能同时看清表头和本项目各栏的验收原件。',confirmation:'请补交注明实际验收日期和签认人的正式验收单。',delivery:'请补充本项服务的验收标准、验收结论和签认原件。',conflict:'请说明适用的验收版本，并补交对应原件。'};
-        draftSupplement([owner.group.name+'「'+owner.fee.description+'」。',...locations,request[meta.state] ||
+        draftSupplement([owner.group.name+'「'+owner.fee.description+'」。',...locations,meta.identity_questions?.length?finding.detail:request[meta.state] ||
           '请补交注明本项费用、合同号、验收结论、日期和签认人的验收单。'].join(' '),finding);
       },'text-button');
       requestMaterial.dataset.returnExpense=meta.expense;pane.append(requestMaterial);

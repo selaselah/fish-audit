@@ -4,6 +4,7 @@ from decimal import Decimal
 from hashlib import sha256
 
 from payment_history import canonical
+from payment_fee_acceptance import identity_requirement
 from payment_review_sources import Originals, period_hold_lines
 
 
@@ -28,10 +29,11 @@ def sources_for(originals, finding, expense, row):
         if rule == "F13":
             sources = [s for s in sources if s["section"] == "clause"]
         elif rule == "F14":
-            sections = {"subject", "result", "note", "stage", "table_header", "table_issue", "table_opinion"}
+            sections = {"subject", "result", "note", "stage", "table_header", "table_issue", "table_opinion", "identity_row"}
             sources = [s for s in sources if s["section"] in sections]
     # Only submitted document positions travel with the return. Notes and other cases stay in Finance.
-    fields = ("doc", "name", "page", "line", "quote", "ref", "kind", "section", "worksheet", "source_sha256", "page_sha256", "text_sha256")
+    fields = ("doc", "name", "page", "line", "quote", "ref", "kind", "section", "worksheet", "identity_question",
+              "source_sha256", "page_sha256", "text_sha256")
     return [{**{k: s[k] for k in fields if k in s}, "rects": s.get("rects", [])} for s in sources]
 
 
@@ -70,6 +72,8 @@ def options(report, selected=None, *, include_difference=False):
                            "请核实申报或补交对应的具名清单。")
         if f.get("fee_acceptance", {}).get("state") == "failed":
             requirement = "请补交本项目整改后的合格复验记录。"
+        if questions := f.get("fee_acceptance", {}).get("identity_questions"):
+            requirement = identity_requirement(questions)
         recipient = recipients[int(part["row"])-1]
         result.append({"finding": f["id"], "rule": f["rule"], "expense": expense, "expense_line": line["number"],
                        "description": line["description"], "payee": part["name"], "amount": part["amount"],

@@ -54,6 +54,7 @@ def reported_lines(report, finding):
                 for r in p["lines"] if payment_expenses.read_row(r)[0]==literal(member["description"])]
     acceptance=finding["rule"]=="F14"
     meta=finding["fee_acceptance" if acceptance else "delivery_scope"]
+    questions={q["row"]:q for q in meta.get("identity_questions",())}
     ledger=graph["payment_fee_acceptance" if acceptance else "payment_delivery_scope"]
     allowed=set(meta["receipts"] if acceptance else [meta["contract"],*meta["annexes"]])
     docs={d["id"]:d for d in graph["documents"]}
@@ -69,6 +70,8 @@ def reported_lines(report, finding):
                        **({"mail_source":docs[page["doc"]]["mail_source"]} if "mail_source" in docs[page["doc"]] else {}),
                        **({"section":line["kind"]} if table_source else {}),
                        "quote":line["quote"],"rects":line["rects"],"source_sha256":page["source_sha256"],"page_sha256":page["page_sha256"]})
+        if ref in questions:
+            result[-1].update(section="identity_row",identity_question=questions[ref])
         if len(result)==3:
             break
     return result

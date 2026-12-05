@@ -196,6 +196,7 @@ class Originals:
                 "number":"验收单号","note":"保留事项","title":"资料标题","contract_id":"合同编号","buyer":"采购方","seller":"供应方",
                 "table_header":"验收表头","table_issue":"表头 · 版式待核","table_opinion":"整体验收意见"}
         candidates=[]
+        questions={q['row']:q for q in meta.get('identity_questions',())}
         for ref in (*meta["lines"],*meta["bindings"]):
             page,line=self.receipt_lines[ref]
             field=line["kind"]
@@ -203,10 +204,17 @@ class Originals:
                 raise CaseError("所引验收单与本费用不一致。",409)
             section="binding" if ref in meta["bindings"] else field
             label="本项验收明细" if "table" in line else labels[field]
+            if ref in questions:
+                section="identity_row"
+                label="合同号待核原行" if questions[ref]['field']=='contract_id' else "供应方待核原行"
             if field=="signer":
                 label="签认栏 · 已核图" if line["confirmed"] else "签认栏 · 待核图"
             candidates.append((page,line,section,label))
-        return self.scoped_lines(finding,row,fee,candidates,"fee-acceptance","fee_acceptance_line")
+        sources=self.scoped_lines(finding,row,fee,candidates,"fee-acceptance","fee_acceptance_line")
+        for source in sources:
+            if source['section']=='identity_row':
+                source['identity_question']=questions[source['ref'].removeprefix('fee-acceptance/')]
+        return sources
 
     def scoped_lines(self,finding,row,fee,candidates,prefix,kind):
         result=[]

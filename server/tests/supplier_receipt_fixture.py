@@ -26,6 +26,13 @@ def items(corrected=False):
             (CONTRACTS[1], b, EXTRA, '合格', '无')]
 
 
+def obscured_contract():
+    rows=items()
+    rows[1]=('HT-****',*rows[1][1:])
+    _,raw,reading,kind,targets=receipt(rows)
+    return '合同号待核联合验收单.pdf',raw,reading,kind,targets
+
+
 def receipt(rows=None, *, header=HEADER, buyer=batch.PAYER, before=(), after=(), corrected=False, scan=False):
     if rows is None:
         rows = items(corrected)

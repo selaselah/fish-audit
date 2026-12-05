@@ -38,15 +38,19 @@ mail_reply="--mail-reply" in sys.argv
 receipt_marks=mail_reply or "--receipt-marks" in sys.argv
 run_progress="--run-progress" in sys.argv
 workbook_roster="--workbook-roster" in sys.argv
-supplier_acceptance="--supplier-acceptance" in sys.argv
+acceptance_identity="--acceptance-identity" in sys.argv
+supplier_acceptance=acceptance_identity or "--supplier-acceptance" in sys.argv
 batch_allocations=supplier_acceptance or workbook_roster or "--batch-allocations" in sys.argv
 if supplier_acceptance:
     sys.path.insert(0,str(root/"server"/"tests"))
     from test_payment_batch import sha
-    from supplier_receipt_fixture import application,materials,receipt
+    from supplier_receipt_fixture import application,materials,obscured_contract,receipt
     directory=Path(sys.argv[1]).parent
     split_files,split_readings=[],{}
-    for name,raw,reading,kind,targets in [*materials(),receipt(corrected=True)]:
+    receipts=[*materials(),receipt(corrected=True)]
+    if acceptance_identity:
+        receipts.append(obscured_contract())
+    for name,raw,reading,kind,targets in receipts:
         path=directory/name
         if "--serve" not in sys.argv:
             path.write_bytes(raw)
@@ -204,7 +208,8 @@ if team:
     client,_,review_headers=members["auditor"]
     headers.update(employee_headers)
 if supplier_acceptance:
-    print(json.dumps({"workspace":workspace,"request":application(),"files":split_files[:-1],"corrected_receipt":split_files[-1]}))
+    print(json.dumps({"workspace":workspace,"request":application(),"files":split_files[:5],"corrected_receipt":split_files[5],
+                      "obscured_receipt":split_files[6] if acceptance_identity else None}))
     raise SystemExit
 if batch_allocations:
     print(json.dumps({"workspace":workspace,"request":application(),"files":split_files[:3],"short_first":split_files[3],"roster":str(roster),"short_roster":str(short_roster),"duplicate_roster":str(duplicate_roster)}))

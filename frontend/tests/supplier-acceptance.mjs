@@ -32,7 +32,7 @@ export async function checkSupplierAcceptance(ctx,fixture,{app,workpaper,signedI
   const line='[data-batch-line]:nth-child(2)';
   for(const field of ['description','amount']) await fill(line+' .batch-line-head [data-batch-field='+field+']',extra[field]);
   for(const [field,value] of Object.entries(extra.allocations[0])) await fill(line+' .batch-member [data-batch-field='+field+']',value);
-  await upload(fixture.files);
+  await upload(fixture.obscured_receipt?[...fixture.files.slice(0,4),fixture.obscured_receipt]:fixture.files);
   for(const [index,kind] of ['invoice','invoice','contract','contract'].entries()) {
     const payee=index%2+1;
     await designate(index,kind,target(1,payee));
@@ -40,7 +40,17 @@ export async function checkSupplierAcceptance(ctx,fixture,{app,workpaper,signedI
   }
   await sharedReceipt();await click('#submit-files');
   await wait('state.detail?.id && state.detail.can_review===false','employee submits two fees sharing a receipt');
-  const parent=await evaluate('state.detail.id'),bundle=await finance(parent);
+  let parent=await evaluate('state.detail.id'),bundle=await finance(parent);
+  if(fixture.obscured_receipt) {
+    const {clarifyReceipt}=await import('./receipt-identity.mjs');
+    parent=await clarifyReceipt(ctx,fixture,parent,bundle,{app,signedIn,archive,upload,sharedReceipt});
+    bundle=await finance(parent);
+    const follow=bundle.report.supplement.expense_followup;
+    assert.equal(follow.state,'matched');
+    assert.equal(follow.target.sources[0].section,'identity_row');
+    assert.ok(follow.target.sources[0].quote.includes('HT-****'));
+    assert.ok(follow.sources[0].quote.includes(second.reference) && follow.sources[0].quote.includes('不合格'));
+  }
   const checks=bundle.report.findings;
   const [a,b,c]=checks.filter(f=>f.rule==='F14');
   assert.deepEqual(checks.filter(f=>['F09','F13'].includes(f.rule)).map(f=>f.status),Array(6).fill('ok'));

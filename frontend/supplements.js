@@ -96,7 +96,8 @@ function renderSupplementFamily(detail, revision) {
 function returnedExpense(caseId,rev,target,editable=false) {
   if(target.kind==='mail_lines') return PaymentMailLines.returned(caseId,rev,target,editable);
   const panel=el('section','','return-target');panel.dataset.returnExpense=target.expense;
-  const label=({F08:'需补费用与票据的对应依据',F09:'需核实收款分配金额',F13:'需补合同交付依据',F14:'需补验收材料',F17:'需核实具名清单金额'})[target.rule];
+  const label=target.sources?.some(s=>s.identity_question)?'需核实验收归属':
+    ({F08:'需补费用与票据的对应依据',F09:'需核实收款分配金额',F13:'需补合同交付依据',F14:'需补验收材料',F17:'需核实具名清单金额'})[target.rule];
   panel.append(box('return-target-head',el('strong',target.description),el('span',label,'small')),
     el('p',[target.payee,target.reference,'¥'+PaymentApplication.display(PaymentApplication.cents(target.amount))].filter(Boolean).join(' · '),'small'));
   for(const observation of PaymentReturnPoints.points(target)) {
@@ -119,8 +120,12 @@ function returnedExpense(caseId,rev,target,editable=false) {
 }
 
 function returnSourceLabel(s) {
+  if(s.identity_question) {
+    const {field,printed,declared}=s.identity_question;
+    return (field==='contract_id'?'合同号':'供应方')+'待核 · 表内 '+printed+' · 申报 '+declared;
+  }
   return {expense_line:'票面项目',expense_header:'金额表头'}[s.kind] ||
-    {roster_row:'清单具名行',roster_header:'清单金额表头',subject:'本项验收明细',table_header:'对应表头',table_issue:'待核表头',table_opinion:'整体验收意见'}[s.section];
+    {roster_row:'清单具名行',roster_header:'清单金额表头',subject:'本项验收明细',identity_row:'验收归属待核原行',table_header:'对应表头',table_issue:'待核表头',table_opinion:'整体验收意见'}[s.section];
 }
 function returnedSource(caseId,rev,s,finding) {
   const label=returnSourceLabel(s);
