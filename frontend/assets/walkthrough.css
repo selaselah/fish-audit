@@ -12,7 +12,6 @@
   font:550 .83rem/1.3 var(--font-ui); cursor:pointer;
 }
 :is(#walk-dialog,#walk-rail) > div button:hover { border-color:var(--accent); }
-:is(#walk-dialog,#walk-rail) :is(button,a,textarea,select):focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
 :is(#walk-dialog,#walk-rail) button:disabled { opacity:.6; cursor:wait; }
 :is(#walk-dialog,#walk-rail) .walk-head { display:flex; align-items:center; justify-content:space-between; padding:8px 12px 3px 18px; }
 #walk-title { margin:0; font:650 1.15rem/1.4 var(--font-ui); letter-spacing:0; }
@@ -32,7 +31,6 @@
 .walk-location:has(#walk-excerpt:not([hidden])) > div:first-child { flex:1 1 100%; min-width:0; }
 #walk-excerpt blockquote { margin:5px 0 2px; padding-inline-start:9px; border-inline-start:2px solid var(--accent-line); color:var(--ink); font:500 .9rem/1.55 var(--font-ui); white-space:pre-wrap; overflow-wrap:anywhere; }
 #walk-excerpt summary { min-height:44px; align-content:center; color:var(--accent-hover); font:.85rem/1.5 var(--font-ui); cursor:pointer; }
-#walk-excerpt summary:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
 :is(#walk-dialog,#walk-rail) #walk-pick { flex-shrink:0; background:transparent; border-color:transparent; }
 .walk-pick-actions { display:flex; gap:2px; flex:none; align-items:center; }
 .walk-location:has(#walk-point:not([hidden])) { flex-wrap:wrap; }
@@ -58,7 +56,6 @@
 .walk-note-thread > summary::-webkit-details-marker { display:none; }
 .walk-note-thread > summary::after { content:""; flex:none; width:6px; height:6px; margin-inline:3px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg); }
 .walk-note-thread[open] > summary::after { transform:rotate(225deg); }
-.walk-note-thread > summary:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
 .walk-thread-actor { color:var(--accent-hover); flex:none; font-weight:600; }
 .walk-thread-excerpt { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .walk-thread-entry { margin-bottom:8px; padding:6px 9px; border-inline-start:2px solid var(--accent-line); background:var(--soft); }

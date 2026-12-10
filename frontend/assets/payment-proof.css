@@ -34,7 +34,6 @@
 .debit-extra .debit-open { display:block; text-align:start; }
 .debit-unknown,.debit-empty { margin:0; color:var(--muted); font-size:.85rem; }
 .payment-proof [hidden],.payment-proof[data-out-of-stage=true] :is(.debit-controls,.debit-identity .debit-file,.debit-map,.debit-identity .debit-picker,.debit-pair,.debit-extra) { display:none; }
-.payment-proof :is(button,a,select,summary):focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
 @media(max-width:760px) {
   .debit-head,.debit-side { padding-inline:12px; }
   .debit-head { gap:8px; }

@@ -254,7 +254,7 @@ const PaymentInspection = (() => {
     return panel;
   }
   function navigation(selected,counts,change) {
-    const nav=box('quality-tabs');nav.setAttribute('role','tablist');nav.setAttribute('aria-label','付款质检栏目');
+    const nav=box('quality-tabs workpaper-tabs');nav.setAttribute('role','tablist');nav.setAttribute('aria-label','付款质检栏目');
     for(const [key,label] of Object.entries(sections)) {
       const active=key===selected;
       const btn=action('',()=>{if(!active) change(key);});
@@ -264,13 +264,7 @@ const PaymentInspection = (() => {
       if(key==='rules') btn.dataset.queue='all';
       nav.append(btn);
     }
-    nav.onkeydown=event=>{
-      const keys=Object.keys(sections),at=keys.indexOf(event.target.dataset.qualityTab);
-      if(at<0 || !['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
-      event.preventDefault();
-      const next=event.key==='Home'?0:event.key==='End'?keys.length-1:(at+(event.key==='ArrowLeft'?-1:1)+keys.length)%keys.length;
-      if(keys[next]!==selected) change(keys[next]);
-    };
+    WorkpaperTabs.enableKeys(nav);
     return nav;
   }
   function pin(ctx,tab,fee) {

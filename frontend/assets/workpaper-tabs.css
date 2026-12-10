@@ -1,0 +1,67 @@
+:root { --workpaper-tab-height: 40px; }
+
+.workpaper-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  border-block-end: 1px solid var(--line);
+}
+
+.workpaper-tabs > button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: var(--workpaper-tab-height);
+  padding: 0 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  font: 560 .85rem/1.2 var(--font-ui);
+  white-space: nowrap;
+  transition: background-color .12s ease, color .12s ease;
+}
+
+.workpaper-tabs > button:hover {
+  color: var(--ink);
+  background: var(--soft);
+  box-shadow: none;
+}
+
+.workpaper-tabs > button:active { transform: none; }
+.workpaper-tabs > button:focus-visible { outline-offset: -1px; }
+.workpaper-tabs > button:is([aria-selected=true], [aria-pressed=true]) { color: var(--accent); }
+.workpaper-tabs > button:is([aria-selected=true], [aria-pressed=true])::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 2px solid currentColor;
+  pointer-events: none;
+}
+
+.workpaper-tabs > button strong {
+  font-size: .75rem;
+  font-weight: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.payment-row-tabs.workpaper-tabs { border-block-end: 0; }
+.quality-tabs.workpaper-tabs > button { flex: 1; padding-inline: 4px; }
+.inspection-filters.workpaper-tabs { margin-block-end: 6px; }
+.inspection-list-head { margin-block-start: 8px; }
+
+@media (pointer: coarse), (max-width: 650px) {
+  :root { --workpaper-tab-height: 44px; }
+  .document-views.workpaper-tabs > button { padding-inline: 7px; }
+}
+
+@media (forced-colors: active) {
+  .workpaper-tabs > button:is([aria-selected=true], [aria-pressed=true])::after {
+    forced-color-adjust: none;
+    border-color: Highlight;
+  }
+}

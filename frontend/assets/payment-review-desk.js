@@ -109,8 +109,8 @@ const PaymentReviewDesk = (() => {
     const toolbar=box('payment-preview-tools',name,position,zoom);
     const viewport=box('payment-original-scroll');viewport.tabIndex=0;
     viewport.setAttribute('role','region');viewport.setAttribute('aria-label','付款原页，可连续滚动阅读');
-    const frame=box('payment-original-frame',viewport),message=el('p','','original-status');message.setAttribute('role','status');
-    const preview=box('payment-file-preview',frame,toolbar,message);preview.id='payment-original-preview';
+    const frame=box('payment-original-frame',viewport,toolbar),message=el('p','','original-status');message.setAttribute('role','status');
+    const preview=box('payment-file-preview',frame,message);preview.id='payment-original-preview';
     const declaration=box('file-declared-use');declaration.hidden=true;
     if(fields) fields.root.querySelector('.document-detail').before(declaration);
     else preview.append(declaration);
@@ -138,7 +138,7 @@ const PaymentReviewDesk = (() => {
         },
         onPage:(doc,n)=>select(doc+'/p'+n,null,true)
       });
-      frame.append(transcript.pane);preview.append(transcript.controls);
+      frame.append(transcript.pane);frame.before(transcript.controls);
     }
     function select(ref,fact=null,pin=false,fromScroll=false,invoice=null) {
       if (!options.has(ref) || fact && (ref!==fact.doc+'/p'+fact.page || !readable(fact))) return;
@@ -155,6 +155,7 @@ const PaymentReviewDesk = (() => {
       const line=fact && !MandateOriginals.images.has(doc.ext) && fact.source_line;
       position.dataset.page=ref;position.value='第 '+page+' 页 / 共 '+OriginalReader.pageNumbers(doc,graph).length+' 页';
       position.hidden=false;zoom.hidden=false;frame.hidden=false;
+      if(transcript) transcript.controls.hidden=false;
       if (fact) panel.dataset.reviewFact=fact.id;
       else delete panel.dataset.reviewFact;
       fields?.follow(doc.id,page,!!fact,fact);
@@ -201,7 +202,9 @@ const PaymentReviewDesk = (() => {
     if (requested && (params.getAll('preview').length!==1 || params.getAll('rev').length!==1 || params.getAll('payrow').length>1 ||
         !options.has(pageRef) || params.get('rev')!==String(bundle?.rev) || (params.get('payrow') || '')!==(scope?.key || '') ||
         requested!==pageRef && (!fact || !readable(fact)))) {
-      frame.hidden=true;message.textContent='此位置未列入当前版本或付款行。请选择左侧文件。';
+      frame.hidden=true;
+      if(transcript) transcript.controls.hidden=true;
+      message.textContent='此位置未列入当前版本或付款行。请选择左侧文件。';
       return;
     }
     selectPage(options.has(pageRef)?pageRef:options.keys().next().value,requested?fact:null);

@@ -7,7 +7,6 @@
 .roster-formats { display:flex; gap:2px; padding:2px; border:1px solid var(--line); border-radius:7px; background:var(--canvas); }
 .roster-formats button { min-height:29px; min-width:42px; margin:0; padding:3px 9px; border:1px solid transparent; border-radius:4px; font:600 .78rem/1.4 var(--font-ui); color:var(--muted); background:transparent; cursor:pointer; }
 .roster-formats button[aria-pressed=true] { border-color:var(--line); background:white; color:var(--accent-hover); box-shadow:0 1px 2px #152b4712; }
-.roster-formats button:focus-visible { outline:2px solid var(--focus); }
 .roster-picker { min-height:38px; max-width:100%; padding:5px 26px 5px 9px; font:inherit; color:var(--ink); }
 .roster-people { --roster-columns:minmax(72px,1.15fr) minmax(58px,1fr) minmax(68px,1fr); min-width:0; margin:0; padding:0; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
 .roster-columns,.roster-row { display:grid; grid-template-columns:var(--roster-columns); align-items:center; gap:5px; padding:0 12px; text-align:left; }
@@ -15,7 +14,7 @@
 .roster-row { min-height:44px; margin:0; border-top:1px solid var(--line); background:white; color:var(--secondary); font:500 .86rem/1.5 var(--font-ui); cursor:pointer; overflow-wrap:anywhere; }
 .roster-row:hover { background:var(--canvas); }
 .roster-row:has(:checked) { background:var(--accent-soft); box-shadow:inset 3px 0 var(--accent); }
-.roster-row:has(:focus-visible) { outline:2px solid var(--focus); outline-offset:-3px; }
+.roster-row:has(:focus-visible) { outline:var(--focus-stroke); outline-offset:-1px; }
 .roster-name { min-width:0; color:var(--ink); }
 .roster-name input[type=radio] { appearance:auto; width:15px; height:15px; min-height:0; flex:none; margin:0; padding:0; accent-color:var(--accent); }
 .roster-name input[type=radio]:focus-visible { outline:none; box-shadow:none; }
@@ -31,7 +30,6 @@
 .acceptance-roster[data-format=text] :is(.roster-strip,.roster-sheet) { display:none; }
 .roster-quote mark { padding:0 1px; background:#ffe4a5; color:var(--ink); }
 .roster-source:is(:hover,:focus-visible) { border-color:var(--accent); }
-.roster-source:focus-visible,.roster-picker:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
 .roster-locator { font:.78rem/1.4 var(--font-ui); }
 .roster-locator small { margin-left:auto; color:var(--muted); font-size:.74rem; }
 .roster-locator i { color:var(--accent); font-size:.78rem; }

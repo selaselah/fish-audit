@@ -128,6 +128,7 @@
   <script src="/assets/payment-page-stream.js" defer></script>
   <script src="/assets/payment-transcript.js" defer></script>
   <link rel="stylesheet" href="/assets/payment-transcript.css">
+  <script src="/assets/workpaper-tabs.js" defer></script>
   <script src="/assets/payment-attachment-layout.js" defer></script>
   <script src="/assets/payment-mail.js" defer></script>
   <script src="/assets/payment-mail-lines.js" defer></script>
@@ -165,6 +166,7 @@
   <script src="/assets/reimbursements.js" defer></script>
   <script src="/app.js" defer></script>
   <script src="/assets/audit-navigation.js" defer></script>
+  <link rel="stylesheet" href="/assets/workpaper-tabs.css">
   <script type="module" src="/assets/walkthrough-entry.js"></script>
 </head>
 <body>
@@ -323,9 +325,9 @@
             <div><h2 id="payment-chat-title">付款审核助手</h2><p id="chat-scope"></p></div>
             <button type="button" id="chat-dismiss" class="icon-button" aria-label="关闭付款审核助手"><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button>
           </header>
-          <div class="chat-views" role="group" aria-label="付款审核助手视图">
+          <div class="chat-views workpaper-tabs" role="group" aria-label="付款审核助手视图">
             <button type="button" id="chat-inspect-view" aria-controls="chat-inspection" aria-pressed="true">质检结果</button>
-            <button type="button" id="chat-history-view" aria-controls="chat-history" aria-pressed="false">审核对话</button>
+            <button type="button" id="chat-history-view" aria-controls="chat-history" aria-pressed="false" tabindex="-1">审核对话</button>
           </div>
           <div class="chat-scroll" role="region" aria-label="审核对话" tabindex="0">
             <div id="chat-inspection"></div>

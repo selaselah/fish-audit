@@ -6,9 +6,7 @@
 .application-id { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:12px; }
 .application-id code { color:var(--muted); overflow-wrap:anywhere; }
 .payment-documents { grid-column:1/-1; min-width:0; }
-.document-views { display:flex; gap:4px; border-bottom:1px solid var(--line); margin-bottom:12px; }
-.document-views button { min-height:44px; border:0; border-radius:0; background:transparent; color:var(--secondary); }
-.document-views button[aria-pressed=true] { color:var(--accent); box-shadow:inset 0 -2px var(--accent); }
+.document-views { margin-bottom:12px; }
 .document-detail select { max-width:100%; margin-bottom:8px; }
 .invoice-readings { width:100%; border-collapse:collapse; table-layout:fixed; font-size:.88rem; }
 .invoice-readings th,.invoice-readings td { padding:7px 6px; text-align:start; vertical-align:top; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }

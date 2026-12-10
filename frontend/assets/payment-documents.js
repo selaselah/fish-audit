@@ -57,7 +57,7 @@ const PaymentDocuments=(()=>{
     const graph=bundle.report.graph, request=graph.payment_request, groups=workbench?[]:invoices(graph,scope);
     const root=el('section','','panel payment-documents');
     root.setAttribute('aria-label',workbench?'单据字段、原页引用与申请信息':'申请信息与发票字段');
-    const tabs=box('document-views'),content=box('document-detail');
+    const tabs=box('document-views workpaper-tabs'),content=box('document-detail');
     tabs.setAttribute('role','group');tabs.setAttribute('aria-label','核对资料');
     const application=action('申请信息',()=>view('application'));
     const readings=action(workbench?'单据字段':'发票字段',()=>view('readings'));
@@ -66,6 +66,7 @@ const PaymentDocuments=(()=>{
     const citations=workbench && detail.can_review!==false?action('本页引用',()=>view('citations')):null;
     if(citations) citations.dataset.pageCitations='';
     tabs.append(...(workbench?[readings,...(citations?[citations]:[]),application]:[application,readings]));root.append(tabs,content);
+    WorkpaperTabs.enableKeys(tabs);
     let page,active,original,selected,expense,lookup,allowedChecks=scope?.checks;
     const byPage=new Map();
     if (workbench) for (const f of graph.facts) {
@@ -180,8 +181,7 @@ const PaymentDocuments=(()=>{
     function view(key) {
       lookup?.abort();lookup=null;
       page=key;
-      application.setAttribute('aria-pressed',String(key==='application'));readings.setAttribute('aria-pressed',String(key==='readings'));
-      citations?.setAttribute('aria-pressed',String(key==='citations'));
+      WorkpaperTabs.selectMode(tabs,{application,readings,citations}[key]);
       if(key==='citations') {
         lookup=new AbortController();
         const host=box('page-citations');content.replaceChildren(host);content.scrollTop=0;

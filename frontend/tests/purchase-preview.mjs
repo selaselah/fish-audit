@@ -137,6 +137,8 @@ export async function checkPurchasePreview(ctx) {
   for (const width of [320,360,390,768,1024,1440]) {
     await call('Emulation.setDeviceMetricsOverride',{width,height:width<600?844:900,deviceScaleFactor:1,mobile:width<600});
     await home(ctx,'?width='+width);
+    if ([390,1440].includes(width)) await inspect(ctx,width,'#hero-title','purchase-home');
+    await evaluate(q('.workspace-example-link')+'.click()');
     await wait(q('#sheet-acceptance .purchase-line')+'?.naturalWidth>0','real source crop rendered');
     if (width<1024) {
       await wait(q('#sheet-acceptance .purchase-sheet img')+'.currentSrc.endsWith("/purchase-acceptance-thumb-112.webp")','archived thumbnail sized for a narrow screen');
@@ -145,7 +147,6 @@ export async function checkPurchasePreview(ctx) {
     const imagePaths=Object.values(record.documents).map(d=>d.image);
     assert.ok(await evaluate('!performance.getEntriesByType("resource").some(e=>'+JSON.stringify(imagePaths)+'.includes(new URL(e.name).pathname))'),'full pages load on demand');
     assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),'home fits '+width);
-    if ([390,1440].includes(width)) await inspect(ctx,width,'#hero-title','purchase-home');
     for (const [slug,doc] of Object.entries(record.documents)) {
       await evaluate(q('#tab-'+slug)+'.click()');
       const slot='#sheet-'+slug+' .purchase-locator',select=q(slot+' select'),link=q(slot+' a');

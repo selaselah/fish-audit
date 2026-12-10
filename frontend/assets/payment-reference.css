@@ -1,5 +1,5 @@
 .payment-reference-card { container-type:inline-size; min-width:0; color:var(--ink); border:1px solid var(--line); border-radius:12px; background:var(--surface); overflow:hidden; }
-.payment-reference-card :is(button,select,input,summary,a):focus-visible { outline:3px solid var(--focus); outline-offset:-3px; }
+.payment-reference-card :is(button,input[type=checkbox],summary,a):focus-visible { outline:var(--focus-stroke); outline-offset:-1px; }
 .payment-reference-picker,.payment-reference-body { padding:clamp(14px,2.3vw,22px); }
 .payment-reference-picker { display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--line);background:var(--canvas); }
 .payment-reference-kicker,.payment-reference-caption,.payment-reference-location { font:550 .79rem/1.5 var(--font-ui);color:var(--secondary); }

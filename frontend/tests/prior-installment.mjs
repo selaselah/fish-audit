@@ -22,7 +22,9 @@ async function viewport(call,width) {
 
 export async function checkPublicCompare({root,call,evaluate,wait}) {
   await call('Page.navigate',{url:root+'/'});
-  await wait(q('#compare-sample')+' && !'+q('#compare-sample')+'.hidden','first-screen evidence compare');
+  await wait(q('.workspace-example-link'),'purchase case link');
+  await evaluate(q('.workspace-example-link')+'.click()');
+  await wait(q('#compare-sample')+'?.getClientRects().length','purchase evidence compare');
   const pages=['/assets/showcase-contract-page.jpg','/assets/showcase-acceptance-page.png'];
   const hashes=['aa535f590439173143a8a0654f3c4ed2f482477502cf247b7b2438277394dfdb','fb4799101ab7c9ee46baa4705ed0712abeede3e50e22d8f0b8aebfb5a9ef27bd'];
   for (const [i,path] of pages.entries()) {

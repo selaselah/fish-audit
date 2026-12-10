@@ -27,7 +27,6 @@
 .register-related > summary { min-height:44px; align-content:center; color:var(--accent-hover); cursor:pointer; }
 .delivery-register-lines > summary.register-outcome { min-height:44px; align-content:center; font-weight:650; cursor:pointer; }
 .delivery-register-lines > summary::marker { color:var(--secondary); }
-.delivery-register-lines > summary:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
 .delivery-register-lines strong { font-variant-numeric:tabular-nums; }
 .register-code { display:inline-block; max-width:100%; vertical-align:bottom; overflow-wrap:anywhere; }
 .delivery-register-lines mark { background:var(--attention-soft); color:var(--ink); font-weight:700; text-decoration:underline dotted; text-underline-offset:3px; }
@@ -99,13 +98,12 @@
 }
 .inspection-source:hover { text-decoration: underline; text-underline-offset: 3px; }
 .inspection-source i { font-size: .75em; }
-.inspection-panel :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.inspection-panel summary:focus-visible { outline-offset: -3px; }
+.inspection-panel summary:focus-visible { outline-offset:-1px; }
 @media (max-width: 600px) {
   .inspection-devices { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .inspection-devices:has(select) { grid-template-columns: 1fr; }
   .inspection-selection-label { flex-basis: 100%; padding-top: 5px; }
 }
 @media (forced-colors: active) {
-  .inspection-devices [aria-selected=true] { outline: 2px solid SelectedItem; outline-offset: -3px; }
+  .inspection-devices [aria-selected=true] { outline:1px solid SelectedItem; outline-offset:-1px; }
 }

@@ -231,8 +231,8 @@ export async function checkPublicInspection(driver,report,named=false) {
     await call('Emulation.setDeviceMetricsOverride',{width,height:width<600?844:900,deviceScaleFactor:1,mobile:width<600});
     await evaluate(q(container+' [data-device="'+(named?'QC-02':'QC-01')+'"]')+'.click()');
     assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
-    const tabs=await evaluate('[...document.querySelectorAll(".file-tabs button")].map(b=>{const r=new Range();r.selectNodeContents(b.lastChild);return [b.innerText,r.getClientRects().length,b.getBoundingClientRect().height]})');
-    assert.ok(tabs.every(([,lines,height])=>lines===1 && height>=44),'file tab labels fit at '+width+' '+JSON.stringify(tabs));
+    const tabs=await evaluate('[...document.querySelectorAll(".workspace-tabs button")].map(b=>{const r=new Range();r.selectNodeContents(b.lastChild);return [b.innerText,r.getClientRects().length,b.getBoundingClientRect().height]})');
+    assert.ok(tabs.every(([,lines,height])=>lines===1 && height>=44),'workspace tab labels fit at '+width+' '+JSON.stringify(tabs));
     if ([768,1024].includes(width)) {
       assert.ok(await evaluate('(()=>{const h=document.querySelector("#hero-title");return h.clientHeight<=2*parseFloat(getComputedStyle(h).lineHeight)+2})()'),'two-line heading at '+width);
     }

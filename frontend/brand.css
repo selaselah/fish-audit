@@ -21,6 +21,8 @@
   --accent-soft: #edf3ff;
   --accent-line: #abbeed;
   --focus: #283cb1;
+  --focus-color: var(--focus);
+  --focus-stroke: 1px solid var(--focus-color);
   --confirmed: #415673;
   --confirmed-soft: #ecf1f7;
   --confirmed-line: #8293ad;
@@ -149,5 +151,30 @@ body.walk-docked > .modal-page-tools,body.walk-docked dialog > .modal-page-tools
 html:has(#page-tools:not([hidden])) { scroll-padding-bottom:calc(68px + env(safe-area-inset-bottom)); }
 body:has(#page-tools:not([hidden])) { padding-bottom:calc(68px + env(safe-area-inset-bottom)); }
 dialog button.walk-launch { position:static; display:inline-flex; width:auto; white-space:nowrap; margin-inline-start:auto; flex-shrink:0; border-color:var(--line); box-shadow:none; }
-.walk-mark,.walk-selected { outline:3px solid var(--accent)!important; outline-offset:2px; }
+.walk-mark,.walk-selected { outline:var(--focus-stroke); outline-offset:2px; }
 .ic-eye::before { content: "\f341"; }
+
+:focus-visible {
+  outline: var(--focus-stroke);
+  outline-offset: 1px;
+}
+
+:is(input:not(:where([type=checkbox],[type=radio],[type=range],[type=button],[type=submit],[type=reset],[type=image])),select,textarea):focus {
+  /* The focus colour replaces the resting border set by each component. */
+  border-color: var(--focus-color) !important;
+  outline: none;
+  box-shadow: none;
+}
+
+@media (forced-colors: active) {
+  :root { --focus-color: Highlight; }
+  :is(input:not(:where([type=checkbox],[type=radio],[type=range],[type=button],[type=submit],[type=reset],[type=image])),select,textarea) {
+    forced-color-adjust: none;
+    color: FieldText;
+    background-color: Field;
+    transition: none;
+  }
+  :is(input:not(:where([type=checkbox],[type=radio],[type=range],[type=button],[type=submit],[type=reset],[type=image])),select,textarea):not(:focus) { border-color: FieldText !important; }
+  :is(input:not(:where([type=checkbox],[type=radio],[type=range],[type=button],[type=submit],[type=reset],[type=image])),select,textarea):disabled { color: GrayText; }
+  :is(input,textarea)::placeholder { color: GrayText; }
+}

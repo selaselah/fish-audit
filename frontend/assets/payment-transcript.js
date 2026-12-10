@@ -22,13 +22,14 @@ const PaymentTranscript=(()=>{
   }
   function create(bundle,{onMode,onOriginal,onPage}) {
     const {case_id:id,graph}=bundle.report,root=Team.cases()+'/'+id+'/reports/'+bundle.rev+'/documents/';
-    const controls=box('transcript-switch'),pane=box('transcript-pane');
+    const controls=box('transcript-switch workpaper-tabs'),pane=box('transcript-pane');
     controls.setAttribute('role','group');controls.setAttribute('aria-label','原件阅读方式');
     pane.hidden=true;pane.tabIndex=0;pane.setAttribute('role','region');pane.setAttribute('aria-label','付款附件文字稿');
     let doc,number,allowed=[],page,at='',group=0,controller,textMode=false,disposed=false,invalid=false,flaggedOnly=false;
     const photo=action('原图',()=>mode(false)),text=action('文字稿',()=>mode(true));
     controls.append(photo,text);
-    photo.setAttribute('aria-pressed','true');text.setAttribute('aria-pressed','false');
+    WorkpaperTabs.enableKeys(controls);
+    WorkpaperTabs.selectMode(controls,photo);
     function url(params) {return root+doc.id+'/transcript?'+new URLSearchParams({basis:bundle.sha256,...params});}
     function pin() {return {transcript_doc:doc.id,transcript_page:String(number),transcript_basis:bundle.sha256,
       ...(at && !invalid?{transcript_at:at}:{}),...PaymentChat.readingScope(bundle)};}
@@ -196,7 +197,7 @@ const PaymentTranscript=(()=>{
     }
     function mode(next) {
       if(disposed || !doc || next===textMode) return;
-      textMode=next;photo.setAttribute('aria-pressed',String(!next));text.setAttribute('aria-pressed',String(next));
+      textMode=next;WorkpaperTabs.selectMode(controls,next?text:photo);
       pane.hidden=!next;onMode(next);
       if(next) {if(page) render();else load();}
       else if(!page) controller?.abort();

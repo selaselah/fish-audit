@@ -24,7 +24,7 @@
 .claim-return-allocation .claim-amount {flex:none;font-size:.85rem;font-weight:650}
 .claim-return-allocation:is(:hover,:focus-visible) {background:#e5eefc;text-decoration:underline}
 .claim-parent-link {font-size:.83rem;justify-self:start;padding:3px 0}
-#supplement-family [data-located-return]:not(.panel-head) {outline:2px solid #526fba;outline-offset:2px}
+#supplement-family [data-located-return]:not(.panel-head) {outline:var(--focus-stroke);outline-offset:1px}
 .return-location-error {color:#8b4516}
 @media(max-width:600px) {
   .claim-refresh {width:44px;height:44px;justify-content:center;padding:0}

@@ -160,11 +160,13 @@ export async function checkContinuous(ctx,cid) {
   assert.ok(values>0,'selected page supplies fields');
   await call('Page.reload',{ignoreCache:true});await wait(origin+'?.dataset.reviewPage==='+JSON.stringify(last)+' && '+scroller+'?.scrollTop>0','restored multi-page document position');
   const format=await evaluate('getComputedStyle(document.querySelector(".payment-preview-tools")).backgroundColor');
-  assert.match(format,/rgba\(/);
+  assert.ok(format.startsWith("rgb"),"the fixed document header has a surface color");
   await inspect(ctx,1440,'#payment-original','continuous-payment-desktop','start');
   await size(ctx,390);
   await input.click(q('.attachment-pane-shortcuts button:last-child'));
-  assert.ok(await evaluate(q('.attachment-column-scroll')+'.scrollLeft>0'));
+  await wait(q('.attachment-column-scroll')+'.scrollLeft>0','fields come into view');
+  assert.ok(await evaluate(`Math.abs(${q('#payment-information')}.getBoundingClientRect().left
+    -${q('.attachment-column-scroll')}.getBoundingClientRect().left)<1`),'fields occupy the full mobile pane');
   await input.click(q('.attachment-pane-shortcuts button:first-child'));
   assert.equal(await evaluate(q('.attachment-column-scroll')+'.scrollLeft'),0);
   assert.equal(await evaluate('document.querySelector("#payment-original select")!==null && document.querySelector("#payment-original select[aria-label*=页码]")!==null'),false);

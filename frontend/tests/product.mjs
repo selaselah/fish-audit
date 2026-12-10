@@ -138,10 +138,12 @@ export async function checkProduct({root,call,evaluate,wait}) {
   await evaluate('Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{}))).then(()=>true)');
   assert.equal(await evaluate('performance.getEntriesByType("resource").some(r=>new URL(r.name).pathname.startsWith("/api/"))'),false);
   assert.equal((await fetch(root+'/showcase/other.pdf')).status,404);
+  await evaluate(select('.workspace-example-link')+'.click()');
+  await wait(select('.purchase-example-details')+'.open','purchase example opens from the landing page');
   await checkSampleReader({root,call,evaluate,wait});
   await checkSigningSample({root,call,evaluate,wait});
   await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
-  const primary = await checkTextContrast(evaluate,'.hero-actions .button');
+  const primary = await checkTextContrast(evaluate,'#home-payment');
   for (const [selector,surface] of [
     ['#temperature-readings dl > :first-child small','#sheet-acceptance'],
     ['#temperature-readings dl > :last-child small','#sheet-acceptance'],
@@ -227,7 +229,7 @@ export async function checkProduct({root,call,evaluate,wait}) {
       const bounds = await evaluate(select(selector)+'.getBoundingClientRect().toJSON()');
       assert.ok(bounds.width>0 && bounds.left>=0 && bounds.right<=width+1,selector+' at '+width);
       if (width<=390 && selector==='.evidence-note a')
-        assert.ok(bounds.height>=44 && bounds.bottom<=844,'mobile original-PDF link at '+width);
+        assert.ok(bounds.height>=44,'mobile original-PDF link at '+width);
     }
     if (width===1440 || width===390) await capture(call,'product-'+width);
   }
@@ -253,7 +255,7 @@ export async function checkProduct({root,call,evaluate,wait}) {
     await evaluate('document.querySelector("#payments").scrollIntoView()');
     await capture(call,'installment-dial-1440');
   }
-  await evaluate(select('.hero-actions a')+'.click()');
+  await evaluate(select('#home-payment')+'.click()');
   if (mode==='saas') {
     await wait('!!document.querySelector("#account-panel input[name=password]")','enterprise login');
     assert.deepEqual(await checkTextContrast(evaluate,'#account-panel button.primary'),primary);

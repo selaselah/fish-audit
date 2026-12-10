@@ -66,8 +66,9 @@ export async function checkCompanySystems(ctx,enterprise) {
     await login('company-staff');
   } else {
     await navigate(root+'/');
-    await wait(q('#home-reimbursements')+'?.getClientRects().length','three homepage doors');
-    assert.equal(await evaluate('document.querySelectorAll("#workspaces a").length'),3);
+    await wait(q('#workspace-tab-reimbursements')+'?.getClientRects().length','employee workspace tab');
+    assert.equal(await evaluate('document.querySelectorAll("#workspaces [role=tab]").length'),3);
+    await click('#workspace-tab-reimbursements');
     await click('#home-reimbursements');
   }
   await wait(q('#reimbursements h1')+'?.textContent==="我的报销"','employee opens own claims');

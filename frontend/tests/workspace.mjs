@@ -78,6 +78,7 @@ const port = socket.address().port;
 await new Promise(resolve => socket.close(resolve));
 const sampleDesk = process.argv.includes('--sample-desk');
 const product = process.argv.includes('--product');
+const homeWorkspaces = process.argv.includes('--home-workspaces');
 const publicRelease=process.argv.includes('--public-release');
 const walkthroughLocal=process.argv.includes('--walkthrough-local');
 const companyLocal=process.argv.includes('--company-local'),companyTeam=process.argv.includes('--company-team');
@@ -233,7 +234,7 @@ const publicBank=process.argv.includes('--public-bank-acceptance');
 const previewQueue=process.argv.includes('--preview-queue');
 const acceptanceRoster=process.argv.includes('--acceptance-roster'), publicRoster=process.argv.includes('--public-acceptance-roster');
 const receiptPdf=caseArgument('--acceptance-pdf-case');
-const publicTest=publicRelease || publicAcceptanceOriginals || publicOriginals || publicAddendum || publicWarrantyRegister || publicPeriod || publicStandards || publicPurchase || publicRoster || publicProof || publicClock || publicTiming || publicBank || product || ruleCatalog || publicInspection || publicContractComments || publicWordComments || publicSuppliers || publicPdf || publicFolios;
+const publicTest=homeWorkspaces || publicRelease || publicAcceptanceOriginals || publicOriginals || publicAddendum || publicWarrantyRegister || publicPeriod || publicStandards || publicPurchase || publicRoster || publicProof || publicClock || publicTiming || publicBank || product || ruleCatalog || publicInspection || publicContractComments || publicWordComments || publicSuppliers || publicPdf || publicFolios;
 const scopeCase=caseArgument('--scope-case'), publicTopics=process.argv.includes('--public-audit-topics');
 const seeded = [receiptRows,paymentRequest,contractAccounts,purposeCase,registerCase,numberCase,formCase,partyCase,useCase,retestCase,qualityCase,boardCase,revisionCase,privateAcceptanceOriginals,privateWarrantyRegister,traceCase,periodCase,advanceGuaranteeCase,batchStandardCase,mandateOriginalCase,mandatePdfCase,batchCase,receiptPdf,acceptanceRoster,publicTopics,scopeCase,publicTest,proofCase,signerClock,signerTiming,originalCase,citedOriginal,bankAcceptance,previewQueue,contractCommentCase,commentCase,supplierCase,pdfCase,calendarCase,wordCase,folioCase,priorCase,trailCase,timingCase,trialCase,intakeScopes,entityCase,navCase,designCase,compareCase,mandateCase,mandateCalendarCase,bankPartyCase,warrantyCase,ticketCase,photoCase,signingCase,inspectionCase,phaseEvidenceCase,paymentChangeCase,paymentEditionCase,paymentOpinionCase,releaseCase,sampleDesk,paymentCase,supplementCase,peerCase,fieldCase,installmentCase,replayCase,recoveringCase,
                 privateOriginals,privateAddendum,reviewDecisionCase,invoiceConflict,invoiceSource,invoiceApproval,claimPairCase,invoiceCodeHistory,maskedInvoice,legacyMask,legacyTransfer,partialTransfer,visibilityCase,accountReview,performanceCase,qualityImageCase,reinspectionGap,brokenPayment,waitingCase,pointCase,documentCase,streamCase].some(Boolean);
@@ -332,7 +333,7 @@ try {
   };
   const click = (label, container='document') => evaluate('[...'+container+'.querySelectorAll("button,a")].find(b=>b.textContent==='+JSON.stringify(label)+' && b.getClientRects().length).click()');
   await call('Runtime.enable');
-  await call('Page.navigate',{url:product || publicAcceptanceOriginals || publicOriginals || publicAddendum || publicWarrantyRegister || publicPeriod || publicStandards || publicPurchase || isolatedEntry ? root : root+'/app'});
+  await call('Page.navigate',{url:homeWorkspaces || product || publicAcceptanceOriginals || publicOriginals || publicAddendum || publicWarrantyRegister || publicPeriod || publicStandards || publicPurchase || isolatedEntry ? root : root+'/app'});
   if (walkthroughLocal || walkthroughTeam) {
     assert.ok(!seeded && !['8000','8010'].includes(new URL(root).port));
     await checkWalkthrough({root,call,evaluate,wait,entry,click},walkthroughCase,scratch);
@@ -485,6 +486,9 @@ try {
     await checkPdfCase({root,call,evaluate,wait},pdfCase,Number(process.env.AUDIT_PDF_REV));
   } else if (publicFolios) {
     await checkPublicFolios({root,call,evaluate,wait});
+  } else if (homeWorkspaces) {
+    const {checkHomeWorkspaces}=await import('./home-workspaces.mjs');
+    await checkHomeWorkspaces({root,call,evaluate,wait});
   } else if (product) {
     await checkProduct({root,call,evaluate,wait});
   } else if (intakeScopes) {
@@ -2490,7 +2494,8 @@ try {
     await evaluate('document.querySelector("#nav-account").click()');
     await wait('document.querySelectorAll("#account-panel .line a").length===2','two companies');
     await call('Page.navigate',{url:root+'/#workspaces'});
-    await wait('document.querySelector("main #workspaces #home-contracts")?.getClientRects().length','public workspace choices in the home page content');
+    await wait('document.querySelector("#workspace-tab-contracts")?.getClientRects().length','public workspace choices in the home page content');
+    await evaluate('document.getElementById("workspace-tab-contracts").click()');
     await evaluate('document.querySelector("#home-contracts").click()');
     await wait('document.querySelectorAll("#account-panel .line a").length===2 && document.querySelector("#account-panel .line a").textContent==="进入合同审核"','choose a company for the legal workspace');
     const legal=first.replace('/desk','/contracts');

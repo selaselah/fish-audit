@@ -50,10 +50,20 @@ const PaymentAttachmentLayout=(()=>{
       bars.push(bar);return bar;
     }
     grid.append(rail,separator(0,'调整附件列表宽度'),preview,separator(1,'调整原页与字段宽度'),fields);draw();
-    const tabs=box('attachment-pane-shortcuts');
-    for (const [label,end] of [['附件与原页',false],['单据字段',true]]) {
-      const button=action(label,()=>{scroll.scrollLeft=end?scroll.scrollWidth:0;},'text-button');tabs.append(button);
+    const tabs=box('attachment-pane-shortcuts workpaper-tabs');
+    tabs.setAttribute('role','group');tabs.setAttribute('aria-label','付款资料区域');
+    const originals=action('附件与原页',()=>showPane(false));
+    const readings=action('核对资料',()=>showPane(true));
+    tabs.append(originals,readings);
+    WorkpaperTabs.enableKeys(tabs);
+    WorkpaperTabs.selectMode(tabs,originals);
+    function showPane(showReadings) {
+      scroll.scrollLeft=showReadings?scroll.scrollWidth-scroll.clientWidth:0;
+      WorkpaperTabs.selectMode(tabs,showReadings?readings:originals);
     }
+    scroll.addEventListener('scroll',()=>{
+      WorkpaperTabs.selectMode(tabs,scroll.scrollLeft>scroll.clientWidth/2?readings:originals);
+    },{passive:true});
     wrapper.prepend(tabs);return wrapper;
   }
   return {layout};

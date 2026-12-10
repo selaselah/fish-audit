@@ -53,6 +53,7 @@
   <script src="/landing.js" defer></script>
   <script src="/assets/sample-review.js" defer></script>
   <script type="module" src="/assets/walkthrough-entry.js"></script>
+  <link rel="stylesheet" href="/assets/workspace-hero.css">
 </head>
 <body>
   <header class="site-header nav">
@@ -60,25 +61,94 @@
       <a class="skip skip-link" href="#main">跳到正文</a>
       <a class="fish-wordmark" href="/" aria-label="Fish Audit 产品首页"><img src="/assets/fish-mark.png" width="36" height="36" alt="">Fish Audit</a>
       <nav class="section-nav" aria-label="产品导航"><a href="#workflow">付款案例</a><a href="#start">新建付款申请</a></nav>
-      <div class="nav-actions"><a class="login-link" href="/app#account">员工登录</a>
-        <details class="mobile-menu"><summary>菜单</summary><nav aria-label="移动产品导航"><a href="#workflow">付款案例</a><a href="#start">新建付款申请</a><a href="/app#account">员工登录</a></nav></details>
+      <div class="nav-actions">
+        <details class="mobile-menu"><summary>菜单</summary><nav aria-label="移动产品导航"><a href="#workflow">付款案例</a><a href="#start">新建付款申请</a></nav></details>
       </div>
     </div>
   </header>
   <main id="main" tabindex="-1">
-    <section class="hero hero--split" data-enter aria-labelledby="hero-title">
-      <div class="wrap"><div class="hero-text hero-inner">
-        <div class="hero-copy">
-          <h1 id="hero-title">中小企业的<br><em>AI 付款审核</em></h1>
-          <p class="lead">员工提交费用凭证，财务逐行核对并反馈结果。付款审核可结合 AI 质检，追溯到合同、发票和验收原页。</p>
-          <nav id="workspaces" class="hero-actions" aria-label="选择工作台" tabindex="-1">
-            <a id="home-payment" class="button" href="/app#desk" data-workspace-entry="desk">财务审核</a>
-            <a id="home-reimbursements" class="button secondary" href="/app#reimbursements" data-workspace-entry="reimbursements">员工报销</a>
-            <a id="home-contracts" class="button secondary" href="/app#contracts" data-workspace-entry="contracts">法务合同</a>
-          </nav>
-          <p class="formats" aria-label="支持上传的资料格式">PDF（含扫描件） · 照片 · Word</p>
+    <section class="hero workspace-hero" data-enter aria-labelledby="hero-title">
+      <div class="wrap workspace-hero-inner">
+        <div class="hero-copy workspace-intro">
+          <h1 id="hero-title">中小企业的 <span>AI 付款审核</span></h1>
         </div>
-        <div class="specimen document-mat app-frame" data-ui="purchase-workpaper" data-visual id="sample" data-evidence-integrity="sha256-sSybT5S1wXZk033l0JrnkLgplwaNptT2h2DgG99lYn4=" role="region" aria-label="交互演示，切换文件核对证据">
+        <div id="workspaces" class="workspace-switcher" tabindex="-1">
+          <div class="workspace-tabs" role="tablist" aria-label="选择工作台">
+            <button type="button" role="tab" id="workspace-tab-payment" aria-selected="true" aria-controls="workspace-payment"><i class="ui-glyph ic-clipboard-check" aria-hidden="true"></i>财务审核</button>
+            <button type="button" role="tab" id="workspace-tab-reimbursements" aria-selected="false" aria-controls="workspace-reimbursements" tabindex="-1"><i class="ui-glyph ic-receipt" aria-hidden="true"></i>员工报销</button>
+            <button type="button" role="tab" id="workspace-tab-contracts" aria-selected="false" aria-controls="workspace-contracts" tabindex="-1"><i class="ui-glyph ic-journal-text" aria-hidden="true"></i>法务合同</button>
+          </div>
+          <div class="workspace-panel" id="workspace-payment" role="tabpanel" aria-labelledby="workspace-tab-payment">
+            <div class="workspace-copy">
+              <h2>逐行核对付款依据</h2>
+              <p>核对费用、收款分配与 AI 质检结果，从规则回到合同、发票或验收原页。</p>
+              <a id="home-payment" class="button workspace-enter" href="/app#desk" data-workspace-entry="desk">进入财务审核 <span aria-hidden="true">→</span></a>
+            </div>
+            <div class="workspace-visual" data-visual role="img" aria-label="付款审核界面示例。设备款为 4,000 元，安装费为 1,200 元。安装费票面金额需复核。">
+              <div class="workspace-preview app-frame">
+                <div class="workspace-preview-bar"><i class="ui-glyph ic-clipboard-check"></i><strong>付款审核</strong><span>界面示例</span></div>
+                <div class="workspace-preview-body">
+                  <div class="workspace-preview-heading"><strong>设备采购付款</strong><span class="preview-amount">¥5,200.00</span></div>
+                  <table class="preview-ledger">
+                    <thead><tr><th>费用</th><th>申请金额</th><th>质检结果</th></tr></thead>
+                    <tbody><tr><td>设备款</td><td>¥4,000.00</td><td>相符</td></tr>
+                      <tr class="preview-ledger-active"><td>安装费</td><td>¥1,200.00</td><td class="preview-attention">待复核</td></tr></tbody>
+                  </table>
+                  <div class="preview-finding"><i class="ui-glyph ic-file-earmark-text"></i><span>发票原文第 16 行</span><strong>票面 ¥900.00</strong></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="workspace-panel" id="workspace-reimbursements" role="tabpanel" aria-labelledby="workspace-tab-reimbursements" hidden>
+            <div class="workspace-copy">
+              <h2>提交报销，跟进进度</h2>
+              <p>上传发票和费用凭证，查看审核进度，在同一单据上补交材料。</p>
+              <a id="home-reimbursements" class="button workspace-enter" href="/app#reimbursements" data-workspace-entry="reimbursements">进入员工报销 <span aria-hidden="true">→</span></a>
+            </div>
+            <div class="workspace-visual" data-visual role="img" aria-label="员工报销界面示例。客户现场差旅申请 1,280 元，交通发票已上传，正在财务审核。">
+              <div class="workspace-preview app-frame">
+                <div class="workspace-preview-bar"><i class="ui-glyph ic-receipt"></i><strong>我的报销</strong><span>界面示例</span></div>
+                <div class="workspace-preview-body">
+                  <div class="workspace-preview-heading"><strong>客户现场差旅</strong><span class="preview-amount">¥1,280.00</span></div>
+                  <div class="preview-attachment"><i class="ui-glyph ic-file-earmark-text"></i><span>交通发票.pdf</span><small>已上传</small></div>
+                  <ol class="preview-steps"><li class="preview-step-done">已提交</li><li class="preview-step-current">财务审核</li><li>报销完成</li></ol>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="workspace-panel" id="workspace-contracts" role="tabpanel" aria-labelledby="workspace-tab-contracts" hidden>
+            <div class="workspace-copy">
+              <h2>登记合同，查阅原件</h2>
+              <p>按合同名称、编号或相对方查找记录，打开原件并查看审核意见。</p>
+              <a id="home-contracts" class="button workspace-enter" href="/app#contracts" data-workspace-entry="contracts">进入法务合同 <span aria-hidden="true">→</span></a>
+            </div>
+            <div class="workspace-visual" data-visual role="img" aria-label="法务合同界面示例。设备采购合同已登记，台账保留合同编号、相对方及原件。">
+              <div class="workspace-preview app-frame">
+                <div class="workspace-preview-bar"><i class="ui-glyph ic-journal-text"></i><strong>合同台账</strong><span>界面示例</span></div>
+                <div class="workspace-preview-body">
+                  <div class="workspace-preview-heading"><strong>设备采购合同</strong><span class="preview-registered">已登记</span></div>
+                  <div class="preview-contract">
+                    <div class="preview-contract-page">
+                      <img src="/assets/purchase-contract-thumb-112.webp" width="112" height="159" loading="lazy" alt="">
+                    </div>
+                    <dl><div><dt>合同编号</dt><dd>YL-LY-32EED203</dd></div><div><dt>相对方</dt><dd>云桥演练设备中心</dd></div>
+                      <div><dt>合同原件</dt><dd><i class="ui-glyph ic-paperclip"></i>采购合同.pdf</dd></div></dl>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="workspace-utilities">
+          <p class="formats" aria-label="支持上传的资料格式">PDF（含扫描件） · 照片 · Word</p>
+          <a class="workspace-example-link" href="#sample">查看付款案例 <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+    </section>
+    <section class="purchase-example" aria-label="采购付款案例">
+      <details class="wrap purchase-example-details">
+        <summary>采购付款案例</summary>
+        <div class="specimen document-mat app-frame" data-ui="purchase-workpaper" id="sample" data-evidence-integrity="sha256-sSybT5S1wXZk033l0JrnkLgplwaNptT2h2DgG99lYn4=" role="region" aria-label="交互演示，切换文件核对证据">
           <div class="specimen-head"><span class="folder-caption">采购付款依据</span><span class="sample-label">合成案例 · R8</span></div>
           <div class="file-tabs" role="tablist" aria-label="选择演练原件">
             <button type="button" id="tab-contract" role="tab" aria-selected="false" aria-controls="sheet-contract" tabindex="-1"><i class="ui-glyph ic-journal-text" aria-hidden="true"></i>采购合同</button>
@@ -87,7 +157,7 @@
           </div>
           <div class="evidence-paper" role="tabpanel" id="sheet-acceptance" aria-labelledby="tab-acceptance" tabindex="0">
             <div class="purchase-locator" data-document="acceptance">
-              <a class="purchase-original" href="/showcase/acceptance.pdf" target="_blank" rel="noopener" aria-label="看原页，验收报告"><span class="purchase-sheet"><img src="/assets/purchase-acceptance-thumb.webp" srcset="/assets/purchase-acceptance-thumb-112.webp 112w, /assets/purchase-acceptance-thumb-168.webp 168w, /assets/purchase-acceptance-thumb.webp 420w" sizes="(max-width:1023px) 52px, min(15vw, 217px)" width="420" height="595" alt=""><i hidden></i></span><span class="purchase-page-action">看原页 <i class="ui-glyph ic-arrows-angle-expand" aria-hidden="true"></i></span></a>
+              <a class="purchase-original" href="/showcase/acceptance.pdf" target="_blank" rel="noopener" aria-label="看原页，验收报告"><span class="purchase-sheet"><img src="/assets/purchase-acceptance-thumb.webp" srcset="/assets/purchase-acceptance-thumb-112.webp 112w, /assets/purchase-acceptance-thumb-168.webp 168w, /assets/purchase-acceptance-thumb.webp 420w" sizes="(max-width:1023px) 52px, min(15vw, 217px)" loading="lazy" width="420" height="595" alt=""><i hidden></i></span><span class="purchase-page-action">看原页 <i class="ui-glyph ic-arrows-angle-expand" aria-hidden="true"></i></span></a>
             </div>
             <div class="paper-sheet"><div class="compare-paper-title"><p class="paper-title">四门冷藏柜验收报告</p><button type="button" id="compare-sample" aria-haspopup="dialog" aria-controls="sample-compare" hidden><i class="ui-glyph ic-layout-sidebar-inset-reverse" aria-hidden="true"></i>原件对照</button></div>
             <p class="paper-id">YL-LY-32EED203 <span>· 第 1 页</span></p>
@@ -125,7 +195,7 @@
             <div class="evidence-note"><div><span class="finding-dot risk"></span>已付款，履约条件待核</div><a href="/showcase/transfer.pdf" target="_blank" rel="noopener">查看回单原件<span class="sr-only">，在新标签页打开 PDF</span></a><a class="phase-jump" href="#sample-phase-2">核对第二期付款条件 <span aria-hidden="true">→</span></a></div>
           </div>
         </div>
-      </div></div>
+      </details>
     </section>
     <section class="payments" id="payments" aria-labelledby="payments-title">
       <div class="wrap section-inner">

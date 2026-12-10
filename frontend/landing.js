@@ -100,6 +100,29 @@ if (!restoreWorkspaceLink()) {
     });
     return selectTab;
   }
+  const workspaceTabs = [...document.querySelectorAll('#workspaces [role="tab"]')];
+  const selectWorkspace = enableTabs(workspaceTabs);
+  const anchor = document.getElementById(new URLSearchParams(location.search).get('walkat'));
+  const selectedWorkspace = workspaceTabs.find(tab =>
+    tab === anchor || document.getElementById(tab.getAttribute('aria-controls')).contains(anchor));
+  if (selectedWorkspace) selectWorkspace(selectedWorkspace);
+
+  const example = document.querySelector('.purchase-example-details');
+  function revealExample() {
+    if (location.hash !== '#sample') return;
+    example.open = true;
+    document.getElementById('sample').scrollIntoView({block:'start'});
+  }
+  const exampleLink = document.querySelector('.workspace-example-link');
+  exampleLink.addEventListener('click', event => {
+    if (location.hash === '#sample' && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      revealExample();
+    }
+  });
+  window.addEventListener('hashchange', revealExample);
+  revealExample();
+
   enableTabs([...document.querySelectorAll('.file-tabs [role="tab"]')]);
   const scenes = document.querySelector('.scene-tabs');
   const sceneTabs = [...scenes.querySelectorAll('[role="tab"]')];
