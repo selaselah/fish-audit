@@ -26,6 +26,7 @@ from werkzeug.exceptions import HTTPException
 from config import (AUDITOR_MODEL, CaseError, DATA, FRONTEND, MAX_CASE_BYTES,
                     MAX_FILES, MAX_PAGES, MODEL, PAYMENT_EXTRA_FORMATS, PROFILE, PROFILES)
 from accounts_api import configure_access
+from avatars import register_avatars
 from company_roles import FINANCE, actor_for, local_finance_role
 from reimbursements import register_reimbursements
 from controls import CATALOG, VERSION
@@ -219,6 +220,7 @@ def create_app(store, worker):
     app.json.ensure_ascii = False
 
     directory = configure_access(app, store, json_body)
+    register_avatars(app, store, json_body)
     business = Blueprint("business", __name__)
 
     @business.url_value_preprocessor
@@ -391,14 +393,47 @@ def create_app(store, worker):
                     415: "请求格式不支持。", 405: "请求方法不支持。"}
         return jsonify(error=messages.get(error.code, "请求失败。")), error.code
 
+    PORTALS = {
+        "finance": ("Fish Audit · 财务审核端", "desk"),
+        "employee": ("Fish Audit · 员工申请端", "reimbursements"),
+        "legal": ("Fish Audit · 法务合同端", "contracts"),
+    }
+
+    def render_portal(portal):
+        title = PORTALS[portal][0]
+        html = (FRONTEND / "index.html").read_text(encoding="utf-8")
+        html = html.replace('<html lang="zh-CN" data-type="software">',
+                            f'<html lang="zh-CN" data-type="software" data-portal="{portal}">', 1)
+        html = html.replace("<title>审核工作台</title>", f"<title>{title}</title>", 1)
+        return html, 200, {"Content-Type": "text/html; charset=utf-8"}
+
     @app.get("/")
     def product_home():
         page = FRONTEND / "landing.html"
         workspace = request.args.get("workspace", "")
         if re.fullmatch(r"[a-f0-9]{32}", workspace):
             # Opening a workspace link in a new tab must work before the landing scripts have loaded.
-            return re.sub(r'href="/app#(desk|contracts|reimbursements)"', rf'href="/app#w/{workspace}/\1"', page.read_text(encoding="utf-8"))
+            text = page.read_text(encoding="utf-8")
+            text = re.sub(r'href="/app#(desk|contracts|reimbursements)"', rf'href="/app#w/{workspace}/\1"', text)
+            for portal, (_, default_page) in PORTALS.items():
+                text = text.replace(f'href="/{portal}"', f'href="/{portal}#w/{workspace}/{default_page}"')
+            return text
         return send_file(page)
+
+    @app.get("/finance")
+    @app.get("/finance/")
+    def finance_portal():
+        return render_portal("finance")
+
+    @app.get("/employee")
+    @app.get("/employee/")
+    def employee_portal():
+        return render_portal("employee")
+
+    @app.get("/legal")
+    @app.get("/legal/")
+    def legal_portal():
+        return render_portal("legal")
 
     @app.get("/app")
     def workspace():

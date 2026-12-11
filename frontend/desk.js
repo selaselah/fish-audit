@@ -193,8 +193,9 @@ const Desk = {
       time:key!=='time' && time==='created'?'created':''});
   },
   emptyMessage() {
-    return $('#case-search').value || $('#task-list-head [data-filtered="true"]')?'当前筛选条件下没有任务。':
-      $('#desk-object').value==='legacy'?'尚无历史资料底稿。':'尚未收到审核任务。';
+    if ($('#case-search').value || $('#task-list-head [data-filtered="true"]')) return '当前筛选条件下没有记录。';
+    if (Team.paymentEmployee()) return '还没有提交过付款申请，点击上方「新建付款申请」发起。';
+    return $('#desk-object').value==='legacy'?'尚无历史资料底稿。':'尚未收到审核任务。';
   },
   syncColumns(route) {
     if (route.toString()===this.routeKey) return;

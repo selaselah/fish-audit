@@ -39,7 +39,7 @@ const PaymentExpenses = (() => {
       PaymentApplication.period(start,end);
       const filled=Boolean(category.value || start.value || end.value);
       toggle.dataset.filled=String(filled);
-      toggle.title=[category.value,start.value || end.value?(start.value || '未填起日')+' 至 '+(end.value || '未填止日'):''].filter(Boolean).join(' · ') || '本行费用类别与服务期间（选填）';
+      toggle.title=[category.value,start.value || end.value?(start.value || '未填起日')+' 至 '+(end.value || '未填止日'):''].filter(Boolean).join(' · ') || '本行费用类别与服务期间';
     }
     fields.append(copy);fields.addEventListener('input',sync);
     expand(false);sync();
@@ -52,7 +52,7 @@ const PaymentExpenses = (() => {
     const list=box('expense-input-lines');
     function add(item={},focus=false) {
       const entry=box('expense-input-line');
-      for (const [key,label] of [['description','费用项目'],['amount','本次金额（元）'],['invoice_id','发票号码（选填）']]) {
+      for (const [key,label] of [['description','费用项目'],['amount','本次金额（元）'],['invoice_id','发票号码']]) {
         const field=el('label',label), input=el('input');
         input.dataset.expenseField=key;input.value=item[key] || '';
         input.maxLength=key==='amount'?16:120;input.required=key!=='invoice_id';

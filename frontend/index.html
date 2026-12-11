@@ -15,7 +15,6 @@
   <link rel="stylesheet" href="/assets/inspection-coverage.css">
   <link rel="stylesheet" href="/assets/entity-browser.css">
   <link rel="stylesheet" href="/assets/reinspection-trail.css">
-  <link rel="stylesheet" href="/assets/audit-navigation.css">
   <link rel="stylesheet" href="/assets/rule-catalog.css">
   <script src="/assets/expense-categories.js" defer></script>
   <script src="/assets/rule-catalog.js" defer></script>
@@ -126,8 +125,10 @@
   <script src="/assets/payment-rows.js" defer></script>
   <script src="/assets/attachment-preview.js" defer></script>
   <script src="/assets/payment-page-stream.js" defer></script>
+  <script src="/assets/payment-page-overlay.js" defer></script>
   <script src="/assets/payment-transcript.js" defer></script>
   <link rel="stylesheet" href="/assets/payment-transcript.css">
+  <script src="/assets/workpaper-tabs.js" defer></script>
   <script src="/assets/payment-attachment-layout.js" defer></script>
   <script src="/assets/payment-mail.js" defer></script>
   <script src="/assets/payment-mail-lines.js" defer></script>
@@ -152,6 +153,7 @@
   <script src="/assets/original-reader.js" defer></script>
   <link rel="stylesheet" href="/assets/execution-trace.css">
   <script src="/assets/execution-trace.js" defer></script>
+  <script src="/assets/ui-polish.js" defer></script>
   <link rel="stylesheet" href="/assets/contract-reviews.css">
   <script src="/assets/contract-reviews.js" defer></script>
   <link rel="stylesheet" href="/assets/reimbursements.css">
@@ -164,7 +166,8 @@
   <script src="/assets/claim-followup.js" defer></script>
   <script src="/assets/reimbursements.js" defer></script>
   <script src="/app.js" defer></script>
-  <script src="/assets/audit-navigation.js" defer></script>
+  <link rel="stylesheet" href="/assets/glass-theme.css">
+  <link rel="stylesheet" href="/assets/workpaper-tabs.css">
   <script type="module" src="/assets/walkthrough-entry.js"></script>
 </head>
 <body>
@@ -172,9 +175,25 @@
     <div class="wrap header-inner">
       <a class="skip" href="#content">跳到工作区</a>
       <a class="workspace-mark" id="workspace-home" href="/#workspaces" aria-label="返回 Fish Audit 首页，选择工作台" title="返回首页，选择工作台"><img src="/assets/fish-mark.png" width="36" height="36" alt=""></a>
+      <a class="portal-brand" id="portal-brand" href="#desk" hidden><strong id="portal-brand-name"></strong></a>
       <div class="desk-banner" id="desk-banner" tabindex="-1" hidden><h1>财务审核工作台</h1><span id="workspace-name"></span></div>
+      <nav class="payment-subnav top-nav" id="payment-subnav" aria-label="付款审核工具" hidden>
+        <a href="#desk" id="payment-ledger-link">审核台账</a>
+        <a href="#reimbursement-review" id="nav-reimbursement-review">报销审核</a>
+        <a href="#library" id="nav-library">证据检索</a>
+        <a href="#rules" id="nav-rules">规则</a>
+      </nav>
+      <nav class="payment-subnav top-nav" id="employee-subnav" aria-label="员工申请导航" hidden>
+        <a href="#reimbursements" id="emp-nav-reimbursements">我的报销</a>
+        <a href="#my-payments" id="emp-nav-payments">我的付款申请</a>
+        <a href="#apply" id="emp-nav-apply">新建付款申请</a>
+      </nav>
+      <nav class="payment-subnav top-nav" id="legal-subnav" aria-label="法务合同导航" hidden>
+        <a href="#contracts" id="legal-nav-contracts">合同台账</a>
+      </nav>
       <div class="paper-actions" id="case-actions" hidden>
-        <a class="back" id="case-back" href="#desk" aria-label="返回付款台账" title="返回付款台账"><i aria-hidden="true" class="ui-glyph ic-chevron-down"></i><span>返回</span></a>
+        <a class="back" id="case-back" href="#desk" aria-label="返回付款台账" title="返回付款台账"><i aria-hidden="true" class="ui-glyph ic-chevron-down"></i><span class="visually-hidden">返回</span></a>
+        <h1 id="case-title" class="bar-case-title" data-case-field="提单标题" tabindex="-1"></h1>
         <div id="report-tools" hidden>
           <nav class="tabs" aria-label="付款审核视图" id="tabs"></nav>
           <select id="paper-view" aria-label="付款审核视图"></select>
@@ -182,32 +201,61 @@
         <button id="payment-chat-open" type="button" aria-label="打开 AI 质检与审核对话" aria-haspopup="dialog" aria-controls="payment-chat-drawer" hidden>AI 质检</button>
       </div>
       <nav class="primary-nav" id="workspace-nav" aria-label="工作区操作" hidden>
-        <a href="#apply" id="nav-apply" hidden>业务提单</a>
+        <a href="#apply" id="nav-apply" hidden>新建付款申请</a>
         <a href="#team" id="nav-team" hidden>企业成员</a>
       </nav>
       <div class="rail-footer">
         <span id="company-persona" class="company-persona" hidden></span>
-        <button type="button" id="quick-open" aria-label="查找操作" aria-haspopup="dialog" aria-controls="quick-dialog" aria-keyshortcuts="Control+k Meta+k"><i aria-hidden="true" class="ui-glyph ic-search"></i><span>查找操作</span><kbd aria-hidden="true">⌘ K</kbd></button>
         <span class="connection" id="connection" role="status" hidden></span>
-        <a class="account-link" id="nav-account" href="#account">员工登录</a>
+        <a class="account-link" id="nav-account" href="#account">登录</a>
+        <details class="user-menu" id="user-menu" hidden>
+          <summary class="user-menu-trigger" id="user-menu-trigger" aria-haspopup="menu">
+            <span class="user-name" id="user-name"></span>
+            <span class="user-avatar" id="user-avatar" aria-hidden="true"></span>
+            <svg class="user-caret" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </summary>
+          <div class="user-menu-panel" role="menu" aria-label="用户菜单">
+            <div class="user-menu-head">
+              <span class="user-avatar lg" id="user-menu-avatar" aria-hidden="true"></span>
+              <div class="user-menu-meta">
+                <div class="user-menu-name-row"><strong id="user-menu-fullname"></strong><span class="user-menu-role" id="user-menu-role"></span></div>
+                <span class="user-menu-sub" id="user-menu-email"></span>
+              </div>
+            </div>
+            <div class="user-menu-group">
+              <a href="#account" role="menuitem" id="menu-profile">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                <span>个人资料</span>
+              </a>
+              <a href="#account?tab=security" role="menuitem" id="menu-security">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                <span>账号与安全</span>
+              </a>
+              <a href="#account?tab=permissions" role="menuitem" id="menu-permissions">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+                <span>权限与偏好</span>
+              </a>
+            </div>
+            <div class="user-menu-divider" role="separator"></div>
+            <div class="user-menu-group">
+              <button type="button" role="menuitem" id="menu-logout" class="user-menu-danger">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                <span>退出登录</span>
+              </button>
+            </div>
+          </div>
+        </details>
       </div>
     </div>
   </header>
   <main class="wrap" id="content" tabindex="-1">
-    <nav class="payment-subnav" id="payment-subnav" aria-label="付款审核工具" hidden>
-      <a href="#desk" id="payment-ledger-link">审核台账</a>
-      <a href="#reimbursement-review" id="nav-reimbursement-review">报销审核</a>
-      <a href="#library" id="nav-library">证据检索</a>
-      <a href="#rules" id="nav-rules">规则</a>
-    </nav>
     <section id="account" hidden>
       <div class="heading"><h1 id="account-title">企业工作区</h1></div>
       <div id="account-panel"></div>
     </section>
-    <section id="team" hidden><div class="heading"><h1>企业成员</h1></div><div id="team-panel"></div></section>
+    <section id="team" hidden><h1 class="visually-hidden">企业成员</h1><div id="team-panel"></div></section>
     <section id="apply" aria-labelledby="apply-title" hidden>
-      <a class="back" href="#desk">返回任务台账</a>
-      <div class="heading"><h1 id="apply-title">新建付款申请</h1></div>
+      <h1 id="apply-title" class="visually-hidden">新建付款申请</h1>
     </section>
     <section id="desk" hidden>
       <section class="board" aria-labelledby="queue-title">
@@ -223,6 +271,7 @@
           </nav>
           <div class="visually-hidden"><h2 id="queue-title">任务台账</h2><span id="queue-count"></span></div>
           <div class="desk-actions"><label class="search-field"><i aria-hidden="true" class="ui-glyph ic-search"></i><span class="visually-hidden">搜索任务、提交人或编号</span><input type="search" id="case-search" maxlength="100" placeholder="搜索任务、提交人或编号" aria-keyshortcuts="/"><kbd aria-hidden="true">/</kbd></label>
+            <a id="desk-new-payment" class="button primary" href="#employee/apply" hidden><i class="ui-glyph ic-plus-lg" aria-hidden="true"></i>新建付款申请</a>
           </div>
         </div>
         <div id="task-list-head" class="ledger-header ledger-row" role="group" aria-label="任务列，排序与筛选" tabindex="-1">
@@ -265,7 +314,7 @@
       </section>
     </section>
     <section id="library" hidden>
-      <div class="heading"><div><p class="eyebrow" id="library-scope"></p><h1>证据检索</h1></div></div>
+      <h1 class="visually-hidden">证据检索</h1>
       <div class="board">
         <form id="library-form" class="library-form">
           <label>原文、票号或字段<input id="library-query" type="search" maxlength="120" placeholder="例如 采购方、合同号或票面金额"></label>
@@ -275,15 +324,17 @@
         <div id="library-results" aria-live="polite"></div><div class="pager" id="library-pager"></div>
       </div>
     </section>
-    <section id="rules" hidden><a class="back" href="#desk">返回工作台</a><div class="heading"><div><h1>规则</h1></div></div><div id="catalog"></div></section>
+    <section id="rules" hidden><h1 class="visually-hidden">规则</h1><div id="catalog"></div></section>
     <section id="case" hidden>
       <div id="case-paper">
-      <div class="heading"><h1 id="case-title" data-case-field="提单标题" tabindex="-1"></h1><span id="case-status"></span></div>
-      <dl id="case-basics" aria-label="提单信息">
-        <div id="case-submitter-field" data-case-field="提单人"><dt>提单人</dt><dd id="case-submitter"></dd></div>
-        <div id="case-department-field" data-case-field="提单部门"><dt>提单部门</dt><dd id="case-department"></dd></div>
-        <div id="case-arrival-field" data-case-field="流程到达日期"><dt>流程到达日期</dt><dd><time id="case-arrival" title="资料首次进入本系统的北京时间"></time></dd></div>
-      </dl>
+      <div class="heading">
+        <dl id="case-basics" aria-label="提单信息">
+          <div id="case-submitter-field" data-case-field="提单人"><dt>提单人</dt><dd id="case-submitter"></dd></div>
+          <div id="case-department-field" data-case-field="提单部门"><dt>提单部门</dt><dd id="case-department"></dd></div>
+          <div id="case-arrival-field" data-case-field="流程到达日期"><dt>流程到达日期</dt><dd><time id="case-arrival" title="资料首次进入本系统的北京时间"></time></dd></div>
+        </dl>
+        <span id="case-status"></span>
+      </div>
       <dl id="payment-request-summary" aria-label="整笔付款申请" tabindex="-1" hidden>
         <div><dt>付款单类型</dt><dd id="payment-request-type"></dd></div>
         <div id="payment-payer-field" data-case-field="付款主体"><dt>付款主体</dt><dd id="payment-request-payer"></dd></div>
@@ -323,9 +374,9 @@
             <div><h2 id="payment-chat-title">付款审核助手</h2><p id="chat-scope"></p></div>
             <button type="button" id="chat-dismiss" class="icon-button" aria-label="关闭付款审核助手"><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button>
           </header>
-          <div class="chat-views" role="group" aria-label="付款审核助手视图">
+          <div class="chat-views workpaper-tabs" role="group" aria-label="付款审核助手视图">
             <button type="button" id="chat-inspect-view" aria-controls="chat-inspection" aria-pressed="true">质检结果</button>
-            <button type="button" id="chat-history-view" aria-controls="chat-history" aria-pressed="false">审核对话</button>
+            <button type="button" id="chat-history-view" aria-controls="chat-history" aria-pressed="false" tabindex="-1">审核对话</button>
           </div>
           <div class="chat-scroll" role="region" aria-label="审核对话" tabindex="0">
             <div id="chat-inspection"></div>
@@ -348,13 +399,13 @@
     </section>
     <section id="reimbursements" aria-label="报销单据" hidden></section>
     <section id="contracts" hidden>
-      <div class="heading"><div><p class="eyebrow" id="contract-workspace"></p><h1>合同审核</h1></div>
-        <button id="contract-new" class="primary" type="button"><i class="ui-glyph ic-plus-lg" aria-hidden="true"></i> 登记合同</button></div>
+      <h1 class="visually-hidden">合同审核</h1>
       <div class="panel contract-ledger">
         <form id="contract-search" class="contract-toolbar">
           <label>查找合同<input id="contract-query" type="search" maxlength="100" placeholder="合同名称、编号或相对方"></label>
           <label>审核状态<select id="contract-status-filter"><option value="all">全部</option><option value="pending">待人工审核</option><option value="approve">已通过</option><option value="return">已退回</option></select></label>
           <button>查询</button>
+          <button id="contract-new" class="primary" type="button"><i class="ui-glyph ic-plus-lg" aria-hidden="true"></i> 登记合同</button>
         </form>
         <div id="contract-list" aria-live="polite"></div><nav id="contract-pages-nav" class="pager" aria-label="合同台账翻页"></nav>
       </div>
@@ -365,7 +416,7 @@
     </section>
     <p id="network-error" role="alert" hidden></p>
   </main>
-  <dialog id="payment-chat-drawer" aria-labelledby="payment-chat-title" closedby="any"></dialog>
+  <dialog id="payment-chat-drawer" aria-labelledby="payment-chat-title"></dialog>
   <dialog id="payment-mail-dialog" aria-labelledby="payment-mail-name">
     <header class="dialog-head"><h2 id="payment-mail-name">原始邮件</h2><div data-modal-tools-host></div>
       <button type="button" class="icon-button" data-close aria-label="关闭原始邮件"><i class="ui-glyph ic-x-lg" aria-hidden="true"></i></button></header>
@@ -381,15 +432,6 @@
       <button type="button" class="icon-button" data-close aria-label="关闭资料处理记录" autofocus><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button></header>
     <div class="checkpoint-body"><p id="checkpoint-totals"></p><div id="checkpoint-files"></div></div>
   </dialog>
-  <dialog id="quick-dialog" aria-labelledby="quick-title">
-    <h2 class="visually-hidden" id="quick-title">查找操作</h2>
-    <div class="quick-input"><i class="ui-glyph ic-search" aria-hidden="true"></i>
-      <input id="quick-query" type="text" role="combobox" aria-label="搜索可用操作、发现或原件" aria-controls="quick-results" aria-expanded="true" aria-autocomplete="list" placeholder="查找操作、审核发现或原件" autocomplete="off" maxlength="120" autofocus>
-      <button type="button" id="quick-close" aria-label="关闭查找"><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button></div>
-    <div id="quick-results" role="listbox" aria-label="可定位的项目"></div>
-    <p id="quick-empty" hidden>没有匹配项</p><output id="quick-count" class="visually-hidden"></output>
-    <footer class="quick-footer"><span id="quick-scope"></span><span aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> 选择 <kbd>↵</kbd> 打开</span></footer>
-  </dialog>
   <dialog id="case-preview" aria-labelledby="preview-title">
     <div class="preview-head"><span><i aria-hidden="true" class="ui-glyph ic-layout-sidebar-inset-reverse"></i> 任务速览</span><div class="preview-pager" id="preview-pager" role="group" aria-label="当前队列的任务" hidden>
       <button type="button" id="preview-prev" aria-label="上一项任务" title="上一项任务（Alt + ↑）" aria-keyshortcuts="Alt+ArrowUp"><i aria-hidden="true" class="ui-glyph ic-chevron-down"></i></button>
@@ -404,11 +446,38 @@
       <div class="dialog-head"><h2 id="contract-upload-title">登记合同</h2>
         <button class="icon-button" type="button" data-close aria-label="关闭合同登记"><i aria-hidden="true" class="ui-glyph ic-x-lg"></i></button></div>
       <label>合同名称<input name="title" maxlength="100" required></label>
-      <div class="contract-fields"><label>相对方（选填）<input name="counterparty" maxlength="120"></label><label>合同编号（选填）<input name="reference" maxlength="100"></label></div>
+      <div class="contract-fields"><label>相对方<input name="counterparty" maxlength="120"></label><label>合同编号<input name="reference" maxlength="100"></label></div>
       <label>登记人<input name="submitter_name" maxlength="50" required></label>
-      <label>合同原件及附件<input type="file" name="files" multiple required accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.tif,.tiff,.heic,.heif"></label>
-      <small>PDF、Word 或图片，单份最多 16 MiB。</small>
-      <p id="contract-create-error" role="alert"></p><button class="primary" type="submit">登记并默认通过</button>
+      <div class="contract-doc-heading">
+        <strong id="contract-file-label" class="req-label">合同原件及附件</strong>
+        <div class="info-tip-row">
+          <details class="info-tip" id="contract-formats-tip">
+            <summary class="info-tip-trigger"><span>支持文件</span><span class="info-tip-icon" aria-hidden="true">i</span></summary>
+            <div class="info-tip-card" role="region" aria-label="支持的文件类型与扩展名">
+              <p class="info-tip-title">支持的文件类型与扩展名</p>
+              <div data-format-preset="standard"></div>
+            </div>
+          </details>
+          <details class="info-tip" id="contract-limits-tip">
+            <summary class="info-tip-trigger"><span>大小与份数</span><span class="info-tip-icon" aria-hidden="true">i</span></summary>
+            <div class="info-tip-card" role="region" aria-label="文件大小与份数要求">
+              <p class="info-tip-title">上传限制</p>
+              <dl class="info-tip-list info-tip-specs">
+                <div><dt>单份大小</dt><dd>不超过 16 MiB</dd></div>
+                <div><dt>单次份数</dt><dd>最多 12 份</dd></div>
+                <div><dt>整套合计</dt><dd>不超过 48 MiB</dd></div>
+              </dl>
+            </div>
+          </details>
+        </div>
+      </div>
+      <label class="upload-zone compact" id="contract-upload-zone">
+        <i class="ui-glyph ic-paperclip" aria-hidden="true"></i>
+        <span><strong>选择合同文件</strong><span class="upload-drop-hint">或拖入这里</span></span>
+        <input type="file" name="files" aria-labelledby="contract-file-label" multiple required accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.tif,.tiff,.heic,.heif">
+      </label>
+      <div id="contract-chosen-files" class="upload-zone-files" aria-live="polite"></div>
+      <p id="contract-create-error" role="alert"></p><button class="primary" type="submit">登记合同</button>
     </form>
   </dialog>
   <dialog id="upload-dialog" aria-labelledby="upload-heading">
@@ -425,7 +494,7 @@
       <fieldset id="payment-entry"><legend>本次付款</legend>
         <div class="request-pair payment-request-overview"><label>付款主体<input id="payment-payer" maxlength="120" required></label>
           <label>申请总额（人民币元）<input id="payment-total" inputmode="decimal" required></label>
-          <label>计划付款日（选填）<input data-application="planned_on" type="date"></label></div>
+          <label>计划付款日<input data-application="planned_on" type="date"></label></div>
         <div class="batch-entry-choice"><label>填报方式<select id="payment-entry-mode"><option value="expenses">按费用填报</option><option value="recipients">按收款明细填报</option></select></label>
           <output id="payment-entry-type" aria-label="付款单类型" aria-live="polite">通用付款</output></div>
         <fieldset id="batch-entry" aria-label="按费用分配付款">
@@ -435,15 +504,15 @@
         <fieldset id="recipient-entry" aria-label="按收款明细填报" hidden disabled>
         <div class="payment-table-scroll entry-lines" tabindex="0" role="region" aria-label="填报收款行，可横向滚动">
           <table class="payment-grid" aria-label="填报收款明细">
-            <thead><tr><th scope="col">行</th><th scope="col">收款人全称</th><th scope="col">本次金额（元）</th>
-              <th scope="col">收款账号（选填）</th><th scope="col">合同编号（选填）</th><th scope="col">操作</th></tr></thead>
+            <thead><tr><th scope="col">行</th><th scope="col" class="req-label">收款人全称</th><th scope="col" class="req-label">本次金额（元）</th>
+              <th scope="col">收款账号</th><th scope="col">合同编号</th><th scope="col">操作</th></tr></thead>
             <tbody id="payment-rows"></tbody>
           </table>
         </div>
         <div class="payment-form-foot"><button type="button" id="add-payee">＋ 添加收款人</button><output id="payment-balance" aria-live="polite"></output></div>
         <details id="payment-expense-entry"><summary>分项填报费用 <small id="expense-entry-count"></small></summary><div id="expense-editors"></div></details>
         </fieldset>
-        <details id="application-details"><summary>补充申请信息（选填）</summary>
+        <details id="application-details"><summary>补充申请信息</summary>
           <label>付款事由<input data-application="purpose" maxlength="120"></label>
           <div class="request-pair">
             <label>费用类别<input data-application="category" maxlength="120"></label>
@@ -461,14 +530,38 @@
         <div id="return-expense" hidden></div>
         <fieldset id="retain-files"><legend>沿用前案原件</legend></fieldset>
         <p class="muted">如需替换某份资料，请取消勾选旧件，再添加新版。</p>
-        <label>补件说明（选填）<textarea id="supplement-note" maxlength="2000" rows="2"></textarea></label>
+        <label>补件说明<textarea id="supplement-note" maxlength="2000" rows="2"></textarea></label>
       </div>
-      <div class="intake-doc-heading"><strong id="upload-file-label">待审资料</strong><details class="intake-requirements"><summary>资料要求</summary><p id="profile-note">核对合同签署、交付验收与付款约定，并勾稽发票及全额结算资料。</p><p>单份不超过 16 MiB，整案最多 12 份、48 MiB、60 页。</p></details></div>
-      <label class="upload-zone"><i class="ui-glyph ic-paperclip" aria-hidden="true"></i><span><strong>选择文件</strong><span id="drop-hint" hidden>或拖入这里</span></span><small id="payment-file-types">PDF、Word、Excel（.xlsx）、图片或 EML 邮件</small><input id="upload-files" type="file" aria-labelledby="upload-file-label" multiple accept=".xlsx,.eml,.pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.tif,.tiff,.heic,.heif" required></label>
+      <div class="intake-doc-heading">
+        <strong id="upload-file-label" class="req-label">待审资料</strong>
+        <div class="info-tip-row">
+          <details class="info-tip" id="payment-formats-tip">
+            <summary class="info-tip-trigger"><span>支持文件</span><span class="info-tip-icon" aria-hidden="true">i</span></summary>
+            <div class="info-tip-card" role="region" aria-label="支持的文件类型与扩展名">
+              <p class="info-tip-title">支持的文件类型与扩展名</p>
+              <div id="payment-file-types" data-format-preset="payment"></div>
+            </div>
+          </details>
+          <details class="info-tip intake-requirements" id="payment-limits-tip">
+            <summary class="info-tip-trigger"><span>大小与页数</span><span class="info-tip-icon" aria-hidden="true">i</span></summary>
+            <div class="info-tip-card" role="region" aria-label="文件大小与页数要求">
+              <p class="info-tip-title">上传限制与资料要求</p>
+              <dl class="info-tip-list info-tip-specs">
+                <div><dt>单份大小</dt><dd>不超过 16 MiB</dd></div>
+                <div><dt>整案份数</dt><dd>最多 12 份</dd></div>
+                <div><dt>整案合计</dt><dd>不超过 48 MiB</dd></div>
+                <div><dt>总页数</dt><dd>最多 60 页</dd></div>
+              </dl>
+              <p id="profile-note" class="info-tip-note">核对合同签署、交付验收与付款约定，并勾稽发票及全额结算资料。</p>
+            </div>
+          </details>
+        </div>
+      </div>
+      <label class="upload-zone"><i class="ui-glyph ic-paperclip" aria-hidden="true"></i><span><strong>选择文件</strong><span id="drop-hint" hidden>或拖入这里</span></span><input id="upload-files" type="file" aria-labelledby="upload-file-label" multiple accept=".xlsx,.eml,.pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.tif,.tiff,.heic,.heif" required></label>
       <div class="intake-capacity" id="intake-capacity" hidden><output id="intake-count"></output><span id="intake-size"></span><progress max="12" value="0" aria-label="整案文件份数"></progress></div>
       <ul id="chosen-files" aria-label="已选资料" aria-live="polite"></ul>
       <details id="attachment-use-editor" hidden>
-        <summary>标注附件用途 <small id="attachment-use-count">选填</small></summary>
+        <summary>标注附件用途 <small id="attachment-use-count"></small></summary>
         <div class="attachment-use-fields">
           <label>选择附件<select id="attachment-use-file"></select></label>
           <label>申报用途<select id="attachment-use-kind"><option value="">未标注</option></select></label>
@@ -553,10 +646,13 @@
   <details class="page-tools" id="page-tools" hidden>
     <summary id="page-tools-toggle" aria-label="页面工具" title="页面工具"><span aria-hidden="true">•••</span></summary>
     <div class="page-tools-list">
-      <div id="desk-debug" hidden><label for="debug-persona">本机调试身份</label><select id="debug-persona">
+      <div id="desk-debug" hidden>
+        <label class="debug-toggle"><input type="checkbox" id="debug-auto-login" checked><span>子站默认登录对应用户</span></label>
+        <label for="debug-persona">本机调试身份</label><select id="debug-persona">
         <option value="employee">林悦 · 员工</option><option value="auditor">陈珂 · 财务</option>
         <option value="admin">陆宁 · 财务负责人</option><option value="legal">许衡 · 法务</option></select>
-        <a id="new-case" href="#apply"><i class="ui-glyph ic-plus-lg" aria-hidden="true"></i>模拟新建付款申请</a></div>
+        <a id="new-case" href="/employee#apply"><i class="ui-glyph ic-plus-lg" aria-hidden="true"></i>模拟新建付款申请</a>
+        <a id="portal-gateway-link" href="/"><i class="ui-glyph ic-layers" aria-hidden="true"></i>返回三端门户</a></div>
       <div id="page-tools-feedback"></div>
     </div>
   </details>

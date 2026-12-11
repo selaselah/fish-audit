@@ -125,13 +125,18 @@ const Reimbursements = (() => {
     const data=await api(apiBase(r)+'?'+params);
     if (epoch!==state.epoch) return;
     const mine=r.portal==='mine', heading=mine?'我的报销':'报销审核';
-    const create=mine?link('新建报销单',href(r,'/new'),'button primary'):null;
-    if(create) create.id='new-claim';
-    const head=sectionTitle(heading,create);
+    let claimCreate=null;
+    if (mine) {
+      claimCreate=link('新建报销单',href(r,'/new'),'button primary claim-create-btn');
+      claimCreate.id='new-claim';
+      claimCreate.prepend(glyph('plus-lg'));
+    }
+    const head=el('h1',heading,'visually-hidden');
     const page=$('#reimbursements'), status=params.get('stage') || 'all';
     const tabs=el('nav','','claim-filters');tabs.setAttribute('aria-label','按报销状态筛选');
     for (const [value,name] of Object.entries({all:'全部',...stages})) {
       const a=link(name,withQuery(r,params,{stage:value==='all'?'':value,page:''}));
+      a.dataset.stage=value;
       const count=value==='all'?Object.values(data.counts).reduce((sum,n)=>sum+n,0):data.counts[value] || 0;
       a.append(el('span',String(count))); if (value===status) a.setAttribute('aria-current','page');tabs.append(a);
     }
@@ -163,7 +168,8 @@ const Reimbursements = (() => {
           badge(c.stage),el('time',time(c.updated),'claim-updated'));rows.append(a);
       }
     }
-    card.append(box('claim-toolbar',tabs,search),rows);
+    const toolbarRight=claimCreate?box('claim-toolbar-end',search,claimCreate):search;
+    card.append(box('claim-toolbar',tabs,toolbarRight),rows);
     const pager=el('nav','','pager');
     if (data.pages>1) {
       if (data.page>1) pager.append(link('上一页',withQuery(r,params,{page:data.page-1}),'button'));
@@ -172,7 +178,6 @@ const Reimbursements = (() => {
     }
     const showPayments=data.payment_returns && (data.payment_returns.total || data.payment_supplements.total || params.has('return_view'));
     page.replaceChildren(head,...(showPayments?[paymentReturns(r,params,data)]:[]),card,pager);
-    if (mine) page.append(link('查看我提交的付款申请',Team.hash('my-payments'),'claim-secondary-link'));
   }
   function editor(r,data,identity,epoch) {
     const host=$('#reimbursements'),back=link('返回'+(data?'报销详情':'我的报销'),href(r,data?'/'+data.id:''),'claim-back');
@@ -267,12 +272,12 @@ const Reimbursements = (() => {
       lines.push(line);pick(line);amount.addEventListener('input',updateTotal);
       const subject=previous && previous===originalRow?'费用项目 · 待补件':'费用项目';
       if(previous) row.dataset.previousLine=String(previous);
-      row.append(index,field(subject,description),field('发生日期',spent),field('金额（元）',amount),box('claim-source-control',el('span','所据凭证'),pickBox),remove);
+      row.append(index,field(subject,description),field('发生日期',spent),field('金额（元）',amount),box('claim-source-control',el('span','所据凭证','req-label'),pickBox),remove);
       table.append(row);retitle();return description;
     }
     const error=el('p','','claim-error');error.setAttribute('role','alert');
-    function addFiles(input,line) {
-      const newFiles=[...input.files];input.value='';
+    function addFileList(newFiles,line) {
+      if (!newFiles.length) return;
       const proposed=[...uploads.map(d=>d.file),...newFiles];
       const message=line?attachStatus:error;
       if (proposed.length>12 || proposed.some(f=>!f.size || f.size>16*1024**2) || proposed.reduce((sum,f)=>sum+f.size,0)>48*1024**2) {
@@ -283,14 +288,35 @@ const Reimbursements = (() => {
       if(line) added.forEach(doc=>line.selected.add(doc.key));
       error.textContent='';uploads.push(...added);dirty();showFiles();
     }
+    function addFiles(input,line) {
+      const newFiles=[...input.files];input.value='';
+      addFileList(newFiles,line);
+    }
     files.onchange=()=>addFiles(files);
     targetedFiles.onchange=()=>{const row=lines.find(l=>l.previous===originalRow);if(row) addFiles(targetedFiles,row);};
+    const claimZone=el('label','','upload-zone compact');
+    const clip=el('i','','ui-glyph ic-paperclip');clip.setAttribute('aria-hidden','true');
+    const prompt=el('span');prompt.append(el('strong','选择凭证文件'),el('span','或拖入这里','upload-drop-hint'));
+    claimZone.append(clip,prompt,files);
+    claimZone.addEventListener('dragover',event=>{event.preventDefault();claimZone.classList.add('drag-over');});
+    claimZone.addEventListener('dragleave',()=>claimZone.classList.remove('drag-over'));
+    claimZone.addEventListener('drop',event=>{
+      event.preventDefault();claimZone.classList.remove('drag-over');
+      addFileList([...(event.dataTransfer?.files || [])]);
+    });
+    const claimTips=box('info-tip-row');
+    if (window.InfoTip) {
+      claimTips.append(
+        window.InfoTip.create({label:'支持文件',title:'支持的文件类型与扩展名',preset:'reimbursement'}),
+        window.InfoTip.create({label:'大小与份数',title:'上传限制',specs:[['单份大小','不超过 16 MiB'],['单次份数','最多 12 份'],['整单合计','不超过 48 MiB'],['单行关联','最多 12 份凭证']]})
+      );
+    }
     const submit=el('button',data?'提交补件':'提交报销','primary');submit.type='submit';
     const plus=action('添加费用行',()=>{if(lines.length<100) addLine().focus();dirty();},'button');
     form.append(box('claim-form-top',field('报销事由',title),field('提单部门',dept)),box('claim-form-section',
-      el('h2','费用凭证'),field('添加照片、PDF、Word、Excel、PowerPoint、邮件或 ZIP',files),fileList),
+      box('claim-doc-heading',el('h2','费用凭证','req-label'),claimTips),claimZone,fileList),
       box('claim-form-section',box('panel-head',el('h2','费用明细'),plus),table));
-    if (data) form.append(field('补充说明（选填）',note));
+    if (data) form.append(field('补充说明',note));
     form.append(error,box('claim-form-foot',total,submit));form.addEventListener('input',dirty);
     showFiles();(data?.lines || [{}]).forEach((item,i)=>addLine(item,data?i+1:null));
     form.onsubmit=async event=>{
@@ -552,11 +578,35 @@ const Reimbursements = (() => {
 
 document.addEventListener('DOMContentLoaded',()=>{
   const select=document.getElementById('debug-persona');
+  const autoBox=document.getElementById('debug-auto-login');
+  if (autoBox) {
+    autoBox.addEventListener('change',async()=>{
+      const enabled=autoBox.checked;
+      Team.saveDebugConfig({autoLogin:enabled});
+      Team.setLocalSignedOut(!enabled);
+      document.getElementById('page-tools').open=false;
+      const home='#'+(Team.portal()?Team.portalConfig[Team.portal()].home:Team.defaultPage(select?.value || 'auditor'));
+      const target=enabled?(Team.route().page==='account'?home:location.hash || home):'#account';
+      if (location.hash===target) await refresh(); else location.hash=target;
+    });
+  }
   select.addEventListener('change',async()=>{
     const role=select.value;select.disabled=true;
     try {
       const finance=['admin','auditor'].includes(role);
-      if(finance) {await post('/api/local/review-identity',{role});await Team.load();}
+      if(finance) {
+        Team.saveDebugConfig({financeRole:role,autoLogin:true});
+        await post('/api/local/review-identity',{role});await Team.load();
+      } else {
+        Team.saveDebugConfig({autoLogin:true});
+      }
+      Team.setLocalSignedOut(false);
+      const targetPortal=role==='employee'?'employee':role==='legal'?'legal':'finance';
+      try { sessionStorage.removeItem('fish-audit-local-signed-out:'+targetPortal); } catch {}
+      if (Team.portal() && Team.portal()!==targetPortal) {
+        location.assign('/'+targetPortal);
+        return;
+      }
       const current=Team.route().page;
       const page=finance && /^(desk|case\/|rules|library|reimbursement-review)/.test(current)?current:Team.defaultPage(role);
       const next='#'+page+(page===current && Team.route().params.size?'?'+Team.route().params:'');

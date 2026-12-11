@@ -7,16 +7,16 @@
   const records=dialog.querySelector('.sample-records');
   const describe = r => ({...r.dataset, label:r.querySelector('span').textContent, value:r.querySelector('strong').textContent});
   const samples = {
-    acceptance:{title:'验收报告',version:'合成采购 · R8',image:'/assets/showcase-acceptance-page.png',pdf:'/showcase/acceptance.pdf',lines:rows.map(describe)},
-    signing:{title:'采购合同',version:'合成采购 · R9',image:'/assets/showcase-signing-page.jpg',pdf:'/showcase/signing-contract.pdf',
+    acceptance:{title:'验收报告',image:'/assets/showcase-acceptance-page.png',pdf:'/showcase/acceptance.pdf',lines:rows.map(describe)},
+    signing:{title:'采购合同',image:'/assets/showcase-signing-page.jpg',pdf:'/showcase/signing-contract.pdf',
       lines:[...document.querySelectorAll('#signing-company [data-ref]')].map(describe)},
-    word:{title:'演练采购合同',version:'合成采购 · R6',image:'/assets/showcase-word-signing-page.jpg',original:'/showcase/signing-text.docx',
+    word:{title:'采购合同',image:'/assets/showcase-word-signing-page.jpg',original:'/showcase/signing-text.docx',
       lines:[...document.querySelectorAll('#signing-word .public-signing-lines [data-ref]')].map(describe)},
-    calendar:{title:'采购合同',version:'合成采购 · R6',image:'/assets/showcase-calendar-page.jpg',pdf:'/showcase/calendar-contract.pdf',
+    calendar:{title:'采购合同',image:'/assets/showcase-calendar-page.jpg',pdf:'/showcase/calendar-contract.pdf',
       lines:[...document.querySelectorAll('#signing-calendar .public-calendar-dates [data-ref], #signing-calendar .public-signing-lines [data-ref]')].map(describe)}
   };
   const standard=document.querySelector('#sample-compare figure[data-fact="d02/p1/f13"]');
-  samples.standard={title:'采购合同',version:'合成采购 · R8',image:standard.dataset.image,pdf:'/showcase/contract.pdf',
+  samples.standard={title:'采购合同',image:standard.dataset.image,pdf:'/showcase/contract.pdf',
     lines:[{ref:standard.dataset.fact,line:'14',rect:standard.dataset.rect,label:'约定验收标准',value:'柜温不高于4℃'}]};
   const strips=[...document.querySelectorAll('.temperature-line')];
   const widest=Math.max(...strips.map(strip=>Number(strip.getAttribute('width'))));
@@ -39,7 +39,7 @@
   let opener, row=rows.find(r=>r.getAttribute('aria-pressed')==='true'), mode='line';
   function draw() {
     pageView=null;
-    pickHint.hidden=true;
+    if (pickHint) pickHint.hidden=true;
     if (!dialog.open || !page?.naturalWidth) { updateHover(); return; }
     if (sample.media==='image' && !rectangles.size && scanController) {
       scanController.show(page);
@@ -73,7 +73,7 @@
           context.strokeRect(x+l*pageView.width,y+t*pageView.height,(r-l)*pageView.width,(b-t)*pageView.height);
       }
       context.setLineDash([]);
-      pickHint.hidden=rectangles.size===0;
+      if (pickHint) pickHint.hidden=rectangles.size===0;
     }
     context.fillStyle='rgba(255,196,49,.25)'; context.strokeStyle='#935d10'; context.lineWidth=1.5;
     for (const [l,t,r,b] of spans) {
@@ -138,13 +138,14 @@
   function load(next,loadPage) {
     sample=next; pointer=null; scanController?.reset(); updateHover();
     dialog.querySelector('h2').textContent=sample.title;
-    dialog.querySelector('.sample-review-head span').textContent=sample.version;
+    const versionBadge=dialog.querySelector('.sample-review-head span');
+    if (versionBadge) versionBadge.hidden=true;
     dialog.querySelector('form button').setAttribute('aria-label','关闭'+sample.title);
     records.setAttribute('aria-label','选择'+sample.title+'原行');
     const original=records.querySelector('a');
     original.href=sample.original || sample.pdf;
     original.querySelector('.sample-file-kind').textContent=sample.media==='image'?'扫描原件':sample.original?'下载 Word 原件':'原始 PDF';
-    original.querySelector('.sr-only').textContent=sample.original?'，合成演练资料':'，在新标签页打开';
+    original.querySelector('.sr-only').textContent=sample.original?'，下载原件':'，在新标签页打开';
     while (rows.length>sample.lines.length) rows.pop().remove();
     while (rows.length<sample.lines.length) {
       const button=template.cloneNode(true);
@@ -180,7 +181,7 @@
       page=null;
       loadPage().then(img=>{if (sample===next) { page=img; draw(); }}).catch(()=>{
         if (sample!==next) return;
-        status.hidden=false; status.textContent='页图未通过载入校验，可打开演练原件。';
+        status.hidden=false; status.textContent='页图未通过载入校验，可打开原始文件。';
       });
       return;
     }
@@ -188,7 +189,7 @@
     requested.onload=()=>{if (page===requested) draw();};
     requested.onerror=()=>{
       if (page!==requested) return;
-      page=null; status.hidden=false; status.textContent='页图未能载入，可打开演练原件。';
+      page=null; status.hidden=false; status.textContent='页图未能载入，可打开原始文件。';
     };
     requested.src=sample.image;
   }

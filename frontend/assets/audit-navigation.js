@@ -79,7 +79,11 @@
     }
     if (visible($('#contract-new'))) add('工作区','登记合同','plus-lg',()=>ContractReviews.openIntake());
     const newClaim=$('#new-claim');
-    if (newClaim && visible(newClaim)) add('报销','新建报销单','plus-lg',()=>newClaim.click());
+    if (newClaim && visible(newClaim)) add('员工申请','新建报销单','plus-lg',()=>newClaim.click());
+    for (const [id,icon,group] of [['emp-nav-apply','plus-lg','员工申请'],['emp-nav-payments','card-checklist','员工申请'],['emp-nav-reimbursements','receipt','员工申请'],['legal-nav-contracts','journal-text','法务合同']]) {
+      const anchor=$('#'+id);
+      if (anchor && visible(anchor)) add(group,anchor.textContent.trim(),icon,()=>{anchor.focus();anchor.click();});
+    }
     for (const [key,icon] of [['apply','plus-lg'],['reimbursement-review','receipt'],['library','search'],['rules','journal-text'],['team','clipboard-check'],['account','shield-check']]) {
       const anchor=$('#nav-'+key);
       const paymentTool=(inDesk || inCase) && !anchor.hidden && anchor.closest('#payment-subnav');

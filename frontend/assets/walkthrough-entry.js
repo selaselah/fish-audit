@@ -193,15 +193,13 @@ function returnToControl() {
   if (path==='#desk' || path.endsWith('/desk')) {
     if (['desk-filters','filter-count','reset-filters'].includes(anchor)) targetId='desk-time-head';
     if (['payment-subnav','payment-ledger-link'].includes(anchor)) targetId='queue-all';
-    if (['nav-library','nav-rules'].includes(anchor)) targetId='quick-open';
   } else if (/^#(?:w\/[a-f0-9]{32}\/)?case\//.test(path)) {
     if (anchor==='case-meta') targetId='case-title';
     if (anchor==='case-paper' && params.get('walktab')==='graph') targetId='case-actions';
     if (anchor==='tabs' && matchMedia('(max-width:1000px)').matches) targetId='paper-view';
     if (['chat-result','chat-result-jump','chat-prompts','payment-chat-content'].includes(anchor))
       targetId=matchMedia('(max-width:1000px)').matches?'payment-chat-open':'payment-chat-title';
-    if (['payment-subnav','payment-ledger-link'].includes(anchor)) targetId='case-back';
-    if (['nav-library','nav-rules'].includes(anchor)) targetId='quick-open';
+    if (['payment-subnav','payment-ledger-link','nav-library','nav-rules'].includes(anchor)) targetId='case-back';
   }
   const comparison=anchor.startsWith('revision-') && params.get('view')==='revision-comparison'
     ? document.getElementById('revision-comparison') : null;

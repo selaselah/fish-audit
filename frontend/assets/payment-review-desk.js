@@ -1,10 +1,11 @@
 // Keep the submitted payment, the original page and the human decision accessible on every workpaper tab.
 const PaymentReviewDesk = (() => {
-  let sourceKey, outcomeKey, stream, transcript, selectPage, fields, selectedReceipt, activeExpense, priorReader;
+  let sourceKey, outcomeKey, stream, transcript, overlay, selectPage, fields, selectedReceipt, activeExpense, priorReader;
 
   function clear() {
     priorReader?.abort();priorReader=null;
     fields?.dispose();
+    overlay?.dispose();overlay=null;
     stream?.dispose();stream=null;transcript?.dispose();transcript=null;selectPage=null;fields=null;sourceKey=null;outcomeKey=null;
     selectedReceipt=null;activeExpense=null;
     const info=$('#payment-information');
@@ -30,7 +31,7 @@ const PaymentReviewDesk = (() => {
     const markedPage=mark && mark.doc+'/p'+mark.page;
     const key=JSON.stringify([detail.id,bundle?.rev,bundle?.sha256,scope?.key,scope?.expenseLine,scope?.member,desk,observed?.seq,receipt?.entry?.seq,submission?.point.seq,canReviewCurrentPaper(),citation?params.toString():null,bundle?null:detail.documents.map(d=>[d.id,d.pages,d.sha256])]);
     if (key===sourceKey) return;
-    fields?.dispose();fields=null;priorReader?.abort();priorReader=null;
+    fields?.dispose();fields=null;overlay?.dispose();overlay=null;priorReader?.abort();priorReader=null;
     sourceKey=key;stream?.dispose();stream=null;transcript?.dispose();transcript=null;selectPage=null;delete panel.dataset.reviewPage;delete panel.dataset.reviewFact;
     const info=$('#payment-information');info.hidden=!desk;info.replaceChildren();
     if ((!desk || citation?.previous) && panel.contains(info)) panel.after(info);
@@ -101,21 +102,22 @@ const PaymentReviewDesk = (() => {
     const position=el('output');position.id='payment-original-page';position.setAttribute('aria-label','当前原件页码');
     const zoom=action('',()=>{
       const current=options.get(panel.dataset.reviewPage);
-      if (current && transcript?.isText()) OriginalReader.open(current.doc,current.page,{transcript:true,transcriptAt:transcript.position()});
-      else if (current) openPage(current.doc.id,current.page,panel.dataset.reviewFact);
+      if (current) openPage(current.doc.id,current.page,panel.dataset.reviewFact);
     },'original-zoom-label');
     zoom.append(glyph('arrows-angle-expand'),el('span','放大原页'));zoom.title='放大原页';
     const name=el('h3','原页预览');
-    const toolbar=box('payment-preview-tools',name,position,zoom);
+    const overlayToggles=box('preview-overlay-toggles');
+    let fieldsToggle=null, transcriptToggle=null, sidebarToggle=null;
     const viewport=box('payment-original-scroll');viewport.tabIndex=0;
     viewport.setAttribute('role','region');viewport.setAttribute('aria-label','付款原页，可连续滚动阅读');
-    const frame=box('payment-original-frame',viewport),message=el('p','','original-status');message.setAttribute('role','status');
-    const preview=box('payment-file-preview',frame,toolbar,message);preview.id='payment-original-preview';
+    const toolbar=box('payment-preview-tools',name,position,overlayToggles,zoom);
+    const frame=box('payment-original-frame',toolbar,viewport),message=el('p','','original-status');message.setAttribute('role','status');
+    const preview=box('payment-file-preview',frame,message);preview.id='payment-original-preview';
     const declaration=box('file-declared-use');declaration.hidden=true;
     if(fields) fields.root.querySelector('.document-detail').before(declaration);
     else preview.append(declaration);
     const rail=box('payment-file-rail',heading,nav);
-    const layout=PaymentAttachmentLayout.layout(rail,preview,desk?info:null);
+    const layout=PaymentAttachmentLayout.layout(rail,preview,desk?info:null,{defaultFieldsOpen:false});
     panel.replaceChildren(layout);
     position.hidden=true;zoom.hidden=true;
     if (!options.size) {
@@ -124,21 +126,49 @@ const PaymentReviewDesk = (() => {
       frame.hidden=true;return;
     }
     let selectedFile,selectedRects=[];
-    if(bundle) {
-      transcript=PaymentTranscript.create(bundle,{
-        onMode(text) {
-          viewport.hidden=text;preview.classList.toggle('reading-transcript',text);
-          if(!text && panel.dataset.reviewPage) stream.show(panel.dataset.reviewPage,selectedRects);
+    if(bundle && typeof PaymentPageOverlay!=='undefined') {
+      overlay=PaymentPageOverlay.create(bundle,detail,scope,{
+        onSelectFact(fact) {
+          if (fact) select(fact.doc+'/p'+fact.page,fact,false,true);
         },
-        onOriginal({fact,rects,line}) {
-          const field=fact && graphIndex(graph).facts.get(fact);
-          if(field && readable(field)) select(panel.dataset.reviewPage,field);
-          else select(panel.dataset.reviewPage,null,false,false,line?{rawLine:line,rects,option:'原件文字层 · 第 '+line+' 行'}:null);
-          selectedRects=rects;stream.show(panel.dataset.reviewPage,rects);viewport.focus({preventScroll:true});
-        },
-        onPage:(doc,n)=>select(doc+'/p'+n,null,true)
+        onOpenSidebar(tab,fact) {
+          if (layout.setFieldsOpen) {
+            layout.setFieldsOpen(true);
+            if (sidebarToggle) sidebarToggle.setAttribute('aria-pressed','true');
+          }
+          if (fact) fields?.follow(fact.doc,fact.page,true,fact);
+        }
       });
-      frame.append(transcript.pane);preview.append(transcript.controls);
+      fieldsToggle=action('单据字段',()=>{
+        const next=!overlay.isFieldsVisible();
+        overlay.setFieldsVisible(next);
+        fieldsToggle.setAttribute('aria-pressed',String(next));
+      },'overlay-toggle-btn');
+      fieldsToggle.id='overlay-fields-toggle';
+      fieldsToggle.setAttribute('aria-pressed','true');
+      fieldsToggle.title='在原图上叠加显示单据字段';
+
+      transcriptToggle=action('文字稿',()=>{
+        const next=!overlay.isTranscriptVisible();
+        overlay.setTranscriptVisible(next);
+        transcriptToggle.setAttribute('aria-pressed',String(next));
+      },'overlay-toggle-btn');
+      transcriptToggle.id='overlay-transcript-toggle';
+      transcriptToggle.setAttribute('aria-pressed','false');
+      transcriptToggle.title='在原图上叠加显示可选中的文字稿图层';
+
+      overlayToggles.append(fieldsToggle,transcriptToggle);
+    }
+    if (desk && layout.setFieldsOpen) {
+      sidebarToggle=action('核对资料',()=>{
+        const next=!layout.isFieldsOpen();
+        layout.setFieldsOpen(next);
+        sidebarToggle.setAttribute('aria-pressed',String(next));
+      },'overlay-toggle-btn');
+      sidebarToggle.id='overlay-sidebar-toggle';
+      sidebarToggle.setAttribute('aria-pressed','false');
+      sidebarToggle.title='展开或收起右侧单据字段、本页引用与申请信息侧栏';
+      overlayToggles.append(sidebarToggle);
     }
     function select(ref,fact=null,pin=false,fromScroll=false,invoice=null) {
       if (!options.has(ref) || fact && (ref!==fact.doc+'/p'+fact.page || !readable(fact))) return;
@@ -155,6 +185,7 @@ const PaymentReviewDesk = (() => {
       const line=fact && !MandateOriginals.images.has(doc.ext) && fact.source_line;
       position.dataset.page=ref;position.value='第 '+page+' 页 / 共 '+OriginalReader.pageNumbers(doc,graph).length+' 页';
       position.hidden=false;zoom.hidden=false;frame.hidden=false;
+      if(transcript) transcript.controls.hidden=false;
       if (fact) panel.dataset.reviewFact=fact.id;
       else delete panel.dataset.reviewFact;
       fields?.follow(doc.id,page,!!fact,fact);
@@ -172,18 +203,19 @@ const PaymentReviewDesk = (() => {
       if(reading) message.textContent='整笔质检读取页'+(extra?' · 本行质检未引用此页':'');
       const rects=line?.rects || invoice?.rects || (visual?[mark.region.map(v=>v/10000)]:[]);
       selectedRects=rects;
-      transcript?.setPage(doc,page,PaymentTranscript.keyFor(fact,invoice?.rawLine),file.pages);
-      if(!transcript?.isText()) {
-        if (!fromScroll) stream.show(ref,rects);
-        else stream.highlight(rects);
-      }
+      overlay?.highlightFact(ref,fact);
+      if (!fromScroll) stream.show(ref,rects);
+      else stream.highlight(rects);
       if (pin && bundle && (ordinary(doc.id,page) || applicable(doc.id))) {
         PaymentRows.pinTab(state.tab,fact?.id || ref);
         if (state.tab==='evidence' && !fromScroll) renderCase(true);
         dispatchEvent(new Event('payment-original-change'));
       }
     }
-    stream=PaymentPageStream.create(viewport,ref=>{if (panel.dataset.reviewPage!==ref) select(ref,null,true,true);},observed,source);
+    stream=PaymentPageStream.create(viewport,ref=>{if (panel.dataset.reviewPage!==ref) select(ref,null,true,true);},observed,source,item=>{
+      if (!item) overlay?.clearPlanes();
+      else overlay?.attach(item);
+    });
     selectPage=select;
     if(source) {
       if(!options.has(sourceRef)) {frame.hidden=true;message.textContent='本次附件没有这条引用对应的原页。';return;}
@@ -201,7 +233,9 @@ const PaymentReviewDesk = (() => {
     if (requested && (params.getAll('preview').length!==1 || params.getAll('rev').length!==1 || params.getAll('payrow').length>1 ||
         !options.has(pageRef) || params.get('rev')!==String(bundle?.rev) || (params.get('payrow') || '')!==(scope?.key || '') ||
         requested!==pageRef && (!fact || !readable(fact)))) {
-      frame.hidden=true;message.textContent='此位置未列入当前版本或付款行。请选择左侧文件。';
+      frame.hidden=true;
+      if(transcript) transcript.controls.hidden=true;
+      message.textContent='此位置未列入当前版本或付款行。请选择左侧文件。';
       return;
     }
     selectPage(options.has(pageRef)?pageRef:options.keys().next().value,requested?fact:null);

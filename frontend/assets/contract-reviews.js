@@ -13,11 +13,18 @@ const ContractReviews = (() => {
     current=null;
     for (const id of ['contract-body','contract-list','contract-pages-nav']) $('#'+id).replaceChildren();
     $('#contract-create-form').reset();
+    $('#contract-chosen-files')?.replaceChildren();
     $('#contract-create-error').textContent='';
+  }
+  function renderChosenFiles() {
+    const list=$('#contract-chosen-files'), input=$('#contract-create-form')?.elements.files;
+    if (!list || !input) return;
+    list.replaceChildren(...[...input.files].map(f=>box('claim-file-chip',el('span',f.name))));
   }
   function openIntake() {
     const form=$('#contract-create-form');
     form.reset();
+    $('#contract-chosen-files')?.replaceChildren();
     createKey=crypto.randomUUID();
     const name=form.elements.submitter_name;
     name.value=Team.current?Team.session.user.name:Team.localNames.legal;
@@ -38,13 +45,14 @@ const ContractReviews = (() => {
     const filters=new URLSearchParams({q:query,status,page:params.get('page') || '1'});
     const data=await api(endpoint()+'?'+filters);
     if (state.epoch!==epoch) return;
-    $('#contract-workspace').textContent=Team.current?.name || '本机工作区';
+    const ws=$('#contract-workspace');
+    if (ws) ws.textContent=Team.current?.name || '本机工作区';
     $('#contract-query').value=query;$('#contract-status-filter').value=status;
     const target=$('#contract-list'),pager=$('#contract-pages-nav');
     target.replaceChildren();pager.replaceChildren();
     if (!data.contracts.length) {
-      target.append(box('contract-empty',glyph('journal-text'),el('h2',query || status!=='all'?'没有匹配的合同':'尚未登记合同'),
-        el('p',query || status!=='all'?'可更换查询条件。':'登记原件时默认通过，可在此查阅合同及处理记录。','muted')));
+      target.append(box('contract-empty',glyph('journal-text'),el('h2',query || status!=='all'?'没有匹配的合同':'暂无合同'),
+        ...(query || status!=='all'?[el('p','可更换查询条件。','muted')]:[])));
       return;
     }
     const ul=el('ul','','contract-register');
@@ -149,7 +157,7 @@ const ContractReviews = (() => {
     const submit=el('button','签收合同','primary');submit.type='submit';submit.id='contract-sign';
     const error=el('p','','contract-error');error.setAttribute('role','alert');
     form.append(box('contract-fields',field('审核结论',decision),field('审核人',person)),
-      field('所据原件',file),field('条款位置（选填）',locator),field('审核意见',note),error,submit);
+      field('所据原件',file),field('条款位置',locator),field('审核意见',note),error,submit);
     form.addEventListener('submit',async event=>{
       event.preventDefault();
       const source=data.documents.find(doc=>doc.id===file.value);
@@ -198,6 +206,22 @@ const ContractReviews = (() => {
     });
     $('#contract-status-filter').addEventListener('change',()=>search.requestSubmit());
     const form=$('#contract-create-form'),error=$('#contract-create-error');
+    const zone=$('#contract-upload-zone'), fileInput=form.elements.files;
+    fileInput.addEventListener('change',renderChosenFiles);
+    if (zone) {
+      zone.addEventListener('dragover',event=>{event.preventDefault();zone.classList.add('drag-over');});
+      zone.addEventListener('dragleave',()=>zone.classList.remove('drag-over'));
+      zone.addEventListener('drop',event=>{
+        event.preventDefault();zone.classList.remove('drag-over');
+        if (!event.dataTransfer?.files?.length) return;
+        const dt=new DataTransfer();
+        for (const f of fileInput.files) dt.items.add(f);
+        for (const f of event.dataTransfer.files) dt.items.add(f);
+        fileInput.files=dt.files;
+        renderChosenFiles();
+        createKey=crypto.randomUUID();
+      });
+    }
     form.addEventListener('input',()=>{createKey=crypto.randomUUID();});
     form.addEventListener('submit',async event=>{
       event.preventDefault();

@@ -25,7 +25,7 @@
 .field-history-state {flex:none;border-radius:4px;padding:2px 5px;background:var(--soft);font-size:.76rem}
 .field-history-state.issue {background:#fbecee;color:#8a2636}
 .field-history-state.risk,.field-history-state.missing {background:#fff1dc;color:#764800}
-.field-history-state.ok {background:#e7f3ec;color:#185538}
+.field-history-state.ok {background:var(--confirmed-soft);color:var(--confirmed)}
 .field-history-check-detail {padding:2px 4px 9px 10px;border-inline-start:2px solid var(--line);font-size:.84rem}
 .field-history-check-detail small {margin-inline-start:9px}
 .field-history-check-detail p {margin:0}

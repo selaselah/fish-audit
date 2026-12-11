@@ -8,7 +8,7 @@ const ReturnAllocationForm=(()=>{
     const selected=new Set([...fields.values()].map(s=>s.value).filter(Boolean));
     for(const select of fields.values()) {
       const previous=select.value;
-      const entries=[new Option('选择本次对应分配（选填）','')];
+      const entries=[new Option('选择本次对应分配','')];
       const selectedOption=byKey.get(previous);
       const choices=select===expanded?options:selectedOption?[selectedOption]:[];
       for(const o of choices) {

@@ -1,10 +1,11 @@
 // Original images share one scroll area. A single document can expose a subset of pages for a payment row.
 const PaymentPageStream=(()=>{
-  function create(viewport,onRead,observed,citation) {
+  function create(viewport,onRead,observed,citation,onSheet) {
     let controller,observer,active,frame=0,alignedAt=null;
     const sheets=new Map();
     function stop() {
       observer?.disconnect();controller?.abort();cancelAnimationFrame(frame);frame=0;active=null;alignedAt=null;sheets.clear();
+      onSheet?.(null);
       viewport.replaceChildren();
     }
     function read() {
@@ -54,7 +55,7 @@ const PaymentPageStream=(()=>{
         overlay.setAttribute('viewBox','0 0 1000 1000');overlay.setAttribute('preserveAspectRatio','none');overlay.setAttribute('aria-hidden','true');
         plane.dataset.nativePage=ref;plane.setAttribute('aria-label',image.alt);plane.append(overlay);
         const item={ref,plane,image,overlay,page};item.load=()=>load(item);
-        sheets.set(ref,item);viewport.append(plane);observer.observe(plane);
+        sheets.set(ref,item);viewport.append(plane);onSheet?.(item);observer.observe(plane);
       }
       viewport.scrollTop=0;
     }

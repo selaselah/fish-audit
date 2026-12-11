@@ -57,7 +57,6 @@ button.release-entry { cursor:pointer; }
 .release-file-actions { display:flex; flex-wrap:wrap; align-items:center; gap:3px 12px; }
 .release-card .agreement-check { flex-wrap:wrap; min-width:0; margin:0; }
 .release-card .pdf-digital { margin:4px 0; }
-.release-card :is(button,a,summary,[tabindex]):focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
 .proof-opinion.release-proof { display:block; padding:0; }
 .release-example-tools { display:flex; align-items:center; gap:6px; margin-inline-start:auto; }
 .release-example-tools label { color:var(--muted); font:550 .76rem/1.4 var(--font-ui); white-space:nowrap; }

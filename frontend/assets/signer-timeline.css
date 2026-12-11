@@ -12,7 +12,6 @@
 .signer-view-switch { width:max-content; margin:0 20px 12px; padding:3px; display:flex; gap:2px; border:1px solid var(--line); border-radius:8px; background:var(--canvas); }
 .signer-view-switch button { min-height:32px; padding:3px 13px; border:1px solid transparent; border-radius:5px; color:var(--secondary); background:transparent; font:600 .8rem/1.4 var(--font-ui); cursor:pointer; }
 .signer-view-switch button[aria-pressed="true"] { background:var(--surface); color:var(--accent-hover); border-color:var(--line); box-shadow:0 1px 2px rgb(27 45 78 / 8%); }
-.signer-view-switch button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .signer-paired { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); border-top:1px solid var(--line); }
 .signer-pair-side { min-width:0; }
 .signer-pair-side + .signer-pair-side { border-inline-start:1px solid var(--line); }
@@ -68,7 +67,7 @@
 .signer-day-group .signer-pin::before { display:none; }
 .signer-original,.signer-candidates summary { background:transparent; border:0; padding:7px 0; color:var(--accent-hover); font:600 .8rem/1.4 var(--font-ui); cursor:pointer; text-align:start; text-decoration:underline; text-underline-offset:3px; }
 .signer-original:hover,.signer-original:focus-visible { color:var(--accent); }
-.signer-event:focus-visible,.signer-original:focus-visible,.signer-candidates summary:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.signer-event:focus-visible,.signer-original:focus-visible,.signer-candidates summary:focus-visible { outline:var(--focus-stroke); outline-offset:-1px; }
 .signer-basis { display:flex; gap:4px 18px; align-items:baseline; flex-wrap:wrap; border-top:1px solid var(--line); padding:3px 20px; }
 .signer-candidates[open] { flex-basis:100%; }
 .signer-candidates .signer-original { display:block; }

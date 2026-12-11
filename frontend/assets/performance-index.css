@@ -29,7 +29,7 @@
 .purpose-series .signature-purpose:not([open]) q { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
 .signature-purpose > summary { display:grid; gap:7px; padding:12px 14px; border-radius:7px; color:var(--ink); list-style:none; cursor:pointer; }
 .signature-purpose > summary::-webkit-details-marker { display:none; }
-.signature-purpose > summary:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+.signature-purpose > summary:focus-visible { outline:var(--focus-stroke); outline-offset:-1px; }
 .purpose-title { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .purpose-title .ui-glyph { color:var(--accent-hover); }
 .signature-purpose[open] .purpose-title .ui-glyph { transform:rotate(180deg); }
@@ -192,7 +192,6 @@
 .mandate-payment-source > span,.mandate-payment-source small { color:var(--secondary); font:.76rem/1.45 var(--font-ui); overflow-wrap:anywhere; }
 .mandate-payment-source time { color:var(--accent-hover); font:600 1rem/1.5 var(--font-number); font-variant-numeric:tabular-nums; }
 .mandate-payment-source:is(:hover,:focus-visible) { background:var(--accent-soft); border-color:var(--accent); }
-.mandate-payment-source:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
 .bank-role-reading { margin:10px 0 14px; padding:12px; border:1px solid var(--line); border-radius:8px; }
 .bank-role-head,.bank-role-actions { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:5px 10px; }
 .bank-role-head h4 { margin:0; font:650 .94rem/1.45 var(--font-ui); }
@@ -203,7 +202,6 @@
 .bank-role-source > span,.bank-role-source small,.bank-role-actions > span { font:.77rem/1.45 var(--font-ui); color:var(--secondary); }
 .bank-role-source strong { color:var(--accent-hover); font:600 .94rem/1.45 var(--font-ui); }
 .bank-role-source:is(:hover,:focus-visible) { border-color:var(--accent); background:var(--accent-soft); }
-.bank-role-source:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
 .bank-role-actions .ref { min-height:44px; }
 .bank-role-preview { display:none; }
 .bank-role-editing #amend-form { min-width:0; padding:12px 18px 18px; }
@@ -358,7 +356,7 @@
 .batch-phase-source span { grid-column:2; grid-row:1; white-space:nowrap; }
 .batch-phase-source .ui-glyph { grid-column:2; grid-row:2; justify-self:end; }
 .batch-phase-file .batch-phase-source:is(:hover,:focus-visible) { background:var(--accent-soft); }
-.batch-phase-source:focus-visible { outline-offset:-2px; }
+.batch-phase-source:focus-visible { outline-offset:-1px; }
 .batch-phase-comparison { grid-column:1/-1; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
 .batch-phase-comparison .batch-phase-source {
   display:grid; grid-template-columns:1fr auto; align-content:start; gap:6px 4px; min-width:0;
@@ -423,14 +421,13 @@
 .signing-form-source strong { white-space:pre-wrap; font-size:.9rem; line-height:1.45; overflow-wrap:anywhere; }
 .signing-form-source i { position:absolute; right:10px; top:50%; transform:translateY(-50%); color:var(--accent); }
 .signing-form-source:is(:hover,:focus-visible) { border-color:var(--accent); }
-.signing-form-source:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
 .quality-heading { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:2px 9px; padding:11px 12px 7px; }
 .quality-heading h4 { margin:0; font-size:.94rem; }
 .quality-heading > span { color:var(--issue); font-size:.8rem; font-weight:600; }
 .quality-readings,.quality-dates { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; padding:0 10px 9px; }
 .quality-payment button { position:relative; display:grid; align-content:center; min-width:0; min-height:44px; padding:7px 10px; text-align:left; line-height:1.35; color:var(--ink); background:var(--canvas); border:1px solid var(--line); border-radius:5px; }
 .quality-payment button:is(:hover,:focus-visible) { color:var(--accent-hover); border-color:var(--accent); }
-.quality-payment :is(button,summary):focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+.quality-payment :is(button,summary):focus-visible { outline:var(--focus-stroke); outline-offset:-1px; }
 .quality-payment button small { color:var(--secondary); font-size:.75rem; font-weight:500; }
 .quality-payment .quality-metric strong { min-width:0; overflow-wrap:anywhere; font-size:clamp(1.12rem,2vw,1.45rem); font-variant-numeric:tabular-nums; font-weight:610; }
 .quality-payment .measured strong { color:var(--issue); }
@@ -461,7 +458,7 @@
   background:var(--attention-soft); color:var(--ink); font-size:.81rem; line-height:1.45; text-decoration:none; }
 .retest-schedule strong { display:block; color:var(--attention); }
 .retest-schedule-link { color:var(--accent-hover); text-decoration:underline; text-underline-offset:2px; }
-.retest-schedule:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+.retest-schedule:focus-visible { outline:var(--focus-stroke); outline-offset:-1px; }
 
 .inspection-use { min-width:0; margin:0 0 12px; border:1px solid var(--line); border-radius:7px; background:var(--surface); }
 .retest-reference .inspection-use { margin:3px 10px 10px; }
@@ -475,7 +472,7 @@
 .inspection-use-row small { color:var(--secondary); font-size:.75rem; line-height:1.4; }
 .inspection-use-row .ui-glyph { position:absolute; right:9px; top:9px; color:var(--accent-hover); font-size:.72rem; }
 .inspection-use button.inspection-use-row:is(:hover,:focus-visible) { background:var(--accent-soft); }
-.inspection-use-row:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+.inspection-use-row:focus-visible { outline:var(--focus-stroke); outline-offset:-1px; }
 .installment-approval { border-top:1px solid var(--line); padding-bottom:4px; }
 .inspection-use[data-approval] > .inspection-use-heading span { color:var(--secondary); }
 .installment-approval h5 { margin:0; font-size:.86rem; }

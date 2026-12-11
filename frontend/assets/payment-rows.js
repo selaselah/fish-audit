@@ -156,7 +156,7 @@ const PaymentRows = (() => {
 
   function rowTabs(rows,overview,change,kind='付款行') {
     const nav=$('#payment-row-nav'), desk=$('#payment-review-desk');
-    const strip=box('payment-row-tabs');
+    const strip=box('payment-row-tabs workpaper-tabs');
     strip.setAttribute('role','tablist');strip.setAttribute('aria-label',kind);
     const buttons=new Map();
     let active;
@@ -200,14 +200,7 @@ const PaymentRows = (() => {
     });
     observer.observe(nav);
     strip.addEventListener('scroll',scrollState,{passive:true});
-    strip.addEventListener('keydown',event=>{
-      if (event.altKey || event.ctrlKey || event.metaKey) return;
-      const index=[...strip.children].indexOf(event.target), total=buttons.size;
-      const next={ArrowLeft:(index-1+total)%total,ArrowRight:(index+1)%total,Home:0,End:total-1}[event.key];
-      if (next===undefined || index<0) return;
-      event.preventDefault();
-      const button=strip.children[next];button.focus({preventScroll:true});button.click();
-    });
+    WorkpaperTabs.enableKeys(strip);
     return {
       select(key) {
         if (active) {active.setAttribute('aria-selected','false');active.tabIndex=-1;}

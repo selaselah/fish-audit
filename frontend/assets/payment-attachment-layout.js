@@ -1,7 +1,7 @@
 const PaymentAttachmentLayout=(()=>{
   const storageKey='fish-payment-attachment-widths-v1';
   const initial=[17,58.5], clamp=(n,min,max)=>Math.max(min,Math.min(n,max));
-  function layout(rail,preview,fields) {
+  function layout(rail,preview,fields,{defaultFieldsOpen=true}={}) {
     const grid=box('attachment-columns');
     if (!fields) {grid.classList.add('no-fields');grid.append(rail,preview);return grid;}
     let saved;
@@ -10,6 +10,7 @@ const PaymentAttachmentLayout=(()=>{
     const bars=[];
     const scroll=box('attachment-column-scroll',grid), wrapper=box('attachment-column-layout',scroll);
     scroll.setAttribute('role','region');scroll.setAttribute('aria-label','附件、连续原页与单据字段');scroll.tabIndex=0;
+    let fieldsOpen=defaultFieldsOpen;
     function limits(i) {
       if (i===0) return [11,Math.min(25,(widths[1]-2)/2,98-widths[1])];
       const minimum=Math.max(27,widths[0]+2);
@@ -20,6 +21,7 @@ const PaymentAttachmentLayout=(()=>{
       widths[1]=clamp(widths[1],...limits(1));
       const sizes=[widths[0],widths[1]-widths[0],100-widths[1]];
       for (const [i,value] of sizes.entries()) grid.style.setProperty('--pane-'+i,value+'fr');
+      grid.style.setProperty('--pane-0-rest',(100-widths[0])+'fr');
       bars.forEach((bar,i)=>{
         const [min,max]=limits(i);
         for (const [k,val] of Object.entries({min,max,now:widths[i]})) bar.setAttribute('aria-value'+k,String(Math.round(val)));
@@ -49,12 +51,35 @@ const PaymentAttachmentLayout=(()=>{
       };
       bars.push(bar);return bar;
     }
-    grid.append(rail,separator(0,'调整附件列表宽度'),preview,separator(1,'调整原页与字段宽度'),fields);draw();
-    const tabs=box('attachment-pane-shortcuts');
-    for (const [label,end] of [['附件与原页',false],['单据字段',true]]) {
-      const button=action(label,()=>{scroll.scrollLeft=end?scroll.scrollWidth:0;},'text-button');tabs.append(button);
+    const sep0=separator(0,'调整附件列表宽度'), sep1=separator(1,'调整原页与字段宽度');
+    grid.append(rail,sep0,preview,sep1,fields);draw();
+    const tabs=box('attachment-pane-shortcuts workpaper-tabs');
+    tabs.setAttribute('role','group');tabs.setAttribute('aria-label','付款资料区域');
+    const originals=action('附件与原页',()=>showPane(false));
+    const readings=action('核对资料',()=>showPane(true));
+    tabs.append(originals,readings);
+    WorkpaperTabs.enableKeys(tabs);
+    WorkpaperTabs.selectMode(tabs,originals);
+    function showPane(showReadings) {
+      scroll.scrollLeft=showReadings?scroll.scrollWidth-scroll.clientWidth:0;
+      WorkpaperTabs.selectMode(tabs,showReadings?readings:originals);
     }
-    wrapper.prepend(tabs);return wrapper;
+    scroll.addEventListener('scroll',()=>{
+      WorkpaperTabs.selectMode(tabs,scroll.scrollLeft>scroll.clientWidth/2?readings:originals);
+    },{passive:true});
+    function setFieldsOpen(open) {
+      fieldsOpen=Boolean(open);
+      grid.classList.toggle('fields-collapsed',!fieldsOpen);
+      sep1.hidden=!fieldsOpen;
+      fields.hidden=!fieldsOpen;
+      tabs.hidden=!fieldsOpen;
+      if (!fieldsOpen) scroll.scrollLeft=0;
+    }
+    wrapper.prepend(tabs);
+    setFieldsOpen(fieldsOpen);
+    wrapper.setFieldsOpen=setFieldsOpen;
+    wrapper.isFieldsOpen=()=>fieldsOpen;
+    return wrapper;
   }
   return {layout};
 })();

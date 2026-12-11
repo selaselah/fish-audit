@@ -2,7 +2,7 @@
 .prior-panel { border:1px solid var(--line); border-radius:7px; background:var(--surface); overflow:hidden; margin:2px 0; color:var(--ink); }
 .prior-panel summary { display:flex; align-items:center; gap:10px; min-height:44px; padding:8px 13px; cursor:pointer; list-style:none; }
 .prior-panel summary::-webkit-details-marker { display:none; }
-.prior-panel summary:focus-visible { outline-offset:-3px; }
+.prior-panel summary:focus-visible { outline-offset:-1px; }
 .prior-title { display:inline-flex; flex:1; align-items:center; gap:8px; font-size:.93rem; }
 .prior-title i { color:var(--accent); }
 .prior-badge { padding:3px 8px; border-radius:4px; background:var(--confirmed-soft); color:var(--confirmed); font:600 .74rem/1.4 var(--font-ui); }
@@ -34,7 +34,7 @@
 .prior-links button { background:transparent; border:0; border-radius:3px; padding:3px 1px; min-height:32px; color:var(--accent); font-size:.79rem; text-decoration:underline; text-underline-offset:3px; }
 .prior-unavailable { display:flex; align-items:center; gap:7px; padding:10px; color:var(--attention); background:var(--attention-soft); }
 @media(max-width:700px) { .prior-switch button,.prior-slip,.prior-links button { min-height:44px; } .prior-body { padding-inline:10px; } }
-@media(forced-colors:active) { .prior-switch button[aria-pressed=true] { outline:2px solid Highlight; outline-offset:-2px; } }
+@media(forced-colors:active) { .prior-switch button[aria-pressed=true] { outline:1px solid Highlight; outline-offset:-1px; } }
 .prior-designations { margin:5px 0 0; padding:0; border-block:1px solid var(--line); }
 .prior-panel .prior-designations summary { display:list-item; padding:8px 2px; min-height:36px; color:var(--secondary); list-style:revert; font:550 .8rem var(--font-ui); }
 .prior-panel .prior-designations summary::-webkit-details-marker { display:inline; }

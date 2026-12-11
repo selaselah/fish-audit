@@ -2,12 +2,57 @@ import assert from 'node:assert/strict';
 import {selectPaperView,browserInput,inspect,openFeedback,openPageTools,size} from './review-screen.mjs';
 
 const q=s=>'document.querySelector('+JSON.stringify(s)+')';
+export async function checkWorkpaperTabs(ctx) {
+  const {call,evaluate,wait}=ctx, input=browserInput(ctx);
+  async function switchGroup(selector,height) {
+    const group=q(selector), options=group+'.querySelectorAll(":scope > button")';
+    const selected=group+'.querySelector(":scope > button:is([aria-selected=true],[aria-pressed=true])")';
+    await wait(selected+'?.checkVisibility()',selector+' is visible');
+    const check=async expected=>{
+      assert.deepEqual(await evaluate(`(()=>{
+        const buttons=[...${options}], active=${selected}, style=getComputedStyle(active), line=getComputedStyle(active,'::after');
+        return {index:buttons.indexOf(active),focus:document.activeElement===active,
+          tabStops:buttons.filter(b=>b.tabIndex===0).length, height:Math.round(active.getBoundingClientRect().height),
+          stroke:line.borderBottomWidth,shadow:style.boxShadow,outline:style.outlineWidth};
+      })()`),{index:expected,focus:true,tabStops:1,height,stroke:'2px',shadow:'none',outline:'1px'},selector);
+    };
+    await evaluate(selected+'.focus({preventScroll:true})');
+    await input.key('End');await check(await evaluate(options+'.length')-1);
+    await input.key('Home');await check(0);
+  }
+
+  await call('Emulation.setTouchEmulationEnabled',{enabled:false});
+  await size(ctx,1440);
+  for (const selector of ['.payment-row-tabs','.transcript-switch','.document-views','.chat-views','.quality-tabs','.inspection-filters']) {
+    await switchGroup(selector,40);
+  }
+  await input.click(q('#payment-original .original-zoom-label'));
+  await wait(q('#page-dialog')+'.open','original reader opens');
+  await switchGroup('#page-dialog .transcript-switch',40);
+  await input.key('Escape');
+
+  await size(ctx,390);
+  await call('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+  await switchGroup('.payment-row-tabs',44);
+  await switchGroup('.attachment-pane-shortcuts',44);
+  await input.tap(q('#payment-chat-open'));
+  await wait(q('#payment-chat-drawer')+'.open','AI assistant opens on mobile');
+  await switchGroup('#payment-chat-drawer .chat-views',44);
+  await switchGroup('#payment-chat-drawer .quality-tabs',44);
+  assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'narrow tab groups fit the viewport');
+  await input.key('Escape');
+  await call('Emulation.setTouchEmulationEnabled',{enabled:false});
+  await size(ctx,1440);
+  console.log('PASS · 付款底稿、原件阅读器和手机 AI 侧栏共用标签视觉及键盘行为');
+}
+
 export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
   const {root,call,evaluate,wait}=ctx, input=browserInput(ctx);
   const route='/app#'+(wid?'w/'+wid+'/':'')+'case/'+cid;
   await call('Page.navigate',{url:root+route+'?walktab=graph'});
   await wait(q('#payment-outcome .primary')+'?.getClientRects().length && '+q('.payment-original-scroll img')+'?.naturalWidth>0','application, original and pending decision');
   await size(ctx,1440);await input.click(q('#chat-inspect-view'));
+  await checkWorkpaperTabs(ctx);
   const rev=await evaluate('state.bundle.rev'), recipients=await evaluate('state.bundle.report.graph.payment_request.recipients.length');
   for (const [width,height] of [[1920],[1440],[1280,720],[1024],[820],[768],[390],[375,667],[320]]) {
     await size(ctx,width);
@@ -23,11 +68,19 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
       return {flow:outcome.bottom<=tabs.top && tabs.bottom<=original.top && original.bottom<=sheet.top && original.left===sheet.left,
         viewSwitcher:document.getElementById('tabs').childElementCount || rect('paper-view').width,
         full,split:rail.left===original.left && rail.right<=preview.left && preview.left-rail.right<=12 && rail.top===preview.top && preview.width>rail.width,
-        fieldsBeside:fields.top===preview.top && fields.left>=preview.right && fields.left-preview.right<=12 && Math.abs(fields.width-preview.width)<1,
+        fieldsBeside:fields.top===preview.top && fields.left>=preview.right && fields.left-preview.right<=12 && (innerWidth<=565?Math.abs(fields.width-original.width)<1:Math.abs(fields.width-preview.width)<1),
         chatColumn:rect('payment-chat').width>0 && rect('payment-chat').left>=sheet.right,
         chatTrigger:rect('payment-chat-open').width>0, back:rect('case-back').height>0 && document.getElementById('payment-subnav').hidden};
     })()`);
     assert.deepEqual(layout,{flow:true,viewSwitcher:0,full:true,split:true,fieldsBeside:true,chatColumn:width>1000,chatTrigger:width<=1000,back:true},'edge-to-edge payment workbench, file list, original and global assistant at '+width);
+    if (width<=565) {
+      const fits=await evaluate(`(()=>{
+        const scroll=document.querySelector('.attachment-column-scroll');
+        const fields=document.getElementById('payment-information').getBoundingClientRect();
+        return Math.abs(fields.left-scroll.getBoundingClientRect().right)<1;
+      })()`);
+      assert.ok(fits,'no partial field column in the original view at '+width);
+    }
     const inView=await evaluate('["#payment-request-summary","#payment-original .original-zoom-label","#payment-outcome .primary"].every(s=>{const r=document.querySelector(s).getBoundingClientRect();return r.top>=0 && r.height>0 && r.bottom<=innerHeight})');
     if (!inView) assert.fail('付款主体、附件或签收按钮离开首屏 '+width+' · '+await evaluate(
       'JSON.stringify([".bar","#payment-request-summary","#payment-original .original-zoom-label","#payment-original .payment-original-frame","#payment-outcome .primary"].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [s,r.top,r.bottom]}))'));
@@ -83,7 +136,9 @@ export async function checkPaymentDesk(ctx,cid,wid,disposable=false) {
   if (!wid) {
     await input.click(q('#payment-outcome .primary'));
     await wait(q('#peer-dialog')+'.open','independent local peer decision');
-    await evaluate(q('#peer-reviewer')+'.value="演练复核员";'+q('#peer-findings input')+'.click();'+q('#peer-decision')+'.value="return";'+q('#peer-note')+'.value="演练复核：补充不同收款人使用该账号的依据。";'+q('#peer-form')+'.requestSubmit()');
+    await evaluate(q('#peer-reviewer')+'.value="演练复核员";'+q('#peer-findings input')+'.click();'+q('#peer-decision')+'.value="return";'+q('#peer-decision')+'.dispatchEvent(new Event("change"));'+q('#peer-note')+'.value="演练复核：补充不同收款人使用该账号的依据。"');
+    await wait('!'+q('#peer-return-items')+'.hidden && !'+q('#peer-return-items')+'.textContent.includes("正在核对")','evidence to return with the peer decision');
+    await evaluate(q('#peer-form')+'.requestSubmit()');
     await wait(q('.payment-final-status')+'?.dataset.decision==="return"','final peer decision');
     assert.equal(await evaluate('state.bundle.rev'),rev+1);
   }

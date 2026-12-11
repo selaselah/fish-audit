@@ -9,42 +9,46 @@ function restoreWorkspaceLink() {
 if (!restoreWorkspaceLink()) {
   if (location.hash!=='#workspaces') document.documentElement.classList.add('m-enter');
   window.addEventListener('hashchange', restoreWorkspaceLink);
-  const startForm=document.querySelector('.audit-start'), startPreview=startForm.querySelector('.start-preview');
-  function showStartProfile() {
-    const choice=startForm.querySelector('input:checked'), profile=IntakeProfiles.find(p=>p.key===choice?.value);
-    if (!profile) { startPreview.hidden=true; return; }
-    startPreview.querySelector('h3').textContent=profile.label;
-    for (const [selector,entries,icon] of [['.start-materials',profile.documents,'file-earmark-text'],['.start-checks',profile.checks,'clipboard-check']]) {
-      startPreview.querySelector(selector+' ul').replaceChildren(...entries.map(entry=>{
-        const row=document.createElement('li'), mark=document.createElement('i');
-        mark.className='ui-glyph ic-'+icon; mark.setAttribute('aria-hidden','true');
-        row.append(mark,entry); return row;
-      }));
+  const startForm=document.querySelector('.audit-start'), startPreview=startForm?.querySelector('.start-preview');
+  if (startForm && startPreview) {
+    function showStartProfile() {
+      const choice=startForm.querySelector('input:checked'), profile=IntakeProfiles.find(p=>p.key===choice?.value);
+      if (!profile) { startPreview.hidden=true; return; }
+      startPreview.querySelector('h3').textContent=profile.label;
+      for (const [selector,entries,icon] of [['.start-materials',profile.documents,'file-earmark-text'],['.start-checks',profile.checks,'clipboard-check']]) {
+        startPreview.querySelector(selector+' ul').replaceChildren(...entries.map(entry=>{
+          const row=document.createElement('li'), mark=document.createElement('i');
+          mark.className='ui-glyph ic-'+icon; mark.setAttribute('aria-hidden','true');
+          row.append(mark,entry); return row;
+        }));
+      }
+      startPreview.hidden=false;
     }
-    startPreview.hidden=false;
+    startForm.addEventListener('change',showStartProfile);
+    window.addEventListener('pageshow',showStartProfile);
+    showStartProfile();
   }
-  startForm.addEventListener('change',showStartProfile);
-  window.addEventListener('pageshow',showStartProfile);
-  showStartProfile();
   const sectionLinks=[...document.querySelectorAll('.section-nav a[href^="#"],.mobile-menu a[href^="#"]')];
-  const sections=[...new Set(sectionLinks.map(link=>document.getElementById(link.hash.slice(1))))].filter(Boolean);
-  let currentSection, navigationFrame;
-  function markSection() {
-    navigationFrame=0;
-    const edge=document.querySelector('.site-header').getBoundingClientRect().bottom+Math.min(140,innerHeight*.2);
-    const page=document.scrollingElement;
-    const atEnd=page.scrollTop>0 && page.scrollHeight-page.scrollTop-page.clientHeight<2;
-    const current=(atEnd?sections.at(-1):sections.filter(section=>section.getBoundingClientRect().top<=edge).at(-1))?.id || '';
-    if (current===currentSection) return;
-    currentSection=current;
-    for (const link of sectionLinks) {
-      if (link.hash==='#'+current) link.setAttribute('aria-current','location');
-      else link.removeAttribute('aria-current');
+  if (sectionLinks.length) {
+    const sections=[...new Set(sectionLinks.map(link=>document.getElementById(link.hash.slice(1))))].filter(Boolean);
+    let currentSection, navigationFrame;
+    function markSection() {
+      navigationFrame=0;
+      const edge=document.querySelector('.site-header').getBoundingClientRect().bottom+Math.min(140,innerHeight*.2);
+      const page=document.scrollingElement;
+      const atEnd=page.scrollTop>0 && page.scrollHeight-page.scrollTop-page.clientHeight<2;
+      const current=(atEnd?sections.at(-1):sections.filter(section=>section.getBoundingClientRect().top<=edge).at(-1))?.id || '';
+      if (current===currentSection) return;
+      currentSection=current;
+      for (const link of sectionLinks) {
+        if (link.hash==='#'+current) link.setAttribute('aria-current','location');
+        else link.removeAttribute('aria-current');
+      }
     }
+    const queueSection=()=>{ if (!navigationFrame) navigationFrame=requestAnimationFrame(markSection); };
+    window.addEventListener('scroll',queueSection,{passive:true}); window.addEventListener('resize',queueSection);
+    window.addEventListener('pageshow',queueSection); queueSection();
   }
-  const queueSection=()=>{ if (!navigationFrame) navigationFrame=requestAnimationFrame(markSection); };
-  window.addEventListener('scroll',queueSection,{passive:true}); window.addEventListener('resize',queueSection);
-  window.addEventListener('pageshow',queueSection); queueSection();
   const workspace=new URLSearchParams(location.search).get('workspace');
   if (!workspace) {
     const menu=document.getElementById('page-tools');
@@ -63,19 +67,45 @@ if (!restoreWorkspaceLink()) {
     }
     menu.addEventListener('toggle',localActions);
     localActions();
+    const autoBox=document.getElementById('debug-auto-login'), finSelect=document.getElementById('debug-finance-default');
+    const DEBUG_KEY='fish-audit-debug-config';
+    function readDebugCfg() {
+      try { const raw=JSON.parse(localStorage.getItem(DEBUG_KEY) || '{}'); return {autoLogin:raw.autoLogin!==false,financeRole:raw.financeRole==='admin'?'admin':'auditor'}; }
+      catch { return {autoLogin:true,financeRole:'auditor'}; }
+    }
+    function writeDebugCfg(patch) {
+      const next={...readDebugCfg(),...patch};
+      try { localStorage.setItem(DEBUG_KEY,JSON.stringify(next)); } catch {}
+      return next;
+    }
+    if (autoBox && finSelect) {
+      const cfg=readDebugCfg();
+      autoBox.checked=cfg.autoLogin;
+      finSelect.value=cfg.financeRole;
+      autoBox.addEventListener('change',()=>{
+        writeDebugCfg({autoLogin:autoBox.checked});
+        if (autoBox.checked) { try { for (const p of ['finance','employee','legal','app']) sessionStorage.removeItem('fish-audit-local-signed-out:'+p); } catch {} }
+      });
+      finSelect.addEventListener('change',async()=>{
+        writeDebugCfg({financeRole:finSelect.value});
+        try { await fetch('/api/local/review-identity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:finSelect.value})}); } catch {}
+      });
+    }
   }
   const mobileMenu=document.querySelector('.mobile-menu');
-  mobileMenu.addEventListener('click',event=>{if (event.target.closest('a')) mobileMenu.open=false;});
-  function closeOutside(event) {
-    if (mobileMenu.open && !mobileMenu.contains(event.target) && !event.target.closest('[data-walkthrough-ui]')) mobileMenu.open=false;
-  }
-  document.addEventListener('pointerdown',closeOutside);
-  document.addEventListener('focusin',closeOutside);
-  document.addEventListener('keydown',event=>{
-    if (mobileMenu.open && event.key==='Escape' && !event.isComposing && !event.target.closest('[data-walkthrough-ui]') && !document.querySelector('dialog[open]')) {
-      event.preventDefault();mobileMenu.open=false;mobileMenu.querySelector('summary').focus();
+  if (mobileMenu) {
+    mobileMenu.addEventListener('click',event=>{if (event.target.closest('a')) mobileMenu.open=false;});
+    function closeOutside(event) {
+      if (mobileMenu.open && !mobileMenu.contains(event.target) && !event.target.closest('[data-walkthrough-ui]')) mobileMenu.open=false;
     }
-  });
+    document.addEventListener('pointerdown',closeOutside);
+    document.addEventListener('focusin',closeOutside);
+    document.addEventListener('keydown',event=>{
+      if (mobileMenu.open && event.key==='Escape' && !event.isComposing && !event.target.closest('[data-walkthrough-ui]') && !document.querySelector('dialog[open]')) {
+        event.preventDefault();mobileMenu.open=false;mobileMenu.querySelector('summary').focus();
+      }
+    });
+  }
   function enableTabs(tabs, changed) {
     function selectTab(tab, userAction=false) {
       for (const item of tabs) {
@@ -100,8 +130,32 @@ if (!restoreWorkspaceLink()) {
     });
     return selectTab;
   }
+  const workspaceTabs = [...document.querySelectorAll('#workspaces [role="tab"]')];
+  const selectWorkspace = enableTabs(workspaceTabs);
+  const anchor = document.getElementById(new URLSearchParams(location.search).get('walkat'));
+  const selectedWorkspace = workspaceTabs.find(tab =>
+    tab === anchor || document.getElementById(tab.getAttribute('aria-controls')).contains(anchor));
+  if (selectedWorkspace) selectWorkspace(selectedWorkspace);
+
+  const example = document.querySelector('.purchase-example-details');
+  function revealExample() {
+    if (location.hash !== '#sample') return;
+    example.open = true;
+    document.getElementById('sample').scrollIntoView({block:'start'});
+  }
+  const exampleLink = document.querySelector('.workspace-example-link');
+  exampleLink.addEventListener('click', event => {
+    if (location.hash === '#sample' && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      revealExample();
+    }
+  });
+  window.addEventListener('hashchange', revealExample);
+  revealExample();
+
   enableTabs([...document.querySelectorAll('.file-tabs [role="tab"]')]);
   const scenes = document.querySelector('.scene-tabs');
+  if (scenes) {
   const sceneTabs = [...scenes.querySelectorAll('[role="tab"]')];
   const contractExample=document.getElementById('signing-example');
   const inspectionExample=document.getElementById('inspection-example');
@@ -193,10 +247,9 @@ if (!restoreWorkspaceLink()) {
     demo.hidden=!reference;
     slot.hidden=!comments;
     const edition=document.getElementById('payment-version');
-    edition.textContent=comments?(slot.dataset.revision?'合成案例 · R'+slot.dataset.revision:'合成合同'):'合成案例 · R10';
+    if (edition) edition.hidden=true;
     if (!invoice.hidden && !paymentsScene.hidden) PublicAddendumSigning.openInvoice();
     if (!release.hidden) {
-      edition.textContent=release.dataset.revision?'合成演练 · R'+release.dataset.revision:'合成演练';
       const files=[...release.querySelectorAll(':scope > a[data-slip]')];
       const choice=release.dataset.requestedSlip || new URL(location.href).searchParams.get('slip');
       const selected=files.find(a=>a.dataset.slip===choice) || files[0];
@@ -204,24 +257,19 @@ if (!restoreWorkspaceLink()) {
       if (!paymentsScene.hidden) openCase(release,'release-card','public-release-examples',()=>PublicReleaseExamples.open());
     }
     if (!warranty.hidden) {
-      edition.textContent=warranty.dataset.revision?'合成案例 · R'+warranty.dataset.revision:'合成案例';
       if (!paymentsScene.hidden) openCase(warranty,'warranty-register','public-warranty-register',()=>PublicWarrantyRegister.open());
     }
     if (!period.hidden) {
-      edition.textContent=period.dataset.revision?'合成案例 · R'+period.dataset.revision:'合成案例';
       if (!paymentsScene.hidden) openCase(period,'guarantee-period-card','public-guarantee-period',()=>PublicGuaranteePeriod.open());
     }
     if (!proof.hidden) {
-      edition.textContent=proof.dataset.revision?'合成案例 · R'+proof.dataset.revision:'合成案例';
       if (!paymentsScene.hidden) openCase(proof,'payment-proof-card','public-payment-proof',()=>PublicPaymentProof.open());
     }
     if (reference) {
-      edition.textContent=demo.dataset.revision?'合成案例 · R'+demo.dataset.revision:'合成案例';
       if (!paymentsScene.hidden) openCase(demo,'payment-reference-card','public-payment-acceptance',()=>PublicPaymentAcceptance.open());
     }
     if (!timing.hidden || !clock.hidden) {
       const active=clock.hidden?timing:clock;
-      edition.textContent=active.dataset.revision?'合成案例 · R'+active.dataset.revision:'合成案例';
       if (!paymentsScene.hidden) openCase(active,'signer-timeline','public-signer-timing',()=>PublicSignerTiming.open(active===clock));
     }
     if (comments && !paymentsScene.hidden) PublicAcceptanceComments.open('contract');
@@ -233,11 +281,9 @@ if (!restoreWorkspaceLink()) {
   function selectContractExample() {
     for (const key of Object.keys(examples)) document.getElementById('signing-'+key).hidden=key!==contractExample.value;
     const edition=document.getElementById('signing-example-version');
-    if (contractExample.value==='pdf') {
-      edition.textContent='合成合同'; PublicPdfSigning.open();
-    } else if (contractExample.value==='addendum') {
-      edition.textContent='合成补充协议'; PublicAddendumSigning.open();
-    } else edition.textContent='合成案例 · R'+examples[contractExample.value].revision;
+    if (edition) edition.hidden=true;
+    if (contractExample.value==='pdf') PublicPdfSigning.open();
+    else if (contractExample.value==='addendum') PublicAddendumSigning.open();
   }
   const requestedExample=Object.keys(examples).find(key=>examples[key].scene===requested);
   if (requestedExample) {
@@ -258,15 +304,12 @@ if (!restoreWorkspaceLink()) {
     const choice=inspectionExample.value;
     for (const key of Object.keys(inspectionRoutes)) document.getElementById('inspection-'+key).hidden=key!==choice;
     const version=document.getElementById('inspection-version');
-    version.hidden=choice==='standards';
-    version.textContent=inspectionRevisions[choice]?'合成案例 · R'+inspectionRevisions[choice]:'合成案例';
+    if (version) version.hidden=true;
     if (inspectionScene.hidden || choice==='readings') return;
     if (choice==='standards') { PublicBatchStandards.open(); return; }
     if (choice==='supplier') {openCase(document.getElementById('inspection-supplier'),'supplier-card','public-suppliers',()=>PublicSuppliers.open());return;}
     if (choice==='comments') {PublicAcceptanceComments.open();return;}
     if (choice==='signers') {
-      const rev=document.getElementById('inspection-signers').dataset.revision;
-      if (rev) version.textContent='合成案例 · R'+rev;
       openCase(document.getElementById('inspection-signers'),'acceptance-roster-card','public-acceptance-roster',()=>PublicAcceptanceRoster.open());return;
     }
     if (loadedInspections.has(choice)) return;
@@ -280,7 +323,6 @@ if (!restoreWorkspaceLink()) {
       const roles=new Map(Object.entries(docs).map(([id,doc])=>[id,doc.role]));
       if (!InspectionCoverage.quantities(sample.check,sample.rows,roles)) throw new Error('sample evidence incomplete');
       inspectionRevisions[choice]=sample.rev;
-      if (inspectionExample.value===choice) version.textContent='合成案例 · R'+sample.rev;
       target.replaceChildren(InspectionCoverage.deviceView(sample.check,sample.rows,(row,label)=>{
         const doc=docs[row.doc], anchor=document.createElement('a');
         anchor.href=doc.pdf; anchor.target='_blank'; anchor.rel='noopener'; anchor.textContent=label;
@@ -320,20 +362,24 @@ if (!restoreWorkspaceLink()) {
     picker.focus({preventScroll:true});
     document.getElementById(tab.getAttribute('aria-controls')).scrollIntoView({block:'center',behavior:'instant'});
   });
-  const readingSwitch = document.querySelector('.reading-switch');
-  const readings = [...readingSwitch.querySelectorAll('button')];
-  function selectReading(button) {
-    for (const option of readings) {
-      const selected = option === button;
-      option.setAttribute('aria-pressed', String(selected));
-      document.getElementById(option.getAttribute('aria-controls')).hidden = !selected;
-    }
   }
-  for (const button of readings) button.addEventListener('click', () => selectReading(button));
-  selectReading(readings[0]);
-  readingSwitch.hidden = false;
+  const readingSwitch = document.querySelector('.reading-switch');
+  if (readingSwitch) {
+    const readings = [...readingSwitch.querySelectorAll('button')];
+    function selectReading(button) {
+      for (const option of readings) {
+        const selected = option === button;
+        option.setAttribute('aria-pressed', String(selected));
+        document.getElementById(option.getAttribute('aria-controls')).hidden = !selected;
+      }
+    }
+    for (const button of readings) button.addEventListener('click', () => selectReading(button));
+    selectReading(readings[0]);
+    readingSwitch.hidden = false;
+  }
 
   const ledgerSwitch=document.querySelector('.ledger-switch');
+  if (ledgerSwitch) {
   const ledgerModes=[...ledgerSwitch.querySelectorAll('button')];
   function selectLedger(button) {
     for (const choice of ledgerModes) {
@@ -436,5 +482,6 @@ if (!restoreWorkspaceLink()) {
       if (target!==undefined) { event.preventDefault(); choose(target); }
     });
     draw(); dial.hidden=false;
+  }
   }
 }

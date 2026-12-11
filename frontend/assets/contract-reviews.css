@@ -1,6 +1,23 @@
-.payment-subnav { display:flex; gap:4px; align-items:center; margin-bottom:16px; border-bottom:1px solid var(--line); }
-.payment-subnav a { display:inline-flex; align-items:center; min-height:44px; padding:0 12px; border-bottom:2px solid transparent; color:var(--secondary); font-size:.87rem; text-decoration:none; }
-.payment-subnav a[aria-current],.payment-subnav a:hover { color:var(--accent); border-color:var(--accent); }
+.payment-subnav {
+  display: inline-flex; gap: 3px; align-items: center; max-width: 100%; overflow-x: auto; scrollbar-width: none;
+  margin-bottom: 10px; padding: 3px;
+  border: 1px solid var(--glass-edge); border-radius: 12px;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-highlight), 0 0 0 1px rgba(15, 23, 42, 0.055), 0 4px 12px -6px rgba(15, 23, 42, 0.06);
+}
+.payment-subnav::-webkit-scrollbar { display: none; }
+.payment-subnav a {
+  display: inline-flex; align-items: center; min-height: 30px; padding: 0 12px;
+  border: 0; border-radius: 9px; white-space: nowrap;
+  color: var(--secondary); font-size: .82rem; font-weight: 520; text-decoration: none;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.payment-subnav a:hover { color: var(--ink); background: rgba(255, 255, 255, 0.65); }
+.payment-subnav a[aria-current] {
+  color: var(--ink); background: #ffffff; font-weight: 600;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 3px 10px -3px rgba(15, 23, 42, 0.07);
+}
 .contract-toolbar { display:flex; flex-wrap:wrap; align-items:end; gap:12px; }
 .contract-toolbar label:first-child { flex:1 1 12rem; }
 .contract-toolbar input,.contract-toolbar select,.contract-signoff input,.contract-signoff select,.contract-signoff textarea,#contract-create-form input { width:100%; min-width:0; }

@@ -1636,7 +1636,9 @@ function renderPaperNavigation(bundle) {
 function renderCase(forcePanel = false) {
   const data = state.detail;
   OriginalReader.sync();
-  $('#case-title').textContent = data.title;
+  const titleEl = $('#case-title');
+  titleEl.textContent = data.title;
+  titleEl.title = data.title;
   $('#case-submitter').textContent=data.submitter_name || '原提单未记录';
   $('#case-department').textContent=data.submitter_department || '原提单未记录';
   const arrival=$('#case-arrival');arrival.dateTime=data.created;
@@ -1771,6 +1773,16 @@ async function refresh() {
       view = 'account';
     }
     if (view === 'team' && Team.current?.role !== 'admin') view = 'account';
+    if (!Team.isLoggedIn() && view !== 'account' && !(session.mode === 'saas' && view === 'rules' && !session.user)) view = 'account';
+    if (view !== 'account') { Team.forceLoginForm = false; Team.editingProfile = false; Team.pickingAvatar = false; }
+    const portal=Team.portal();
+    if (view!=='account' && portal) {
+      let portalHome;
+      if (portal==='finance' && (claimRoute?.portal==='mine' || ['contracts','contract','apply'].includes(view) || route.page==='my-payments')) portalHome='desk';
+      if (portal==='employee' && (claimRoute?.portal==='review' || ['contracts','contract','rules','library','team'].includes(view) || (view==='desk' && route.page!=='my-payments'))) portalHome='reimbursements';
+      if (portal==='legal' && !['contracts','contract'].includes(view)) portalHome='contracts';
+      if (portalHome) {location.replace(Team.hash(portalHome));return;}
+    }
     if (view!=='account' && Team.current) {
       const role=Team.current.role;
       let destination;
@@ -2598,7 +2610,11 @@ function profileChanged() {
   const payment=!$('#payment-entry').disabled;
   const paymentTypes=['.xlsx','.eml'];
   fileInput.accept=fileInput.accept.split(',').filter(x=>!paymentTypes.includes(x)).concat(payment?paymentTypes:[]).join(',');
-  $('#payment-file-types').textContent=payment?'PDF、Word、Excel（.xlsx）、图片或 EML 邮件':'PDF、Word 或图片';
+  const fileTypesHost=$('#payment-file-types');
+  if (fileTypesHost) {
+    fileTypesHost.dataset.formatPreset=payment?'payment':'standard';
+    window.InfoTip?.renderFormats?.(fileTypesHost,payment?'payment':'standard');
+  }
   scopeGroup.closest('fieldset').disabled=scopeSelect.disabled;
   for (const radio of scopeGroup.querySelectorAll('input')) radio.checked=radio.value===scopeSelect.value;
   $('#profile-note').textContent = IntakeProfiles.find(p=>p.id===scopeSelect.value)?.note || '';

@@ -32,10 +32,10 @@
 .expense-sheet .payment-grid th,.expense-sheet .payment-grid td { white-space:nowrap; padding:4px 8px; text-align:start; }
 .expense-sheet .payment-grid td:nth-child(3),.expense-sheet .payment-grid th:nth-child(3) { text-align:end; font-variant-numeric:tabular-nums; }
 .expense-jump { padding:2px 4px; display:inline-flex; align-items:center; gap:4px; background:none; border:0; }
-.expense-status { font-size:.72rem; line-height:1.35; border:1px solid currentColor; border-radius:4px; padding:1px 5px; white-space:nowrap; }
-.expense-status[data-verdict=pass] { color:#146747; }
-.expense-status[data-verdict=reject] { color:#a82b27; }
-.expense-status[data-verdict=review] { color:#895514; }
+.expense-status { font-size: .72rem; font-weight: 590; line-height: 1.35; border: 1px solid transparent; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.expense-status[data-verdict=pass] { color: var(--confirmed); background: var(--confirmed-soft); border-color: rgba(30, 77, 140, 0.16); }
+.expense-status[data-verdict=reject] { color: var(--issue); background: var(--issue-soft); border-color: rgba(166, 43, 63, 0.18); }
+.expense-status[data-verdict=review] { color: var(--attention); background: var(--attention-soft); border-color: rgba(133, 78, 15, 0.18); }
 .expense-tree { min-width:0; padding-block:8px; }
 .expense-tree-head h3 { margin:0; font-size:.88rem; }
 .expense-tree-head { margin-bottom:5px; }
@@ -110,7 +110,12 @@ dialog.invoice-number-editing { width:min(920px,96vw); }
   }
 }
 
-.delivery-scope-card {display:grid;gap:.65rem;min-width:0;padding:.8rem;border:1px solid var(--line);border-radius:10px;background:var(--surface,#fff)}
+.delivery-scope-card {
+  display: grid; gap: .65rem; min-width: 0; padding: .9rem;
+  border: 1px solid rgba(15, 23, 42, 0.075); border-radius: 14px;
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: var(--glass-highlight), 0 2px 8px -4px rgba(15, 23, 42, 0.06);
+}
 .delivery-scope-head,.delivery-scope-location {display:flex;align-items:baseline;justify-content:space-between;gap:.6rem}
 .delivery-scope-head strong,.delivery-scope-source blockquote,.delivery-scope-source small {overflow-wrap:anywhere}
 .delivery-scope-state {flex:none;background:#eef2fa;color:#314e78;border-radius:5px;padding:.16rem .45rem;font-size:.75rem;font-weight:600}
@@ -127,7 +132,11 @@ dialog.invoice-number-editing { width:min(920px,96vw); }
 .receipt-table-values dd {margin:0;overflow-wrap:anywhere}
 
 .return-target,.return-target-head {min-width:0}
-.return-target {display:grid;gap:.45rem;margin:.65rem 0;padding:.75rem;border:1px solid var(--line,#d8dce4);border-radius:8px;background:var(--surface,#fff);overflow-wrap:anywhere}
+.return-target {
+  display: grid; gap: .45rem; margin: .65rem 0; padding: .85rem;
+  border: 1px solid rgba(15, 23, 42, 0.075); border-radius: 14px;
+  background: rgba(255, 255, 255, 0.88); box-shadow: var(--glass-highlight); overflow-wrap: anywhere;
+}
 .return-target-head {display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
 .return-version {display:grid;gap:.2rem;padding-block:.25rem;min-width:0}
 .return-version .source-jump {font-size:.78rem;justify-self:start}

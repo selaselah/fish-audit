@@ -87,7 +87,7 @@ const PaymentAttachmentForm=(()=>{
     }
     host.hidden=!items.length;
     const count=items.filter(f=>drafts.has(f.key)).length;
-    $('#attachment-use-count').textContent=count?count+' / '+items.length+' 份已标注':'选填';
+    $('#attachment-use-count').textContent=count?count+' / '+items.length+' 份已标注':'';
     if(!host.open || host.hidden) return;
     const pick=$('#attachment-use-file');
     if(!items.some(f=>f.key===selected)) selected=items[0].key;

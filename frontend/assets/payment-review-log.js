@@ -152,7 +152,7 @@ const PaymentReviewLog=(()=>{
         for(const rule of rules.filter(r=>r.manual===manual)) group.append(new Option(rule.name+' · V'+rule.revision,rule.id));
         if(group.children.length) select.append(group);
       }
-      const title=el('label','引用企业规则（选填）');title.htmlFor=select.id;
+      const title=el('label','引用企业规则');title.htmlFor=select.id;
       const basis=el('blockquote',selected?.basis || '','finding-rule-basis');basis.hidden=!selected;
       if(selected && !edit.ruleStale) select.value=selected.id;
       select.onchange=()=>{
@@ -223,7 +223,7 @@ const PaymentReviewLog=(()=>{
     }
     const atLimit=edit.selected.size>=edit.limit;
     select.disabled=atLimit || edit.saving;
-    const title=el('label','复核凭证（选填）');title.htmlFor=select.id;
+    const title=el('label','复核凭证');title.htmlFor=select.id;
     const list=box('review-source-list');
     const update=()=>{edit.key=crypto.randomUUID();drawSelection(edit);$('#finding-source-choice')?.focus();};
     for (const s of edit.selected) list.append(sourceCard(s,edit.bundle.report.case_id,edit.bundle.rev,edit.finding,()=>{

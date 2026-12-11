@@ -67,7 +67,7 @@
 .calendar-body { display:grid; gap:8px; min-width:0; }
 .calendar-source { display:grid; grid-template-columns:minmax(0,2fr) minmax(8rem,1fr); align-items:stretch; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
 .calendar-source .calendar-original { display:grid; align-content:start; min-width:0; padding:0; border:0; border-radius:0; text-align:left; color:var(--ink); background:white; }
-.calendar-original:focus-visible { outline-offset:-3px; }
+.calendar-original:focus-visible { outline-offset:-1px; }
 .calendar-file { display:flex; gap:6px; align-items:center; min-width:0; padding:7px 9px; color:var(--secondary); font-size:.78rem; }
 .calendar-file span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .calendar-file small { margin-left:auto; flex-shrink:0; font-size:.75rem; font-weight:500; }

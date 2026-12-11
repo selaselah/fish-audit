@@ -77,7 +77,7 @@ const PaymentReturnPoints=(()=>{
     for(const editor of editors) {
       const select=editor.querySelector('select');if(select.dataset.choices===keys) continue;
       const old=select.value;
-      select.replaceChildren(new Option('选择资料（选填）',''),...all.map(a=>new Option(a.label,a.key)));
+      select.replaceChildren(new Option('选择资料',''),...all.map(a=>new Option(a.label,a.key)));
       if(old && all.some(a=>a.key===old)) select.value=old;
       else if(old) editor.querySelector('[role=status]').textContent='之前选的附件已移除。可重新选择对应资料。';
       select.dataset.choices=keys;
